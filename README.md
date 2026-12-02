@@ -36,11 +36,37 @@ The window shows the QR code, PIN, address, and live status (`Waiting for phone`
 
 - Virtual Xbox 360 controller through ViGEmBus
 - Touch controls, gyro, mouse, pen tablet, and keyboard input
+- Custom macro buttons (key combos, clicks, pad buttons, waits)
 - QR code plus PIN pairing
 - Live connection status
 - Optional remote address when Tailscale is detected
 - Optional in-app updates
 - Console troubleshooting mode
+
+## Macros
+
+Any custom button in Game, Pad, or Drive can run a macro. Turn on layout editing, select a button, set its action to **Macro**, and enter one step per line:
+
+```text
+ctrl+shift+s
+wait 150
+enter
+click left
+pad A
+```
+
+Steps run in order. Supported steps:
+
+| Step | Example |
+|---|---|
+| Key combo | `ctrl+shift+s`, `alt+tab`, `f5`, `enter` |
+| Wait (milliseconds) | `wait 150` |
+| Mouse click | `click left`, `click right`, `click middle` |
+| Scroll | `wheel up`, `wheel down` |
+| Gamepad button | `pad A`, `pad LB`, `pad RT`, `pad DPAD_UP` |
+| Type text | `type hello world` |
+
+Macros are stored with the layout, so they are included in profiles and in exported backups. The macro only runs when you press its button; nothing is recorded automatically.
 
 ## Installed vs portable
 

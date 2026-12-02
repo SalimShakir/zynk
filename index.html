@@ -227,6 +227,9 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:26px;heigh
 .sw-c.on{outline-color:#fff}
 .txt,select.txt{width:100%;height:42px;border-radius:12px;background:rgba(255,255,255,.07);border:1px solid var(--stroke);color:var(--text);padding:0 12px;font-size:16px;font-family:inherit;-webkit-appearance:none;appearance:none}
 select.txt{background-image:linear-gradient(45deg,transparent 50%,#8a93a6 50%),linear-gradient(135deg,#8a93a6 50%,transparent 50%);background-position:calc(100% - 20px) 18px,calc(100% - 15px) 18px;background-size:5px 5px;background-repeat:no-repeat}
+textarea.txt{height:auto;min-height:96px;padding:10px 12px;line-height:1.45;resize:vertical;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:14px}
+#edMacroRow[hidden]{display:none}
+#edMacroHint.bad{color:var(--danger)}
 .foot{font-size:11px;color:var(--muted);text-align:center;padding:16px 0 4px;line-height:1.6}
 
 /* settings placement */
@@ -448,6 +451,11 @@ body.kb-open #scrim{display:none}
       <div class="group">
         <div class="row stack only-btn"><div class="l">Label</div><input class="txt" id="edLabel" maxlength="6" autocomplete="off" autocapitalize="off"></div>
         <div class="row stack only-btn"><div class="l">Action</div><select class="txt" id="edAction"></select></div>
+        <div class="row stack only-btn" id="edMacroRow" hidden>
+          <div class="top"><div class="l">Macro steps</div><div class="v" id="edMacroCount"></div></div>
+          <textarea class="txt" id="edMacro" rows="4" maxlength="4000" placeholder="ctrl+s&#10;wait 150&#10;enter" autocomplete="off" autocapitalize="none" spellcheck="false"></textarea>
+          <div class="s" id="edMacroHint">One step per line: ctrl+s · wait 150 · click left · pad A</div>
+        </div>
         <div class="row only-btn"><div class="l">Shape</div><div class="seg" id="edShape"><button data-v="circle" class="on">Circle</button><button data-v="square">Square</button></div></div>
         <div class="row stack"><div class="top"><div class="l" id="edSizeL">Size</div><div class="v" id="edSizeV">80</div></div><input type="range" id="edSize" min="40" max="320" step="2"></div>
         <div class="row stack only-slide"><div class="top"><div class="l">Width</div><div class="v" id="edWidthV">72</div></div><input type="range" id="edWidth" min="28" max="150" step="2"></div>
@@ -615,6 +623,74 @@ defA('Gyro', 'GYRO_HOLD', 'Gyro — active while held', 'Gyro', 'gyro_hold');
 defA('Gyro', 'GYRO_OFF', 'Gyro - pause while held (re-center)', 'Hold', 'gyro_off');
 defA('Gyro', 'GYRO_RECENTER', 'Gyro - hold, release to re-center', 'Ctr', 'gyro_recenter');
 defA('Gyro', 'GYRO_TOGGLE', 'Gyro - toggle on / off', 'Gyro', 'gyro_toggle');
+defA('Macro', 'MACRO', 'Macro — custom sequence', 'Macro', 'macro');
+
+const PAD_CODES = new Set([
+  'A', 'B', 'X', 'Y', 'LB', 'RB', 'LS', 'RS', 'START', 'BACK',
+  'DPAD_UP', 'DPAD_DOWN', 'DPAD_LEFT', 'DPAD_RIGHT', 'RT', 'LT',
+]);
+const MACRO_KEYS = {
+  ctrl: 0x11, control: 0x11, shift: 0x10, alt: 0x12, option: 0x12,
+  win: 0x5B, windows: 0x5B, meta: 0x5B, cmd: 0x5B,
+  esc: 0x1B, escape: 0x1B, tab: 0x09, enter: 0x0D, return: 0x0D,
+  space: 0x20, spacebar: 0x20, backspace: 0x08, bksp: 0x08,
+  del: 0x2E, delete: 0x2E, ins: 0x2D, insert: 0x2D,
+  up: 0x26, down: 0x28, left: 0x25, right: 0x27,
+  home: 0x24, end: 0x23, pgup: 0x21, pageup: 0x21, pgdn: 0x22, pagedown: 0x22,
+  plus: 0xBB, minus: 0xBD, comma: 0xBC, period: 0xBE, slash: 0xBF,
+  semicolon: 0xBA, quote: 0xDE, backtick: 0xC0, equals: 0xBB,
+  bracketleft: 0xDB, bracketright: 0xDD, backslash: 0xDC,
+  capslock: 0x14, numlock: 0x90, scrolllock: 0x91, printscreen: 0x2C,
+  volup: 0xAF, voldown: 0xAE, mute: 0xAD, playpause: 0xB3,
+  prevtrack: 0xB1, nexttrack: 0xB0,
+  ';': 0xBA, '=': 0xBB, ',': 0xBC, '-': 0xBD, '.': 0xBE, '/': 0xBF,
+  '`': 0xC0, '[': 0xDB, '\\': 0xDC, ']': 0xDD, "'": 0xDE,
+};
+function macroKey(token) {
+  const t = token.toLowerCase();
+  if (MACRO_KEYS[t] != null) return MACRO_KEYS[t];
+  if (/^[a-z]$/.test(t)) return 0x41 + (t.charCodeAt(0) - 97);
+  if (/^[0-9]$/.test(t)) return 0x30 + (+t);
+  if (/^f([1-9]|1[0-2])$/.test(t)) return 0x6F + (+t.slice(1));
+  return null;
+}
+function parseMacro(text) {
+  const steps = [];
+  const lines = String(text || '').split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i].trim();
+    if (!raw || raw.startsWith('#') || raw.startsWith('//')) continue;
+    const low = raw.toLowerCase();
+    let m;
+    if ((m = low.match(/^(?:wait|delay|sleep)\s+(\d{1,5})$/))) {
+      steps.push({ t: 'wait', ms: Math.min(5000, Math.max(0, +m[1])) });
+    } else if ((m = low.match(/^click\s+(left|right|middle)$/))) {
+      steps.push({ t: 'mouse', b: m[1] });
+    } else if ((m = low.match(/^wheel\s+(up|down)$/))) {
+      steps.push({ t: 'wheel', dir: m[1] === 'up' ? 1 : -1 });
+    } else if ((m = low.match(/^pad\s+([a-z0-9_]+)$/))) {
+      const code = m[1].toUpperCase();
+      if (!PAD_CODES.has(code)) return { error: `Line ${i + 1}: unknown pad button "${m[1]}"` };
+      steps.push({ t: 'pad', b: code });
+    } else if ((m = raw.match(/^type\s+(.+)$/i))) {
+      steps.push({ t: 'txt', s: m[1].slice(0, 500) });
+    } else {
+      const parts = low.split('+').map(s => s.trim()).filter(Boolean);
+      if (!parts.length) return { error: `Line ${i + 1}: empty step` };
+      const vks = [];
+      for (const p of parts) {
+        const vk = macroKey(p);
+        if (vk == null) return { error: `Line ${i + 1}: unknown key "${p}"` };
+        vks.push(vk);
+      }
+      if (vks.length > 6) return { error: `Line ${i + 1}: too many keys` };
+      steps.push({ t: 'keys', vks });
+    }
+    if (steps.length > 60) return { error: 'Macro is too long (max 60 steps)' };
+  }
+  if (!steps.length) return { error: 'Add at least one step' };
+  return { steps };
+}
 
 /* ================================================================
    Default layouts. Positions are fractions of the safe stage so they
@@ -923,12 +999,18 @@ function flush() {
    Button press / release
 ================================================================ */
 const sendB = (b, d) => send({ t: 'b', b, d });
-function doPress(a) {
+function runMacro(b) {
+  const parsed = parseMacro(b && b.macro);
+  if (parsed.error) { toast(parsed.error, 2400); return; }
+  send({ t: 'macro', steps: parsed.steps });
+}
+function doPress(a, b) {
   switch (a.kind) {
     case 'pad': sendB(a.code, true); break;
     case 'mouse': send({ t: 'mb', b: a.btn, d: true }); break;
     case 'key': send({ t: 'key', vk: a.vk, d: true }); break;
     case 'wheel': send({ t: 'w', dy: a.dir }); break;
+    case 'macro': runMacro(b); break;
     case 'gyro_hold': holdGyro++; break;
     case 'gyro_off': clutch++; break;
     case 'gyro_recenter':
@@ -967,13 +1049,13 @@ function pressEl(b, el) {
   const a = ACTIONS[b.action]; if (!a || paused) return;
   haptic();
   const st = held.get(b.id);
-  if (b.latch && !['wheel', 'gyro_toggle'].includes(a.kind)) {
+  if (b.latch && !['wheel', 'gyro_toggle', 'macro'].includes(a.kind)) {
     if (st && st.latched) { doRelease(a); held.delete(b.id); el.classList.remove('on'); }
-    else { doPress(a); held.set(b.id, { b, el, latched: true }); el.classList.add('on'); }
+    else { doPress(a, b); held.set(b.id, { b, el, latched: true }); el.classList.add('on'); }
     return;
   }
   if (st) return;
-  doPress(a); held.set(b.id, { b, el, latched: false }); el.classList.add('on');
+  doPress(a, b); held.set(b.id, { b, el, latched: false }); el.classList.add('on');
 }
 function releaseEl(b, el) {
   const st = held.get(b.id); if (!st || st.latched) return;
@@ -1789,8 +1871,30 @@ function selectEl(id, rerender = true) {
     document.querySelectorAll('#edShape button').forEach(x => x.classList.toggle('on', x.dataset.v === b.shape));
     document.querySelectorAll('#edColors .sw-c').forEach(x => x.classList.toggle('on', x.dataset.c === b.color));
     $('edLatch').classList.toggle('on', !!b.latch);
+    const isMacro = b.action === 'MACRO';
+    $('edMacroRow').hidden = !isMacro;
+    $('edMacro').value = b.macro || '';
+    updateMacroHint();
+  } else {
+    $('edMacroRow').hidden = true;
   }
   positionEditor(); ed.sheet.classList.add('open');
+}
+function updateMacroHint() {
+  const field = $('edMacro'), hint = $('edMacroHint'), count = $('edMacroCount');
+  if (!field || !hint || !count) return;
+  if (!field.value.trim()) {
+    hint.textContent = 'One step per line: ctrl+s · wait 150 · click left · pad A';
+    hint.classList.remove('bad'); count.textContent = '';
+    return;
+  }
+  const parsed = parseMacro(field.value);
+  if (parsed.error) {
+    hint.textContent = parsed.error; hint.classList.add('bad'); count.textContent = '';
+  } else {
+    hint.textContent = 'One step per line: ctrl+s · wait 150 · click left · pad A';
+    hint.classList.remove('bad'); count.textContent = parsed.steps.length + ' steps';
+  }
 }
 function closeEditor() { ed.sheet.classList.remove('open'); selectedId = null; document.querySelectorAll('#els .el.sel').forEach(x => x.classList.remove('sel')); }
 function repaintSel() {
@@ -1811,10 +1915,17 @@ function setPct(inp) { inp.style.setProperty('--pct', ((inp.value - inp.min) / (
   $('edSize').addEventListener('input', e => { const b = curB(); if (!b) return; b.size = +e.target.value; $('edSizeV').textContent = b.size; setPct(e.target); repaintSel(); saveLay(); });
   $('edWidth').addEventListener('input', e => { const b = curB(); if (!b || b.type !== 'slide') return; b.w = +e.target.value; $('edWidthV').textContent = b.w; setPct(e.target); repaintSel(); saveLay(); });
   $('edLabel').addEventListener('input', e => { const b = curB(); if (!b) return; b.label = e.target.value; repaintSel(); saveLay(); });
+  $('edMacro').addEventListener('input', e => {
+    const b = curB(); if (!b) return;
+    b.macro = e.target.value; saveLay(); updateMacroHint();
+  });
   sel.addEventListener('change', e => {
     const b = curB(); if (!b) return; const old = ACTIONS[b.action];
     if (old && b.label === old.short) b.label = ACTIONS[e.target.value].short;
-    b.action = e.target.value; $('edLabel').value = b.label; repaintSel(); saveLay();
+    b.action = e.target.value; $('edLabel').value = b.label;
+    $('edMacroRow').hidden = b.action !== 'MACRO';
+    if (b.action === 'MACRO') { $('edMacro').value = b.macro || ''; updateMacroHint(); }
+    repaintSel(); saveLay();
   });
   document.querySelectorAll('#edShape button').forEach(x => x.addEventListener('click', () => { const b = curB(); if (!b) return; b.shape = x.dataset.v; saveLay(); selectEl(b.id); repaintSel(); }));
   $('edLatch').addEventListener('click', () => { const b = curB(); if (!b) return; b.latch = !b.latch; $('edLatch').classList.toggle('on', b.latch); saveLay(); });

@@ -403,6 +403,127 @@ def reset_gamepad():
     gamepad.update()
 
 
+def set_pad_button(code, down):
+    """Press or release one virtual Xbox button, including the two triggers."""
+    if code == "RT":
+        gamepad.right_trigger(value=255 if down else 0)
+    elif code == "LT":
+        gamepad.left_trigger(value=255 if down else 0)
+    elif code in BUTTON_MAP:
+        if down:
+            gamepad.press_button(button=BUTTON_MAP[code])
+        else:
+            gamepad.release_button(button=BUTTON_MAP[code])
+    else:
+        return
+    gamepad.update()
+
+
+async def execute_macro(steps):
+    """Run a validated macro step list. Never leaves a key or button held down."""
+    pressed_keys = []
+    pressed_mouse = set()
+    pressed_pad = set()
+
+    def release_pressed():
+        nonlocal pressed_keys
+        for vk in reversed(pressed_keys):
+            try:
+                press_key(vk, False)
+            except Exception:
+                pass
+        pressed_keys = []
+        for btn in list(pressed_mouse):
+            try:
+                mouse_button(btn, False)
+            except Exception:
+                pass
+        pressed_mouse.clear()
+        for code in list(pressed_pad):
+            try:
+                set_pad_button(code, False)
+            except Exception:
+                pass
+        pressed_pad.clear()
+
+    try:
+        for step in steps[:60]:
+            if not isinstance(step, dict):
+                continue
+            kind = step.get("t")
+
+            if kind == "wait":
+                try:
+                    ms = float(step.get("ms", 50))
+                except (TypeError, ValueError):
+                    ms = 50.0
+                await asyncio.sleep(max(0.0, min(5.0, ms / 1000.0)))
+
+            elif kind == "keys":
+                vks = []
+                for value in step.get("vks", [])[:6]:
+                    try:
+                        vk = int(value)
+                    except (TypeError, ValueError):
+                        continue
+                    if 0 <= vk <= 255:
+                        vks.append(vk)
+                if not vks:
+                    continue
+                try:
+                    for vk in vks:
+                        press_key(vk, True)
+                        pressed_keys.append(vk)
+                    await asyncio.sleep(0.03)
+                finally:
+                    for vk in reversed(pressed_keys):
+                        press_key(vk, False)
+                    pressed_keys = []
+
+            elif kind == "mouse":
+                btn = step.get("b")
+                if btn not in ("left", "right", "middle"):
+                    continue
+                try:
+                    mouse_button(btn, True)
+                    pressed_mouse.add(btn)
+                    await asyncio.sleep(0.03)
+                finally:
+                    mouse_button(btn, False)
+                    pressed_mouse.discard(btn)
+
+            elif kind == "wheel":
+                try:
+                    direction = 1 if int(step.get("dir", 1)) >= 0 else -1
+                except (TypeError, ValueError):
+                    direction = 1
+                mouse_wheel(direction * 120)
+
+            elif kind == "pad":
+                code = str(step.get("b", "")).upper()
+                if code not in ("RT", "LT") and code not in BUTTON_MAP:
+                    continue
+                try:
+                    set_pad_button(code, True)
+                    pressed_pad.add(code)
+                    await asyncio.sleep(0.06)
+                finally:
+                    set_pad_button(code, False)
+                    pressed_pad.discard(code)
+
+            elif kind == "txt":
+                text = str(step.get("s", ""))[:500]
+                if text:
+                    type_text(text)
+
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        print(f"[!] macro failed: {exc!r}")
+    finally:
+        release_pressed()
+
+
 def _stick(v):
     return int(max(-1.0, min(1.0, float(v))) * 32767)
 
@@ -547,6 +668,7 @@ async def ws_handler(request):
     held_mouse = set()
     last_pen_x = 0.5
     last_pen_y = 0.5
+    macro_task = None
 
     def release_everything():
         for vk in list(held_keys):
@@ -557,6 +679,17 @@ async def ws_handler(request):
         held_mouse.clear()
         pen_injector.release(last_pen_x, last_pen_y)
         reset_gamepad()
+
+    async def cancel_macro():
+        nonlocal macro_task
+        task = macro_task
+        macro_task = None
+        if task is not None and not task.done():
+            task.cancel()
+            try:
+                await task
+            except (asyncio.CancelledError, Exception):
+                pass
 
     try:
         async for msg in ws:
@@ -574,6 +707,7 @@ async def ws_handler(request):
                     paused = bool(data.get("p", False))
                     if paused:
                         rem_x = rem_y = rem_wx = rem_wy = 0.0
+                        await cancel_macro()
                         release_everything()
                         print("[!] Input paused")
                     else:
@@ -583,11 +717,19 @@ async def ws_handler(request):
                 if t == "r":
                     rem_x = rem_y = rem_wx = rem_wy = 0.0
                     paused = False
+                    await cancel_macro()
                     release_everything()
                     print("[!] Reset")
                     continue
 
                 if paused:
+                    continue
+
+                if t == "macro":
+                    steps = data.get("steps")
+                    if isinstance(steps, list) and steps:
+                        await cancel_macro()
+                        macro_task = asyncio.create_task(execute_macro(steps))
                     continue
 
                 if t == "m":
@@ -700,6 +842,7 @@ async def ws_handler(request):
             except Exception as e:  # never let one bad message drop the connection
                 print(f"[!] bad message ignored: {e!r}")
     finally:
+        await cancel_macro()
         if _ACTIVE_WS is ws:
             _ACTIVE_WS = None
         _set_phone_connected(False)
