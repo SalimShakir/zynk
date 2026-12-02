@@ -94,6 +94,8 @@ Outputs:
 
 `build_exe.bat` reads the version from `version.py`, regenerates `version_info.txt`, builds the app folder and portable exe, signs them if a certificate is configured, and compiles the installer.
 
+To configure signing, run `choose_signing.bat` once and pick your certificate; the choice is remembered for future builds. See [SIGNING.md](SIGNING.md) for details.
+
 ## Releasing
 
 After bumping `version.py`, create a GitHub release with the setup, portable exe, portable zip, and generated `update.json`:
