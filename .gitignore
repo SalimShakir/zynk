@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# PyInstaller / build output
+build/
+dist/
+*.spec.bak
+
+# Local TLS certificate and generated pairing images
+cert.pem
+key.pem
+qr.png
+qr_remote.png
+
+# Generated release manifest (uploaded as a GitHub Release asset)
+update.json
+
+# Local reports and editor/OS files
+Zynk_Audit_Report.pdf
+*.log
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

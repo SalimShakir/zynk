@@ -1,0 +1,384 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Zynk — use your phone as a gamepad</title>
+  <meta name="description" content="Zynk turns your phone into a wireless gamepad, gyro controller, mouse, pen tablet, or keyboard for Windows. Free, local, no account.">
+  <style>
+    :root {
+      --bg: #07090d;
+      --card: #12161f;
+      --card-2: #171c27;
+      --border: #232a38;
+      --text: #f3f5f9;
+      --muted: #8a93a6;
+      --accent: #34d399;
+      --accent-dark: #0f2f25;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background: radial-gradient(1200px 600px at 50% -10%, #10231d 0%, var(--bg) 55%);
+      color: var(--text);
+      font-family: "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+      line-height: 1.6;
+    }
+    a { color: inherit; }
+    .wrap { max-width: 980px; margin: 0 auto; padding: 0 24px; }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 22px 0;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      text-decoration: none;
+      font-weight: 700;
+      font-size: 18px;
+      letter-spacing: -0.02em;
+    }
+    .logo {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: var(--accent);
+      display: grid;
+      place-items: center;
+      color: #04140f;
+      font-weight: 900;
+      font-size: 18px;
+    }
+    nav a {
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 14px;
+      margin-left: 20px;
+    }
+    nav a:hover { color: var(--text); }
+    .hero {
+      padding: 70px 0 40px;
+      text-align: center;
+    }
+    .badge {
+      display: inline-block;
+      border: 1px solid var(--border);
+      background: rgba(18, 22, 31, 0.8);
+      color: var(--muted);
+      font-size: 12px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      margin-bottom: 22px;
+    }
+    h1 {
+      font-size: clamp(38px, 6vw, 64px);
+      line-height: 1.05;
+      letter-spacing: -0.035em;
+      margin: 0 0 18px;
+    }
+    h1 span { color: var(--accent); }
+    .lead {
+      max-width: 620px;
+      margin: 0 auto;
+      color: var(--muted);
+      font-size: 18px;
+    }
+    .buttons {
+      display: flex;
+      gap: 12px;
+      justify-content: center;
+      flex-wrap: wrap;
+      margin-top: 30px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      padding: 14px 22px;
+      border-radius: 12px;
+      text-decoration: none;
+      font-weight: 650;
+      font-size: 15px;
+      border: 1px solid transparent;
+      transition: transform .15s ease, background .15s ease;
+    }
+    .btn:hover { transform: translateY(-1px); }
+    .btn-primary {
+      background: var(--accent);
+      color: #04140f;
+    }
+    .btn-primary:hover { background: #2bbd8a; }
+    .btn-ghost {
+      background: var(--card);
+      border-color: var(--border);
+      color: var(--text);
+    }
+    .btn-ghost:hover { background: var(--card-2); }
+    .note {
+      color: var(--muted);
+      font-size: 12.5px;
+      margin-top: 16px;
+    }
+    section { padding: 46px 0; }
+    h2 {
+      font-size: 26px;
+      letter-spacing: -0.02em;
+      margin: 0 0 8px;
+    }
+    .section-lead { color: var(--muted); margin: 0 0 26px; }
+    .steps {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 14px;
+    }
+    .step, .card {
+      background: linear-gradient(180deg, var(--card-2), var(--card));
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 22px;
+    }
+    .num {
+      width: 30px;
+      height: 30px;
+      border-radius: 9px;
+      background: var(--accent-dark);
+      color: var(--accent);
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 13px;
+      margin-bottom: 14px;
+    }
+    .step h3, .card h3 { margin: 0 0 6px; font-size: 16px; }
+    .step p, .card p { margin: 0; color: var(--muted); font-size: 14px; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 14px;
+    }
+    .icon { font-size: 22px; margin-bottom: 12px; }
+    .split {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+    }
+    .pill {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: .08em;
+      text-transform: uppercase;
+      color: var(--accent);
+      background: var(--accent-dark);
+      border-radius: 999px;
+      padding: 3px 9px;
+      margin-bottom: 12px;
+    }
+    .faq { display: grid; gap: 10px; }
+    details {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 0 18px;
+    }
+    summary {
+      cursor: pointer;
+      padding: 15px 0;
+      font-weight: 600;
+      font-size: 14.5px;
+    }
+    details p {
+      margin: 0 0 16px;
+      color: var(--muted);
+      font-size: 14px;
+    }
+    footer {
+      border-top: 1px solid var(--border);
+      margin-top: 30px;
+      padding: 28px 0 40px;
+      color: var(--muted);
+      font-size: 13px;
+      display: flex;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    footer a { color: var(--muted); text-decoration: none; }
+    footer a:hover { color: var(--text); }
+    @media (max-width: 760px) {
+      .steps, .grid { grid-template-columns: 1fr; }
+      .split { grid-template-columns: 1fr; }
+      nav { display: none; }
+      .hero { padding-top: 40px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <a class="brand" href="./">
+        <span class="logo">Z</span>
+        Zynk
+      </a>
+      <nav>
+        <a href="#how">How it works</a>
+        <a href="#features">Features</a>
+        <a href="#faq">FAQ</a>
+        <a href="https://github.com/SalimShakir/zynk">GitHub</a>
+      </nav>
+    </header>
+
+    <main>
+      <div class="hero">
+        <div class="badge">Windows 10/11 · 64-bit</div>
+        <h1>Your phone.<br>Your PC. <span>One gamepad.</span></h1>
+        <p class="lead">
+          Zynk turns your phone into a wireless controller, gyro, mouse, pen tablet,
+          or keyboard for Windows. Everything stays on your own network.
+        </p>
+        <div class="buttons">
+          <a class="btn btn-primary" href="https://github.com/SalimShakir/zynk/releases/latest">
+            Download for Windows
+          </a>
+          <a class="btn btn-ghost" href="https://github.com/SalimShakir/zynk">
+            View source
+          </a>
+        </div>
+        <p class="note">Free · No account · No cloud relay</p>
+      </div>
+
+      <section id="how">
+        <h2>Up and running in 30 seconds</h2>
+        <p class="section-lead">One app on the PC. A browser on the phone. That’s it.</p>
+        <div class="steps">
+          <div class="step">
+            <div class="num">1</div>
+            <h3>Install and open Zynk</h3>
+            <p>Setup installs the app and the virtual controller driver if it is missing.</p>
+          </div>
+          <div class="step">
+            <div class="num">2</div>
+            <h3>Scan the QR code</h3>
+            <p>Point your phone camera at the code in the Zynk window. Keep both on the same Wi-Fi.</p>
+          </div>
+          <div class="step">
+            <div class="num">3</div>
+            <h3>Enter the PIN</h3>
+            <p>Accept the local certificate warning, type the 6-digit PIN, and start playing.</p>
+          </div>
+        </div>
+      </section>
+
+      <section id="features">
+        <h2>What you get</h2>
+        <p class="section-lead">Built for latency-sensitive input over your local network.</p>
+        <div class="grid">
+          <div class="card">
+            <div class="icon">🎮</div>
+            <h3>Real Xbox 360 pad</h3>
+            <p>Games see a standard virtual controller through ViGEmBus — no per-game setup.</p>
+          </div>
+          <div class="card">
+            <div class="icon">📱</div>
+            <h3>Touch, gyro, mouse, pen</h3>
+            <p>Use the mode that fits the game: sticks and buttons, motion, pointer, or writing.</p>
+          </div>
+          <div class="card">
+            <div class="icon">⚡</div>
+            <h3>Low-latency Wi-Fi</h3>
+            <p>Direct HTTPS and WebSocket connection between your phone and PC.</p>
+          </div>
+          <div class="card">
+            <div class="icon">🔒</div>
+            <h3>Private by design</h3>
+            <p>No account, no telemetry, no cloud relay. Input stays on your network.</p>
+          </div>
+          <div class="card">
+            <div class="icon">🔗</div>
+            <h3>QR + PIN pairing</h3>
+            <p>The PIN changes every launch, so a stale link from last week won’t connect.</p>
+          </div>
+          <div class="card">
+            <div class="icon">🔄</div>
+            <h3>Optional updates</h3>
+            <p>The app checks for new versions and installs only when you click Update.</p>
+          </div>
+        </div>
+      </section>
+
+      <section>
+        <h2>Installed or portable</h2>
+        <p class="section-lead">Both run the same app. Pick how much setup you want.</p>
+        <div class="split">
+          <div class="card">
+            <span class="pill">Recommended</span>
+            <h3>Installer</h3>
+            <p>
+              Installs to Program Files, sets up the driver and firewall rule, and adds
+              Start Menu shortcuts. Fastest startup and easiest updates.
+            </p>
+          </div>
+          <div class="card">
+            <span class="pill">No install</span>
+            <h3>Portable zip</h3>
+            <p>
+              Unzip one folder, run <code>Zynk.exe</code>. First run asks for admin once
+              to install the driver. Settings live in <code>%LOCALAPPDATA%\Zynk</code>.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section id="faq">
+        <h2>Questions</h2>
+        <p class="section-lead">The things Windows will ask you about.</p>
+        <div class="faq">
+          <details>
+            <summary>Windows says “Unknown publisher”</summary>
+            <p>
+              The build is not code-signed yet, so SmartScreen warns on first run.
+              Click <strong>More info</strong>, then <strong>Run anyway</strong>. A trusted
+              code-signing certificate removes this warning.
+            </p>
+          </details>
+          <details>
+            <summary>My phone shows a certificate warning</summary>
+            <p>
+              Expected. Local IP addresses cannot get a public certificate, so Zynk
+              generates its own. Accept it once for your PC’s address.
+            </p>
+          </details>
+          <details>
+            <summary>Does it work outside my home Wi-Fi?</summary>
+            <p>
+              Yes, if both devices are on the same Tailscale network. Zynk shows the
+              Tailscale address automatically when it detects one.
+            </p>
+          </details>
+          <details>
+            <summary>How do updates work?</summary>
+            <p>
+              The app checks a small release manifest at startup. When a newer version
+              exists, the footer changes to <strong>Update to vX.Y.Z</strong>. It downloads
+              over HTTPS, verifies the SHA-256, and runs the installer only after you confirm.
+            </p>
+          </details>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <div>Zynk · local phone input for Windows</div>
+      <div>
+        <a href="https://github.com/SalimShakir/zynk">GitHub</a> ·
+        <a href="https://github.com/SalimShakir/zynk/releases">Releases</a> ·
+        <a href="https://github.com/SalimShakir/zynk/blob/main/README.md">Docs</a>
+      </div>
+    </footer>
+  </div>
+</body>
+</html>

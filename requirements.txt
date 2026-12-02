@@ -1,0 +1,4 @@
+aiohttp
+vgamepad
+cryptography
+qrcode[pil]
