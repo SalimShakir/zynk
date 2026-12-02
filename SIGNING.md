@@ -10,6 +10,36 @@ If no certificate is configured, the build still succeeds and produces
 unsigned files. Windows SmartScreen will then show **"Unknown publisher"**
 / "Windows protected your PC".
 
+If a certificate *is* configured but signing fails, the build stops instead of
+publishing unsigned files.
+
+## Choose a certificate once (recommended)
+
+1. Double-click `choose_signing.bat` (or run `.\sign_build.ps1 -Choose`).
+2. Pick your `.pfx` or `.p12` file.
+3. Enter its password when asked.
+
+The choice is saved for your Windows user:
+
+- `%LOCALAPPDATA%\Zynk\signing_pfx.txt` — certificate path
+- `%LOCALAPPDATA%\Zynk\signing_password.bin` — password, encrypted with
+  Windows DPAPI (only your user account can decrypt it)
+
+After that, `build_exe.bat` and `release.ps1` sign automatically. To forget the
+saved certificate and password:
+
+```powershell
+.\sign_build.ps1 -Clear
+```
+
+If the certificate is already installed in the Windows certificate store,
+cancel the file picker. When exactly one code-signing certificate is installed,
+it is used and remembered. To choose one of several, pass its thumbprint:
+
+```powershell
+.\sign_build.ps1 -Thumbprint AB12CD34...
+```
+
 ## Why you cannot just "turn signing on"
 
 Signing proves *who built the file*. That requires a private key issued to
@@ -30,7 +60,7 @@ arbitrary app:
 - Or Microsoft **Azure Trusted Signing** (subscription + identity
   validation; no USB token, signs in CI).
 
-## How to sign this build
+## Manual options
 
 ### Option A: PFX file
 

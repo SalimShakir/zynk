@@ -9,7 +9,8 @@ REM   dist\Zynk-Setup.exe    installer (driver + firewall + shortcuts)
 REM   dist\Zynk.exe          portable single-file GUI exe
 REM   dist\Zynk-Portable.zip portable shareable archive
 REM
-REM Signing is automatic if ZYNK_SIGN_PFX (or ZYNK_SIGN_THUMBPRINT) is set.
+REM Signing is automatic if a certificate is configured, either with
+REM choose_signing.bat or with the ZYNK_SIGN_* environment variables.
 REM See sign_build.ps1 for details.
 
 echo Checking Python...
@@ -91,7 +92,9 @@ echo.
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0sign_build.ps1" -DistPath "%DIST%"
 if errorlevel 1 (
     echo.
-    echo Signing failed. The builds are still unsigned.
+    echo Signing failed. Stopping so an unsigned build is not published.
+    pause
+    exit /b 1
 )
 
 REM ---- Inno Setup: find the compiler ----
@@ -122,7 +125,9 @@ REM Sign the finished installer too.
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0sign_build.ps1" -DistPath "%DIST%"
 if errorlevel 1 (
     echo.
-    echo Installer signing failed. The setup is still unsigned.
+    echo Installer signing failed. Stopping before copying unsigned files.
+    pause
+    exit /b 1
 )
 
 REM ---- Copy finished artifacts into the project dist folder ----
