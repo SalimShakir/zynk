@@ -1,5 +1,9 @@
 # Zynk
 
+[![check](https://github.com/SalimShakir/zynk/actions/workflows/ci.yml/badge.svg)](https://github.com/SalimShakir/zynk/actions/workflows/ci.yml)
+[![release](https://img.shields.io/github/v/release/SalimShakir/zynk)](https://github.com/SalimShakir/zynk/releases/latest)
+[![website](https://img.shields.io/badge/website-live-34d399)](https://salimshakir.github.io/zynk/)
+
 Use your phone as a wireless gamepad, gyro controller, mouse, pen tablet, or keyboard on Windows.
 
 Zynk runs a small HTTPS server on your PC. Open the pairing page on your phone, scan the QR code (or enter the PIN), and your phone becomes an input device over your local Wi-Fi. A bundled ViGEmBus driver exposes a virtual Xbox 360 controller to Windows.

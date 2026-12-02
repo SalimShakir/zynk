@@ -48,7 +48,7 @@ if ($Version -notmatch '^\d+\.\d+\.\d+([-.][0-9A-Za-z.-]+)?$') {
 
 $branch = (git rev-parse --abbrev-ref HEAD).Trim()
 if ($branch -ne "main") {
-    Write-Warning "Current branch is '$branch'. Releases are normally made from 'main'."
+    throw "Releases must be made from the 'main' branch (currently '$branch')."
 }
 
 Write-Host "Zynk $Version" -ForegroundColor Cyan
@@ -89,16 +89,20 @@ $utf8 = New-Object System.Text.UTF8Encoding($false)
 
 Write-Host "Installer SHA-256: $sha"
 
-if (-not $NoPush) {
-    git add version.py version_info.txt zynk.ico 2>$null
-    $pending = git status --porcelain
-    if ($pending) {
-        git commit -m "Release v$Version" | Out-Null
-    }
-    git push origin main
-    if ($LASTEXITCODE -ne 0) {
-        throw "git push failed. Nothing was published."
-    }
+if ($NoPush) {
+    Write-Host "NoPush set: skipping commit, push, and release creation."
+    Write-Host "Manifest: $manifestPath"
+    exit 0
+}
+
+git add version.py version_info.txt zynk.ico 2>$null
+$pending = git status --porcelain
+if ($pending) {
+    git commit -m "Release v$Version" | Out-Null
+}
+git push origin main
+if ($LASTEXITCODE -ne 0) {
+    throw "git push failed. Nothing was published."
 }
 
 $tag = "v$Version"
