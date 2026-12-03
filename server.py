@@ -1,14 +1,17 @@
 import asyncio
 import ctypes
 import datetime
+import ipaddress
 import json
 import os
 import secrets
+import shutil
 import socket
 import ssl
 import subprocess
 import sys
 import threading
+import time
 import qrcode
 from aiohttp import web
 import vgamepad as vg
@@ -35,27 +38,87 @@ else:
 os.makedirs(DATA_DIR, exist_ok=True)
 
 
+def _cert_has_required_names(cert):
+    """Check expiry and that the SAN covers the current LAN/Tailscale addresses."""
+    from cryptography import x509
+
+    def utc(value):
+        return value if value.tzinfo else value.replace(tzinfo=datetime.timezone.utc)
+
+    now = datetime.datetime.now(datetime.timezone.utc)
+    not_before = getattr(cert, "not_valid_before_utc", None) or utc(cert.not_valid_before)
+    not_after = getattr(cert, "not_valid_after_utc", None) or utc(cert.not_valid_after)
+    if not (not_before <= now <= not_after):
+        return False
+    wanted = {ip for ip in (get_local_ip(), get_tailscale_ip()) if ip and _usable_lan_ip(ip)}
+    try:
+        san = cert.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
+    except x509.ExtensionNotFound:
+        return False
+    have_ips = {str(addr) for addr in san.get_values_for_type(x509.IPAddress)}
+    have_dns = {name.lower() for name in san.get_values_for_type(x509.DNSName)}
+    required_dns = {"mc-gyro.local", "localhost"}
+    if not (required_dns <= have_dns and "127.0.0.1" in have_ips):
+        return False
+    return wanted <= have_ips
+
+
 def ensure_ssl_cert(cert_file="cert.pem", key_file="key.pem", base_dir=None):
+    """Return a usable HTTPS cert/key pair, regenerating it if missing or broken."""
     base_dir = base_dir or DATA_DIR
     cert_file = os.path.join(base_dir, cert_file)
     key_file = os.path.join(base_dir, key_file)
     if os.path.exists(cert_file) and os.path.exists(key_file):
-        return cert_file, key_file
+        try:
+            probe = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            probe.load_cert_chain(cert_file, key_file)
+            from cryptography import x509
+
+            with open(cert_file, "rb") as f:
+                cert = x509.load_pem_x509_certificate(f.read())
+            if _cert_has_required_names(cert):
+                return cert_file, key_file
+        except Exception:
+            pass  # stale, mismatched, expired or corrupt: replace it below
+
     from cryptography import x509
     from cryptography.x509.oid import NameOID
     from cryptography.hazmat.primitives import hashes, serialization
     from cryptography.hazmat.primitives.asymmetric import rsa
 
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    host = (socket.gethostname() or "pc").strip()
+    dns_names = ["mc-gyro.local", "localhost", host]
+    if host and not host.lower().endswith(".local"):
+        dns_names.append(host + ".local")
+    names = []
+    seen = set()
+    for name in dns_names:
+        if name and name.lower() not in seen:
+            seen.add(name.lower())
+            names.append(x509.DNSName(name))
+    names.append(x509.IPAddress(ipaddress.ip_address("127.0.0.1")))
+    for ip in (get_local_ip(), get_tailscale_ip()):
+        if not ip:
+            continue
+        try:
+            addr = ipaddress.ip_address(ip)
+        except ValueError:
+            continue
+        if str(addr) not in seen:
+            seen.add(str(addr))
+            names.append(x509.IPAddress(addr))
     subject = issuer = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "mc-gyro.local")])
+    now = datetime.datetime.now(datetime.timezone.utc)
     cert = (
         x509.CertificateBuilder()
         .subject_name(subject)
         .issuer_name(issuer)
         .public_key(key.public_key())
         .serial_number(x509.random_serial_number())
-        .not_valid_before(datetime.datetime.now(datetime.timezone.utc))
-        .not_valid_after(datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=365))
+        .not_valid_before(now - datetime.timedelta(days=1))
+        .not_valid_after(now + datetime.timedelta(days=365))
+        .add_extension(x509.SubjectAlternativeName(names), critical=False)
         .sign(key, hashes.SHA256())
     )
     with open(key_file, "wb") as f:
@@ -368,8 +431,63 @@ def type_text(text: str):
 
 
 # ------------------------------------------------------------------- Gamepad
-gamepad = vg.VX360Gamepad()
 B = vg.XUSB_BUTTON
+
+MAX_PLAYERS = 4
+
+
+class _PadSlot:
+    """One virtual Xbox controller, owned by at most one phone at a time."""
+
+    def __init__(self, index):
+        self.index = index
+        self.pad = None
+        self.ws = None
+        self.loop = None
+        self.last_rumble = 0.0
+
+    def ensure(self):
+        """Create the virtual pad lazily, and route rumble to its phone."""
+        if self.pad is not None:
+            return self.pad
+        pad = vg.VX360Gamepad()
+
+        def on_rumble(client, target, large_motor, small_motor, led_number, user_data, _slot=self):
+            ws = _slot.ws
+            loop = _slot.loop
+            if not ws or ws.closed or not loop:
+                return
+            import time
+            now = time.monotonic()
+            if (large_motor or small_motor) and now - _slot.last_rumble < 0.06:
+                return
+            _slot.last_rumble = now
+            payload = json.dumps({"t": "rumble", "l": int(large_motor), "s": int(small_motor)})
+            try:
+                loop.call_soon_threadsafe(
+                    lambda: asyncio.ensure_future(ws.send_str(payload)) if not ws.closed else None
+                )
+            except Exception:
+                pass
+
+        try:
+            pad.register_notification(callback_function=on_rumble)
+        except Exception:
+            pass
+        self.pad = pad
+        return pad
+
+    def reset(self):
+        if self.pad is None:
+            return
+        try:
+            self.pad.reset()
+            self.pad.update()
+        except Exception:
+            pass
+
+
+_SLOTS = [_PadSlot(i) for i in range(MAX_PLAYERS)]
 
 BUTTON_MAP = {
     "A": B.XUSB_GAMEPAD_A,
@@ -398,29 +516,28 @@ KEY_MAP = {
 }
 
 
-def reset_gamepad():
-    gamepad.reset()
-    gamepad.update()
-
-
-def set_pad_button(code, down):
+def set_pad_button(pad, code, down):
     """Press or release one virtual Xbox button, including the two triggers."""
     if code == "RT":
-        gamepad.right_trigger(value=255 if down else 0)
+        pad.right_trigger(value=255 if down else 0)
     elif code == "LT":
-        gamepad.left_trigger(value=255 if down else 0)
+        pad.left_trigger(value=255 if down else 0)
     elif code in BUTTON_MAP:
         if down:
-            gamepad.press_button(button=BUTTON_MAP[code])
+            pad.press_button(button=BUTTON_MAP[code])
         else:
-            gamepad.release_button(button=BUTTON_MAP[code])
+            pad.release_button(button=BUTTON_MAP[code])
     else:
         return
-    gamepad.update()
+    pad.update()
 
 
-async def execute_macro(steps):
-    """Run a validated macro step list. Never leaves a key or button held down."""
+async def execute_macro(steps, pad, allow_pointer=True):
+    """Run a validated macro step list. Never leaves a key or button held down.
+
+    Co-op phones get pad steps only, so a macro can never move the shared
+    cursor or type into the focused window behind another player's back.
+    """
     pressed_keys = []
     pressed_mouse = set()
     pressed_pad = set()
@@ -441,7 +558,7 @@ async def execute_macro(steps):
         pressed_mouse.clear()
         for code in list(pressed_pad):
             try:
-                set_pad_button(code, False)
+                set_pad_button(pad, code, False)
             except Exception:
                 pass
         pressed_pad.clear()
@@ -451,6 +568,8 @@ async def execute_macro(steps):
             if not isinstance(step, dict):
                 continue
             kind = step.get("t")
+            if not allow_pointer and kind in ("keys", "mouse", "wheel", "txt"):
+                continue
 
             if kind == "wait":
                 try:
@@ -504,11 +623,11 @@ async def execute_macro(steps):
                 if code not in ("RT", "LT") and code not in BUTTON_MAP:
                     continue
                 try:
-                    set_pad_button(code, True)
+                    set_pad_button(pad, code, True)
                     pressed_pad.add(code)
                     await asyncio.sleep(0.06)
                 finally:
-                    set_pad_button(code, False)
+                    set_pad_button(pad, code, False)
                     pressed_pad.discard(code)
 
             elif kind == "txt":
@@ -541,7 +660,13 @@ async def manifest_handler(request):
 
 
 async def qr_handler(request):
-    return web.FileResponse(os.path.join(DATA_DIR, "qr.png"), headers=NO_CACHE)
+    path = os.path.join(DATA_DIR, "qr.png")
+    if not os.path.exists(path):
+        try:
+            build_pairing(PAIRING_PIN)
+        except Exception:
+            pass
+    return web.FileResponse(path, headers=NO_CACHE)
 
 
 async def jsqr_handler(request):
@@ -576,11 +701,6 @@ async def qr_page_handler(request):
     return web.Response(text=html, content_type="text/html", headers=NO_CACHE)
 
 
-_ACTIVE_WS = None
-_ACTIVE_LOOP = None
-_LAST_RUMBLE_TS = 0.0
-
-_PHONE_CONNECTED = False
 _STATUS_CB = None
 
 
@@ -593,53 +713,49 @@ def set_pairing_pin(pin):
     PAIRING_PIN = pin
 
 
+def phone_count():
+    """How many phones currently own a virtual pad slot."""
+    return sum(1 for slot in _SLOTS if slot.ws is not None)
+
+
 def is_phone_connected():
-    return _PHONE_CONNECTED
+    return phone_count() > 0
 
 
 def set_status_callback(cb):
-    """Called with True/False when a phone connects/disconnects (from the server thread)."""
+    """Called with the phone count when a phone connects or disconnects."""
     global _STATUS_CB
     _STATUS_CB = cb
 
 
-def _set_phone_connected(value):
-    global _PHONE_CONNECTED
-    _PHONE_CONNECTED = value
+def _notify_status():
     cb = _STATUS_CB
-    if cb:
-        try:
-            cb(value)
-        except Exception:
-            pass
-
-
-def _on_rumble(client, target, large_motor, small_motor, led_number, user_data):
-    global _LAST_RUMBLE_TS
-    ws = _ACTIVE_WS
-    loop = _ACTIVE_LOOP
-    if not ws or ws.closed or not loop:
+    if not cb:
         return
-    import time
-    now = time.monotonic()
-    if (large_motor or small_motor) and now - _LAST_RUMBLE_TS < 0.06:
-        return
-    _LAST_RUMBLE_TS = now
-    payload = json.dumps({"t": "rumble", "l": int(large_motor), "s": int(small_motor)})
     try:
-        loop.call_soon_threadsafe(lambda: asyncio.ensure_future(ws.send_str(payload)) if not ws.closed else None)
+        cb(phone_count())
     except Exception:
         pass
 
 
-try:
-    gamepad.register_notification(callback_function=_on_rumble)
-except Exception:
-    pass
+def _acquire_slot(ws, loop):
+    """Give this connection the first free virtual pad, or None if all 4 are used."""
+    for slot in _SLOTS:
+        if slot.ws is None:
+            slot.ws = ws
+            slot.loop = loop
+            slot.ensure()
+            return slot
+    return None
+
+
+def _release_slot(slot):
+    slot.ws = None
+    slot.loop = None
+    slot.reset()
 
 
 async def ws_handler(request):
-    global _ACTIVE_WS, _ACTIVE_LOOP
     pin = request.rel_url.query.get("pin")
     if pin != PAIRING_PIN:
         return web.Response(status=403, text="Invalid pairing PIN")
@@ -651,19 +767,34 @@ async def ws_handler(request):
             sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
     except Exception:
         pass
-    _ACTIVE_WS = ws
-    _ACTIVE_LOOP = asyncio.get_running_loop()
-    _set_phone_connected(True)
+    slot = _acquire_slot(ws, asyncio.get_running_loop())
+    if slot is None:
+        try:
+            await ws.send_str(json.dumps({"t": "hello", "full": True}))
+        except Exception:
+            pass
+        await ws.close()
+        print("[!] Connection rejected: all 4 player slots are in use")
+        return ws
+
+    pad = slot.ensure()
+    _notify_status()
     sw, sh = refresh_screen_size()
     try:
-        await ws.send_str(json.dumps({"t": "hello", "ar": round(sw / max(1, sh), 4)}))
+        await ws.send_str(json.dumps({
+            "t": "hello",
+            "ar": round(sw / max(1, sh), 4),
+            "slot": slot.index,
+            "slots": MAX_PLAYERS,
+        }))
     except Exception:
         pass
-    print("[+] Phone connected!")
+    print(f"[+] Phone connected (player {slot.index + 1}).")
 
     rem_x = rem_y = 0.0
     rem_wy = rem_wx = 0.0
     paused = False
+    coop = False
     held_keys = set()
     held_mouse = set()
     last_pen_x = 0.5
@@ -678,7 +809,7 @@ async def ws_handler(request):
         held_keys.clear()
         held_mouse.clear()
         pen_injector.release(last_pen_x, last_pen_y)
-        reset_gamepad()
+        slot.reset()
 
     async def cancel_macro():
         nonlocal macro_task
@@ -703,6 +834,15 @@ async def ws_handler(request):
                     await ws.send_str(json.dumps({"t": "pong", "ts": data.get("ts", 0)}))
                     continue
 
+                if t == "cfg":  # this phone is a co-op controller: pad input only
+                    coop = bool(data.get("coop", False))
+                    if coop:
+                        rem_x = rem_y = rem_wx = rem_wy = 0.0
+                        await cancel_macro()
+                        release_everything()
+                    print("[+] Co-op pad" if coop else "[+] Co-op pad off")
+                    continue
+
                 if t == "p":
                     paused = bool(data.get("p", False))
                     if paused:
@@ -725,11 +865,16 @@ async def ws_handler(request):
                 if paused:
                     continue
 
+                if coop and t in ("m", "mb", "w", "key", "combo", "txt", "pen", "k"):
+                    continue
+
                 if t == "macro":
                     steps = data.get("steps")
                     if isinstance(steps, list) and steps:
                         await cancel_macro()
-                        macro_task = asyncio.create_task(execute_macro(steps))
+                        macro_task = asyncio.create_task(
+                            execute_macro(steps, pad, allow_pointer=not coop)
+                        )
                     continue
 
                 if t == "m":
@@ -741,37 +886,26 @@ async def ws_handler(request):
                     move_mouse_raw(ix, iy)
 
                 elif t == "s":  # left stick
-                    gamepad.left_joystick(x_value=_stick(data["x"]), y_value=_stick(-data["y"]))
-                    gamepad.update()
+                    pad.left_joystick(x_value=_stick(data["x"]), y_value=_stick(-data["y"]))
+                    pad.update()
 
                 elif t == "rs":  # right stick
-                    gamepad.right_joystick(x_value=_stick(data["x"]), y_value=_stick(-data["y"]))
-                    gamepad.update()
+                    pad.right_joystick(x_value=_stick(data["x"]), y_value=_stick(-data["y"]))
+                    pad.update()
 
                 elif t == "b":
-                    btn = data["b"]
-                    down = bool(data["d"])
-                    if btn == "RT":
-                        gamepad.right_trigger(value=255 if down else 0)
-                    elif btn == "LT":
-                        gamepad.left_trigger(value=255 if down else 0)
-                    elif btn in BUTTON_MAP:
-                        if down:
-                            gamepad.press_button(button=BUTTON_MAP[btn])
-                        else:
-                            gamepad.release_button(button=BUTTON_MAP[btn])
-                    gamepad.update()
+                    set_pad_button(pad, data["b"], bool(data["d"]))
 
                 elif t == "ax":  # analog axis (driving): throttle/brake 0..1, steer -1..1
                     name = data.get("a")
                     v = float(data.get("v", 0.0))
                     if name == "throttle":
-                        gamepad.right_trigger(value=int(max(0.0, min(1.0, v)) * 255))
+                        pad.right_trigger(value=int(max(0.0, min(1.0, v)) * 255))
                     elif name == "brake":
-                        gamepad.left_trigger(value=int(max(0.0, min(1.0, v)) * 255))
+                        pad.left_trigger(value=int(max(0.0, min(1.0, v)) * 255))
                     elif name == "steer":
-                        gamepad.left_joystick(x_value=_stick(max(-1.0, min(1.0, v))), y_value=0)
-                    gamepad.update()
+                        pad.left_joystick(x_value=_stick(max(-1.0, min(1.0, v))), y_value=0)
+                    pad.update()
 
                 elif t == "mb":
                     b, down = data["b"], bool(data["d"])
@@ -843,36 +977,122 @@ async def ws_handler(request):
                 print(f"[!] bad message ignored: {e!r}")
     finally:
         await cancel_macro()
-        if _ACTIVE_WS is ws:
-            _ACTIVE_WS = None
-        _set_phone_connected(False)
         release_everything()
-        print("[-] Phone disconnected.")
+        _release_slot(slot)
+        _notify_status()
+        print(f"[-] Phone disconnected (player {slot.index + 1}).")
     return ws
 
 
+def _usable_lan_ip(ip):
+    """True for a real private LAN IPv4 address (not loopback/APIPA/Tailscale)."""
+    try:
+        addr = ipaddress.IPv4Address(str(ip).strip())
+    except ValueError:
+        return False
+    if addr.is_loopback or addr.is_link_local or addr.is_unspecified or addr.is_multicast:
+        return False
+    if addr in ipaddress.IPv4Network("100.64.0.0/10"):
+        return False  # Tailscale / carrier-grade NAT
+    return addr.is_private
+
+
 def get_local_ip():
+    """Prefer the real Wi-Fi/LAN address that a phone on the same network can reach."""
+    candidates = []
+
+    # The routing trick is the most reliable when the PC has internet access.
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
         s.connect(("8.8.8.8", 80))
-        return s.getsockname()[0]
+        candidates.append(s.getsockname()[0])
     except Exception:
-        return "127.0.0.1"
+        pass
     finally:
         s.close()
+
+    # Fall back to resolving the machine name (works on offline LANs).
+    try:
+        for entry in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            candidates.append(entry[4][0])
+    except Exception:
+        pass
+
+    for ip in candidates:
+        if _usable_lan_ip(ip):
+            return ip
+
+    # Keep a usable address even when the Wi-Fi is down and only a private
+    # (non-loopback) address exists.
+    for ip in candidates:
+        try:
+            addr = ipaddress.IPv4Address(str(ip).strip())
+        except ValueError:
+            continue
+        if not (addr.is_loopback or addr.is_link_local or addr.is_unspecified):
+            return ip
+
+    return "127.0.0.1"
+
+
+def _tailscale_exe():
+    """Find tailscale.exe even when its folder is not on PATH."""
+    found = shutil.which("tailscale") or shutil.which("tailscale.exe")
+    if found:
+        return found
+    for path in (
+        r"C:\Program Files\Tailscale\tailscale.exe",
+        r"C:\Program Files (x86)\Tailscale\tailscale.exe",
+        os.path.expandvars(r"%LOCALAPPDATA%\Tailscale\tailscale.exe"),
+        "/Applications/Tailscale.app/Contents/MacOS/Tailscale",
+        "/usr/bin/tailscale",
+        "/usr/local/bin/tailscale",
+        "/opt/homebrew/bin/tailscale",
+    ):
+        if os.path.isfile(path):
+            return path
+    return None
+
+
+_TS_CACHE = {"at": 0.0, "ip": None}
 
 
 def get_tailscale_ip():
     """Return the Tailscale IPv4 address if Tailscale is installed and online."""
+    now = time.monotonic()
+    if now - _TS_CACHE["at"] < 2.0:
+        return _TS_CACHE["ip"]
+
+    ip = _detect_tailscale_ip()
+    _TS_CACHE["at"] = now
+    _TS_CACHE["ip"] = ip
+    return ip
+
+
+def _detect_tailscale_ip():
+    exe = _tailscale_exe()
+    if not exe:
+        return None
     try:
-        out = subprocess.check_output(
-            ["tailscale", "ip", "-4"], stderr=subprocess.DEVNULL, timeout=3
+        out = subprocess.run(
+            [exe, "ip", "-4"],
+            capture_output=True,
+            text=True,
+            timeout=4,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0,
         )
-        ip = out.decode().strip().split("\n")[0]
-        if ip:
-            return ip
     except Exception:
-        pass
+        return None
+    if out.returncode != 0:
+        return None
+    for line in out.stdout.splitlines():
+        ip = line.strip().split()[0] if line.strip() else ""
+        try:
+            addr = ipaddress.IPv4Address(ip)
+        except ValueError:
+            continue
+        if addr in ipaddress.IPv4Network("100.64.0.0/10"):
+            return str(addr)
     return None
 
 
@@ -891,9 +1111,17 @@ def make_app():
     return app
 
 
+def _save_qr(qr, path):
+    """Write a QR image atomically so a phone never fetches a half-written file."""
+    tmp = path + ".tmp"
+    qr.make_image(fill_color="black", back_color="white").save(tmp)
+    os.replace(tmp, path)
+
+
 def build_pairing(pairing_pin):
     """Build URL/QR data for a PIN and save the QR images to DATA_DIR."""
     ip = get_local_ip()
+    local_ok = _usable_lan_ip(ip)
     url = f"https://{ip}:8000"
     pair_url = f"{url}/?pin={pairing_pin}"
 
@@ -901,13 +1129,14 @@ def build_pairing(pairing_pin):
     ts_ip = get_tailscale_ip()
     remote_url = f"https://{ts_ip}:8000" if ts_ip else None
     remote_pair_url = f"{remote_url}/?pin={pairing_pin}" if remote_url else None
+    remote_status = "online" if ts_ip else ("offline" if _tailscale_exe() else "missing")
 
     # QR code images for easy sharing (includes PIN for one-scan pairing)
     qr = qrcode.QRCode(version=1, box_size=10, border=4)
     qr.add_data(pair_url)
     qr.make(fit=True)
     qr_path = os.path.join(DATA_DIR, "qr.png")
-    qr.make_image(fill_color="black", back_color="white").save(qr_path)
+    _save_qr(qr, qr_path)
 
     qr_remote = None
     qr_remote_path = None
@@ -916,15 +1145,22 @@ def build_pairing(pairing_pin):
         qr_remote.add_data(remote_pair_url)
         qr_remote.make(fit=True)
         qr_remote_path = os.path.join(DATA_DIR, "qr_remote.png")
-        qr_remote.make_image(fill_color="black", back_color="white").save(qr_remote_path)
+        _save_qr(qr_remote, qr_remote_path)
+    elif os.path.exists(os.path.join(DATA_DIR, "qr_remote.png")):
+        try:
+            os.remove(os.path.join(DATA_DIR, "qr_remote.png"))  # stale Tailscale QR
+        except OSError:
+            pass
 
     return {
         "pin": pairing_pin,
         "ip": ip,
+        "local_ok": local_ok,
         "url": url,
         "pair_url": pair_url,
         "remote_url": remote_url,
         "remote_pair_url": remote_pair_url,
+        "remote_status": remote_status,
         "qr_path": qr_path,
         "qr_remote_path": qr_remote_path,
         "qr": qr,
@@ -941,6 +1177,9 @@ def print_pairing_info(pairing_pin):
     remote_url = info["remote_url"]
 
     print("\n==========================================")
+    if not info["local_ok"]:
+        print(" [!] No Wi-Fi / LAN address found - connect this PC to the same")
+        print("     Wi-Fi as your phone, then press New PIN in the app.")
     print(f" Open on phone (local Wi-Fi): {url}")
     print(f" Pairing PIN: {pairing_pin}")
     print("\n [ LOCAL Wi-Fi QR ]  scan for instant pairing")
@@ -956,14 +1195,14 @@ def print_pairing_info(pairing_pin):
 
 
 def disconnect_active():
-    """Close the currently paired phone (used when the PIN changes)."""
-    ws = _ACTIVE_WS
-    loop = _ACTIVE_LOOP
-    if ws is not None and loop is not None and not ws.closed:
-        try:
-            loop.call_soon_threadsafe(lambda: asyncio.ensure_future(ws.close()))
-        except Exception:
-            pass
+    """Close every paired phone (used when the PIN changes)."""
+    for slot in _SLOTS:
+        ws, loop = slot.ws, slot.loop
+        if ws is not None and loop is not None and not ws.closed:
+            try:
+                loop.call_soon_threadsafe(lambda ws=ws: asyncio.ensure_future(ws.close()))
+            except Exception:
+                pass
 
 
 # ---------------------------------------------------- Background server (GUI)

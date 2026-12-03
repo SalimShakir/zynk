@@ -56,6 +56,8 @@ body.editing #bar{display:none}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--warn);box-shadow:0 0 10px currentColor;color:var(--warn)}
 .pill.live .dot{background:var(--accent);color:var(--accent)} .pill.off .dot{background:var(--danger);color:var(--danger)}
 .pill.live{color:var(--text)}
+.player-tag{font-size:11px;font-weight:800;color:var(--accent);background:var(--accent-a);padding:2px 7px;border-radius:7px;letter-spacing:.4px}
+#playerTag[hidden]{display:none}
 .seg{display:flex;background:rgba(255,255,255,.05);border-radius:14px;padding:3px;gap:2px}
 .seg button{position:relative;display:flex;align-items:center;justify-content:center;gap:6px;height:30px;padding:0 11px;border-radius:11px;color:var(--muted);font-size:12.5px;font-weight:650;transition:background .2s,color .2s}
 .seg button.on{background:rgba(255,255,255,.13);color:#fff;box-shadow:0 1px 0 rgba(255,255,255,.08) inset}
@@ -87,6 +89,10 @@ body.editing #look,body.editing .padsurf{pointer-events:none}
 #padSurf{display:none;position:fixed;inset:0;border:0;border-radius:0;box-shadow:none}
 body[data-mode=pad] #padSurf,body[data-mode=drive] #padSurf{display:block}
 body[data-mode=drive] #padHint{display:none}
+/* Co-op pad: one phone = one extra controller, with no shared cursor input */
+body.coop #modeSeg,body.coop #gyroBtn,body.coop #canvasBtn,body.coop #look{display:none}
+body.coop #padHint,body.no-bgpad #padHint{display:none}
+body.coop #padSurf,body.no-bgpad #padSurf{pointer-events:none}
 
 /* ---------- Free-layout elements ---------- */
 #els{position:absolute;inset:0;z-index:10;pointer-events:none}
@@ -412,7 +418,7 @@ body.kb-open #scrim{display:none}
 
   <!-- Top bar -->
   <div id="bar">
-    <div class="pill" id="status"><span class="dot"></span><span class="ping-label" id="statusTxt">Offline</span></div>
+    <div class="pill" id="status"><span class="dot"></span><span class="ping-label" id="statusTxt">Offline</span><span class="player-tag" id="playerTag" hidden>P1</span></div>
     <div class="seg" id="modeSeg">
       <button data-mode="game" class="on"><svg class="ic"><use href="#i-game"/></svg><span>Game</span></button>
       <button data-mode="pad"><svg class="ic"><use href="#i-pad"/></svg><span>Pad</span></button>
@@ -554,7 +560,8 @@ const DEF = {
   invX: false, invY: false, bias: { a: 0, b: 0, g: 0 },
   touchLook: true, touchSens: 1.8, lookArea: 'right', lookOut: 'mouse', rsGain: 1,
   floatStick: false, autoSprint: true, btnScale: 1, haptics: true,
-  padSpeed: 1.4, padAccel: true, tapClick: true, natScroll: true, scrollSpeed: 1,
+  padSpeed: 1.4, padAccel: true, tapClick: true, natScroll: true, scrollSpeed: 1, bgPad: true,
+  coop: false,
   keepAwake: true, showPing: true,
   drive: { steerMode: 'tilt', steerSens: 1, steerDz: 0.12, steerSmooth: 0.15, steerInv: false, steerRange: 35, forceLandscape: true },
   canvas: { drawMode: 'draw', coordMode: 'abs', ink: true, penOnly: false, aspect: true, penBtn: 'right', app: 'art' },
@@ -587,6 +594,25 @@ function applyAccent() {
 }
 function applyScale() { document.documentElement.style.setProperty('--scale', S.btnScale); }
 function applyLookArea() { document.body.classList.toggle('look-full', S.lookArea === 'full'); }
+function applyBgPad() { document.body.classList.toggle('no-bgpad', !S.bgPad); }
+function updatePlayerTag() {
+  const tag = $('playerTag');
+  if (!tag) return;
+  const show = !!S.coop;
+  tag.hidden = !show;
+  tag.textContent = 'P' + ((playerSlot == null ? 0 : playerSlot) + 1);
+}
+function applyCoop() {
+  const on = !!S.coop;
+  document.body.classList.toggle('coop', on);
+  if (on) {
+    releaseAll();
+    if (mode !== 'game' && mode !== 'drive') setMode('game');
+  }
+  updatePlayerTag();
+  renderBar();
+  send({ t: 'cfg', coop: on });
+}
 
 /* ================================================================
    Actions (what a button can do)
@@ -788,8 +814,28 @@ async function setWake() {
    WebSocket
 ================================================================ */
 let ws = null, wsTimer = null, wsRetry = 0, rtt = null, pingTimer = null, wsState = 'off', pairingPin = null, paired = false, pcAspect = 16 / 9;
+let playerSlot = null, slotFull = false, fullWarned = false;
 let connectionMode = 'local'; // 'local' | 'remote'
 let remoteIp = null;
+function sanitizeRemoteHost(value) {
+  // Accept "100.x.x.x", "https://100.x.x.x:8000/?pin=…", "host:8000", "[::1]:8000".
+  let s = String(value || '').trim();
+  if (!s) return '';
+  s = s.replace(/^[a-z][a-z0-9+.-]*:\/\//i, '');
+  s = s.replace(/^.*@/, '').split(/[/?#]/)[0].trim();
+  if (!s) return '';
+  if (s.startsWith('[')) {
+    const end = s.indexOf(']');
+    if (end === -1) return '';
+    const inner = s.slice(1, end);
+    return /^[0-9a-f:.]+$/i.test(inner) ? '[' + inner + ']' : '';
+  }
+  // Drop any :port suffix; the PC always serves Zynk on 8000.
+  const host = s.split(':')[0];
+  if (!host || /\s/.test(host)) return '';
+  if (host.includes(':') && !host.startsWith('[')) return '';  // unbracketed IPv6
+  return host;
+}
 function send(o) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); }
 function renderStatus() {
   const p = $('status'); p.classList.toggle('live', wsState === 'live'); p.classList.toggle('off', wsState === 'off');
@@ -801,27 +847,64 @@ function renderStatus() {
 function connectWS() {
   clearTimeout(wsTimer);
   if (ws && (ws.readyState === 0 || ws.readyState === 1)) return;
+  slotFull = false;
   wsState = 'connecting'; renderStatus();
-  let host = remoteIp ? remoteIp + ':8000' : location.host;
-  let proto = remoteIp ? 'wss:' : (location.protocol === 'https:' ? 'wss:' : 'ws:');
+  // The app is always served by the PC that runs Zynk, so the socket is
+  // same-origin. Remote pairing opens that PC's address in the first place.
+  const host = location.host;
+  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
   let url = proto + '//' + host + '/ws';
   if (pairingPin) url += '?pin=' + encodeURIComponent(pairingPin);
   let sock;
   try { sock = new WebSocket(url); } catch (e) { wsState = 'off'; renderStatus(); return; }
   ws = sock;
-  sock.onopen = () => { wsRetry = 0; paired = true; wsState = 'live'; renderStatus(); startPing(); if (paused) send({ t: 'p', p: true }); };
+  sock.onopen = () => {
+    wsRetry = 0; paired = true; wsState = 'live'; renderStatus(); startPing();
+    send({ t: 'cfg', coop: !!S.coop });
+    if (paused) send({ t: 'p', p: true });
+  };
   sock.onmessage = ev => {
     try {
       const m = JSON.parse(ev.data);
       if (m.t === 'pong') { rtt = Math.round(performance.now() - m.ts); renderStatus(); }
-      else if (m.t === 'hello' && m.ar) { pcAspect = m.ar; if (typeof updateCanvasBox === 'function') updateCanvasBox(); }
+      else if (m.t === 'hello') {
+        if (m.full) {
+          slotFull = true;
+          if (!fullWarned) {
+            fullWarned = true;
+            toast('All 4 controller slots are in use — retrying…', 4200);
+          }
+          try { sock.close(); } catch (e) {}
+        } else {
+          fullWarned = false;
+          if (m.ar) { pcAspect = m.ar; if (typeof updateCanvasBox === 'function') updateCanvasBox(); }
+          if (typeof m.slot === 'number') {
+            playerSlot = m.slot;
+            if (m.slot > 0 && !S.coop) {
+              // Extra phones are controllers by default so they never fight
+              // over the shared mouse cursor.
+              S.coop = true;
+              saveS();
+              applyCoop();
+              toast('Connected as P' + (m.slot + 1) + ' — Co-op pad on', 3800);
+            }
+            updatePlayerTag();
+          }
+        }
+      }
       else if (m.t === 'rumble' && S.haptics && navigator.vibrate) {
         const amp = Math.max(m.l || 0, m.s || 0);
         if (amp > 10) navigator.vibrate(Math.round(12 + (amp / 255) * 45));
       }
     } catch (e) {}
   };
-  sock.onclose = () => { if (ws !== sock) return; stopPing(); wsState = 'off'; rtt = null; renderStatus(); if (!paired) { try { sessionStorage.removeItem('zynkPin'); } catch (e) {} $('pairErr').style.display = 'block'; $('pair').style.display = 'flex'; $('start').classList.add('hidden'); } else { wsRetry++; wsTimer = setTimeout(connectWS, Math.min(3500, 400 * wsRetry)); } };
+  sock.onclose = () => {
+    if (ws !== sock) return;
+    stopPing(); wsState = 'off'; rtt = null; renderStatus();
+    if (slotFull) { ws = null; wsTimer = setTimeout(connectWS, 6000); return; }
+    if (!paired) { try { sessionStorage.removeItem('zynkPin'); } catch (e) {} $('pairErr').style.display = 'block'; $('pair').style.display = 'flex'; $('start').classList.add('hidden'); }
+    else { wsRetry++; wsTimer = setTimeout(connectWS, Math.min(3500, 400 * wsRetry)); }
+  };
   sock.onerror = () => { try { sock.close(); } catch (e) {}; if (!paired) { try { sessionStorage.removeItem('zynkPin'); } catch (e) {} clearTimeout(wsTimer); wsState = 'off'; renderStatus(); ws = null; $('pairErr').style.display = 'block'; $('pair').style.display = 'flex'; $('start').classList.add('hidden'); } };
 }
 function startPing() { stopPing(); pingTimer = setInterval(() => send({ t: 'ping', ts: performance.now() }), 1500); send({ t: 'ping', ts: performance.now() }); }
@@ -846,6 +929,7 @@ async function ensureMotion() {
   return true;
 }
 function gyroActive() {
+  if (S.coop) return false;   // co-op pads never move the shared cursor
   if (paused || editMode || uiOpen > 0 || !started) return false;
   if (clutch > 0 || recenterHeld > 0) return false;
   if (holdGyro > 0) return true;
@@ -1316,7 +1400,7 @@ function buildDpad(el, b) {
   };
   lookReset = () => { pid = null; };
   look.addEventListener('pointerdown', e => {
-    if (editMode || paused) return;
+    if (editMode || paused || S.coop) return;
     if (e.isPrimary && pid !== null) end(null);
     if (pid !== null) return;
     e.preventDefault();
@@ -1334,13 +1418,13 @@ function buildDpad(el, b) {
 /* ================================================================
    Touchpad gesture engine (Pad + Desk)
 ================================================================ */
-function attachPad(surf, hintEl) {
+function attachPad(surf, hintEl, background) {
   const ptrs = new Map();
   let maxN = 0, moved = false, t0 = 0, lastTap = 0, dragging = false, pend = false, gMode = null, sSum = 0, pSum = 0;
   const mb = (b, d) => send({ t: 'mb', b, d });
   const click = b => { mb(b, true); mb(b, false); haptic(); };
   surf.addEventListener('pointerdown', e => {
-    if (editMode || paused) return; e.preventDefault();
+    if (editMode || paused || (background && (!S.bgPad || S.coop))) return; e.preventDefault();
     // A fresh primary touch means every previous touch has ended. If an up
     // event was ever missed, discard the stale pointers instead of treating
     // this new touch as a second finger (which used to stop mouse movement).
@@ -2073,11 +2157,13 @@ const SCHEMA = {
       { t: 'slider', k: 'btnScale', l: 'Control size', min: .7, max: 1.35, step: .05, f: 2, after: applyScale },
       { t: 'toggle', k: 'haptics', l: 'Haptic feedback', s: 'Best effort — works on iOS 17.4 and later' },
       { t: 'btn', l: 'Edit layout', s: 'Move, resize, recolor or add buttons', a: () => setEdit(true) },
+      { t: 'toggle', k: 'coop', l: 'Co-op pad', s: 'Extra controller: no mouse, touchpad or gyro — up to 4 phones', after: applyCoop },
     ] },
     { h: 'Touchpad', items: [
       { t: 'slider', k: 'padSpeed', l: 'Pointer speed', min: .5, max: 4, step: .1, f: 1 },
       { t: 'toggle', k: 'padAccel', l: 'Pointer acceleration' },
       { t: 'toggle', k: 'tapClick', l: 'Tap to click', s: 'Tap-and-drag, two-finger tap and three-finger tap included' },
+      { t: 'toggle', k: 'bgPad', l: 'Background touchpad', s: 'Turn off so empty areas do not move the mouse', after: applyBgPad },
       { t: 'toggle', k: 'natScroll', l: 'Natural scrolling' },
       { t: 'slider', k: 'scrollSpeed', l: 'Scroll speed', min: .3, max: 3, step: .1, f: 1 },
     ] },
@@ -2097,7 +2183,7 @@ const SCHEMA = {
     ] },
     { h: 'Reset', items: [
       { t: 'btn', l: 'Reset all layouts', cls: 'danger', a: () => { if (confirm('Reset every layout to default?')) { LAY = {}; saveLay(); renderEls(); toast('Layouts reset'); } } },
-      { t: 'btn', l: 'Reset all settings', cls: 'danger', a: () => { if (confirm('Reset all settings?')) { S = merge(DEF, {}); saveS(); applyAccent(); applyScale(); applyLookArea(); renderEls(); renderBar(); renderSettings(); toast('Settings reset'); } } },
+      { t: 'btn', l: 'Reset all settings', cls: 'danger', a: () => { if (confirm('Reset all settings?')) { S = merge(DEF, {}); saveS(); applyAccent(); applyScale(); applyLookArea(); applyBgPad(); applyCoop(); renderEls(); renderBar(); renderSettings(); toast('Settings reset'); } } },
     ] },
   ],
 };
@@ -2179,7 +2265,7 @@ function applyBackup(data) {
     ['game', 'pad', 'desk', 'drive', 'canvas'].forEach(m => { if (data.layouts[m] && typeof data.layouts[m] === 'object') clean[m] = data.layouts[m]; });
     LAY = clean; saveLay();
   }
-  applyAccent(); applyScale(); applyLookArea();
+  applyAccent(); applyScale(); applyLookArea(); applyBgPad(); applyCoop();
   if (data.profiles && typeof data.profiles === 'object' && data.profiles.list && Object.keys(data.profiles.list).length) {
     PROFILES = data.profiles;
     if (!PROFILES.list[PROFILES.active]) PROFILES.active = Object.keys(PROFILES.list)[0];
@@ -2234,7 +2320,7 @@ function setMode(m) {
   if (m === 'pad' || m === 'desk') $('padHint').classList.remove('gone');
   if (m === 'canvas') $('canvasHint').classList.remove('gone');
   renderEls(); renderBar(); if (m === 'desk') renderDesk(); if (m === 'canvas') { renderCanvasTools(); requestAnimationFrame(updateCanvasBox); }
-  toast({ game: 'Game — gamepad & gyro aim', pad: 'Pad — touchpad & air-mouse', desk: 'Desk — shortcuts & typing', drive: 'Drive — tilt steering & pedals', canvas: 'Canvas — stylus & hand drawing pad' }[m], 1300);
+  toast(S.coop && m === 'game' ? 'Game — co-op controller' : { game: 'Game — gamepad & gyro aim', pad: 'Pad — touchpad & air-mouse', desk: 'Desk — shortcuts & typing', drive: 'Drive — tilt steering & pedals', canvas: 'Canvas — stylus & hand drawing pad' }[m], 1300);
 }
 document.querySelectorAll('#modeSeg button').forEach(b => b.addEventListener('click', () => { if (!editMode) setMode(b.dataset.mode); }));
 $('gyroBtn').addEventListener('click', toggleGyro);
@@ -2353,7 +2439,7 @@ window.addEventListener('resize', onResize); window.addEventListener('orientatio
 ================================================================ */
 async function start(withGyro) {
   if (!withGyro) { S.gyroOn = { game: false, pad: false, desk: false, drive: false }; saveS(); }
-  else if (Object.values(S.gyroOn).some(Boolean)) await ensureMotion();
+  else if (!S.coop && Object.values(S.gyroOn).some(Boolean)) await ensureMotion();
   started = true; $('start').classList.add('hidden');
   if (mode === 'drive') renderEls();
   connectWS(); setWake(); renderBar(); wakeBar();
@@ -2407,14 +2493,15 @@ function parseQr(raw) {
   return { pin, host };
 }
 function applyQrMode(host) {
-  if (host && host !== location.hostname) {
+  const clean = sanitizeRemoteHost(host);
+  if (clean && clean !== location.hostname) {
     // QR points at another host (e.g. Tailscale IP) → use Remote mode
     connectionMode = 'remote';
-    remoteIp = host;
-    try { sessionStorage.setItem('zynkRemoteIp', host); } catch (e) {}
+    remoteIp = clean;
+    try { sessionStorage.setItem('zynkRemoteIp', clean); } catch (e) {}
     $('pairModeRemote').classList.add('active');
     $('pairModeLocal').classList.remove('active');
-    $('pairRemoteIp').value = host;
+    $('pairRemoteIp').value = clean;
     $('pairRemoteWrap').style.display = 'block';
   } else {
     connectionMode = 'local';
@@ -2484,11 +2571,22 @@ async function startQrScan() {
       const parsed = parseQr(raw);
       if (parsed && parsed.pin) {
         stopQrScan();
-        applyQrMode(parsed.host);
-        $('pairPin').value = parsed.pin;
-        syncPinBoxes();
         haptic();
-        $('pairOk').click();
+        const clean = sanitizeRemoteHost(parsed.host);
+        if (clean && clean !== location.hostname) {
+          // Load the app straight from that PC. Opening a self-signed wss://
+          // socket from another origin is blocked by most phones; a normal
+          // top-level navigation works after accepting the certificate.
+          toast('Opening ' + clean + '…', 1600);
+          setTimeout(() => {
+            location.href = 'https://' + clean + ':8000/?pin=' + encodeURIComponent(parsed.pin);
+          }, 250);
+        } else {
+          applyQrMode(null);
+          $('pairPin').value = parsed.pin;
+          syncPinBoxes();
+          $('pairOk').click();
+        }
         return;
       }
     }
@@ -2520,10 +2618,20 @@ $('pairOk').addEventListener('click', () => {
   const pin = $('pairPin').value.trim();
   if (!pin) { $('pairErr').style.display = 'block'; return; }
   if (connectionMode === 'remote') {
-    const rip = $('pairRemoteIp').value.trim();
-    if (!rip) { $('pairErr').textContent = 'Enter remote IP'; $('pairErr').style.display = 'block'; return; }
-    remoteIp = rip;
-    try { sessionStorage.setItem('zynkRemoteIp', rip); } catch (e) {}
+    const rip = sanitizeRemoteHost($('pairRemoteIp').value);
+    if (!rip) {
+      $('pairErr').textContent = 'Enter a valid PC address (e.g. 100.x.x.x)';
+      $('pairErr').style.display = 'block';
+      return;
+    }
+    $('pairRemoteIp').value = rip;
+    if (rip !== location.hostname) {
+      // Open the app from that PC so the secure socket is same-origin.
+      location.href = 'https://' + rip + ':8000/?pin=' + encodeURIComponent(pin);
+      return;
+    }
+    remoteIp = null;
+    try { sessionStorage.removeItem('zynkRemoteIp'); } catch (e) {}
   } else {
     remoteIp = null;
     try { sessionStorage.removeItem('zynkRemoteIp'); } catch (e) {}
@@ -2539,8 +2647,9 @@ $('pairOk').addEventListener('click', () => {
 // init
 orient = getOrient();
 document.body.dataset.mode = mode;
-applyAccent(); applyScale(); applyLookArea();
-attachPad($('padSurf'), $('padHint')); attachPad($('deskPad'), $('deskHint')); attachCanvas($('canvasSurf'), $('canvasHint'));
+applyAccent(); applyScale(); applyLookArea(); applyBgPad();
+attachPad($('padSurf'), $('padHint'), true); attachPad($('deskPad'), $('deskHint')); attachCanvas($('canvasSurf'), $('canvasHint'));
+applyCoop();
 let savedPin = null;
 try {
   const urlPin = new URLSearchParams(location.search).get('pin');
@@ -2564,12 +2673,18 @@ if (savedPin) {
 let savedRemoteIp = null;
 try { savedRemoteIp = sessionStorage.getItem('zynkRemoteIp'); } catch (e) {}
 if (savedRemoteIp) {
-  connectionMode = 'remote';
-  remoteIp = savedRemoteIp;
-  $('pairModeRemote').classList.add('active');
-  $('pairModeLocal').classList.remove('active');
-  $('pairRemoteIp').value = savedRemoteIp;
-  $('pairRemoteWrap').style.display = 'block';
+  const clean = sanitizeRemoteHost(savedRemoteIp);
+  if (clean && clean !== location.hostname) {
+    connectionMode = 'remote';
+    remoteIp = clean;
+    $('pairModeRemote').classList.add('active');
+    $('pairModeLocal').classList.remove('active');
+    $('pairRemoteIp').value = clean;
+    $('pairRemoteWrap').style.display = 'block';
+    try { sessionStorage.setItem('zynkRemoteIp', clean); } catch (e) {}
+  } else {
+    try { sessionStorage.removeItem('zynkRemoteIp'); } catch (e) {}
+  }
 }
 renderEls(); renderBar(); renderDesk(); renderCanvasTools(); renderStatus();
 if (mode === 'canvas') requestAnimationFrame(updateCanvasBox);

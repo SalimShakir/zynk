@@ -4,7 +4,7 @@
 [![release](https://img.shields.io/github/v/release/SalimShakir/zynk)](https://github.com/SalimShakir/zynk/releases/latest)
 [![website](https://img.shields.io/badge/website-live-34d399)](https://salimshakir.github.io/zynk/)
 
-Use your phone as a wireless gamepad, gyro controller, mouse, pen tablet, or keyboard on Windows.
+Use your phone as a wireless gamepad, gyro controller, mouse, pen tablet, or keyboard on Windows. Connect up to four phones for local co-op.
 
 Zynk runs a small HTTPS server on your PC. Open the pairing page on your phone, scan the QR code (or enter the PIN), and your phone becomes an input device over your local Wi-Fi. A bundled ViGEmBus driver exposes a virtual Xbox 360 controller to Windows.
 
@@ -30,16 +30,31 @@ Windows 10/11, 64-bit.
 
 Your phone and PC must be on the same Wi-Fi network (or the same Tailscale network). The PIN changes every time Zynk starts.
 
-The window shows the QR code, PIN, address, and live status (`Waiting for phone` / `Phone connected`). Buttons let you copy the link or PIN, generate a new PIN, and quit.
+The window shows the QR code, PIN, address, and live status (`Waiting for phone` or `2 phones connected`). It refreshes automatically when your Wi-Fi address or Tailscale connection changes. Buttons let you copy the link or PIN, generate a new PIN, and quit.
+
+## Co-op controllers
+
+Connect up to four phones. The first phone works exactly as before: gamepad, gyro, mouse, pen, and keyboard. Every extra phone becomes its own virtual Xbox 360 controller (P2–P4), so each player has independent sticks, buttons, triggers, and rumble.
+
+- **Co-op pad** is in **Controls**. It switches on automatically for the second, third, and fourth phone.
+- A co-op phone sends gamepad input only. Mouse, touchpad, gyro, keyboard, and typing messages from it are ignored, so players never fight over the shared cursor.
+- Macros on a co-op phone run only their gamepad steps.
+- Disconnecting a phone frees its slot; the next phone takes the first free player slot.
+
+## Touchpad
+
+**Controls → Touchpad → Background touchpad** controls the empty area behind the Pad and Drive controls. Turn it off when you only want the sticks and buttons to respond; accidental palm touches on the background no longer move the mouse. The Desk touchpad keeps working, and co-op pads always ignore background touches.
 
 ## Features
 
 - Virtual Xbox 360 controller through ViGEmBus
+- Up to four phones, each with its own virtual pad, for local co-op
 - Touch controls, gyro, mouse, pen tablet, and keyboard input
+- Optional background touchpad that can be made inert
 - Custom macro buttons (key combos, clicks, pad buttons, waits)
 - QR code plus PIN pairing
-- Live connection status
-- Optional remote address when Tailscale is detected
+- Live connection status for every phone
+- Automatic remote address when Tailscale is detected
 - Optional in-app updates
 - Console troubleshooting mode
 
@@ -155,6 +170,14 @@ The script builds, signs (if configured), publishes the release, and uploads the
 - Both devices must be on the same Wi-Fi. Guest networks with AP isolation block this.
 - Allow Zynk on private networks if Windows Firewall asks.
 - Try the address shown in the window instead of the QR code.
+- If the window says **No Wi-Fi address**, connect the PC to Wi-Fi (not just Ethernet or a phone hotspot with client isolation) and press **New PIN**.
+- In Remote mode you can paste a whole link such as `https://100.x.x.x:8000/?pin=123456`; Zynk keeps only the address.
+
+**Tailscale is installed but not connected**
+
+- Open the Tailscale app on the PC and sign in. The Zynk window refreshes the remote address within a few seconds; no restart is needed.
+- Use the **Remote / Tailscale** QR code or the shown `https://100.x.x.x:8000` address. The phone must be signed in to the same tailnet.
+- If Tailscale was offline when Zynk started, restart Zynk once so the generated certificate includes the new Tailscale address.
 
 **Controller not detected**
 

@@ -15,6 +15,8 @@ cert.pem
 key.pem
 qr.png
 qr_remote.png
+qr.png.tmp
+qr_remote.png.tmp
 
 # Generated release manifest (uploaded as a GitHub Release asset)
 update.json

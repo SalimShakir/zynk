@@ -43,9 +43,11 @@ class ZynkApp(tk.Tk):
         self._icon_photo = None
         self._status_text = None
         self._connected = False
+        self._phone_count = 0
         self._closed = False
         self._update_info = None
         self._updating = False
+        self._pairing_busy = False
         self._ui_events = queue.Queue()
 
         self.title("Zynk")
@@ -59,6 +61,7 @@ class ZynkApp(tk.Tk):
         self._refresh_pairing()
         self._poll_status()
         self.after(100, self._drain_events)
+        self.after(3000, self._poll_pairing)
         self.after(1500, lambda: self._start_update_check(manual=False))
 
     def _center_window(self, width, height):
@@ -181,15 +184,34 @@ class ZynkApp(tk.Tk):
     # -------------------------------------------------------------- data
     def _refresh_pairing(self):
         self.pin_label.configure(text="  ".join(self.pin))
-        self.url_label.configure(text=self.info["url"])
+        if self.info.get("local_ok", True):
+            self.url_label.configure(text=self.info["url"], fg=TEXT)
+        else:
+            self.url_label.configure(
+                text="No Wi-Fi address - connect this PC to the same network as your phone",
+                fg=RED,
+            )
 
         if self.info.get("remote_url"):
             self.remote_label.configure(
                 text=f"Remote / Tailscale: {self.info['remote_url']}",
                 fg=ACCENT,
             )
+        elif self.info.get("remote_status") == "offline":
+            self.remote_label.configure(
+                text="Tailscale is installed but not connected - open Tailscale and sign in",
+                fg=RED if not self.info.get("local_ok", True) else MUTED,
+            )
+        elif self.info.get("remote_status") == "missing":
+            self.remote_label.configure(
+                text="Remote / Tailscale: not installed",
+                fg=RED if not self.info.get("local_ok", True) else MUTED,
+            )
         else:
-            self.remote_label.configure(text="Remote / Tailscale: not detected")
+            self.remote_label.configure(
+                text="Remote / Tailscale: not detected",
+                fg=RED if not self.info.get("local_ok", True) else MUTED,
+            )
 
         try:
             img = Image.open(self.info["qr_path"]).convert("RGB")
@@ -199,15 +221,53 @@ class ZynkApp(tk.Tk):
         except Exception as exc:
             self.qr_label.configure(text=f"QR error: {exc}", fg="#111111")
 
+    def _poll_pairing(self):
+        """Refresh the address when Wi-Fi or Tailscale comes and goes."""
+        if self._closed:
+            return
+        if not self._pairing_busy:
+            self._pairing_busy = True
+            pin = self.pin
+
+            def worker():
+                try:
+                    current = server.build_pairing(pin)
+                except Exception:
+                    current = None
+
+                def apply():
+                    self._pairing_busy = False
+                    if self._closed or current is None or pin != self.pin:
+                        return
+                    changed = (
+                        current["ip"] != self.info.get("ip")
+                        or current["remote_url"] != self.info.get("remote_url")
+                        or current.get("remote_status") != self.info.get("remote_status")
+                        or current["local_ok"] != self.info.get("local_ok")
+                    )
+                    if changed:
+                        self.info = current
+                        self._refresh_pairing()
+
+                self._post(apply)
+
+            threading.Thread(target=worker, daemon=True).start()
+        self.after(8000, self._poll_pairing)
+
     def _poll_status(self):
         if self._closed:
             return
-        connected = server.is_phone_connected()
-        if connected != self._connected:
+        count = server.phone_count()
+        connected = count > 0
+        if connected != self._connected or count != self._phone_count:
+            self._phone_count = count
             self._connected = connected
             if connected:
                 self.dot.itemconfigure(self._dot_id, fill=ACCENT)
-                self.status_label.configure(text="Phone connected", fg=ACCENT)
+                self.status_label.configure(
+                    text=f"{count} phones connected" if count > 1 else "Phone connected",
+                    fg=ACCENT,
+                )
             else:
                 self.dot.itemconfigure(self._dot_id, fill=MUTED)
                 self.status_label.configure(text="Waiting for phone", fg=MUTED)
@@ -251,8 +311,12 @@ class ZynkApp(tk.Tk):
     def _reset_status(self):
         if self._closed:
             return
+        if self._connected:
+            text = f"{self._phone_count} phones connected" if self._phone_count > 1 else "Phone connected"
+        else:
+            text = "Waiting for phone"
         self.status_label.configure(
-            text="Phone connected" if self._connected else "Waiting for phone",
+            text=text,
             fg=ACCENT if self._connected else MUTED,
         )
 

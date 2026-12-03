@@ -236,7 +236,8 @@
         <h1>Your phone.<br>Your PC. <span>One gamepad.</span></h1>
         <p class="lead">
           Zynk turns your phone into a wireless controller, gyro, mouse, pen tablet,
-          or keyboard for Windows. Everything stays on your own network.
+          or keyboard for Windows — and lets up to four phones join as separate
+          co-op pads. Everything stays on your own network.
         </p>
         <div class="buttons">
           <a class="btn btn-primary" href="https://github.com/SalimShakir/zynk/releases/latest">
@@ -281,9 +282,19 @@
             <p>Games see a standard virtual controller through ViGEmBus — no per-game setup.</p>
           </div>
           <div class="card">
+            <div class="icon">🧑‍🤝‍🧑</div>
+            <h3>Four-phone co-op</h3>
+            <p>Each extra phone becomes its own P2–P4 controller. Turn on <strong>Co-op pad</strong> and it only sends gamepad input, so nobody fights over the mouse.</p>
+          </div>
+          <div class="card">
             <div class="icon">📱</div>
             <h3>Touch, gyro, mouse, pen</h3>
             <p>Use the mode that fits the game: sticks and buttons, motion, pointer, or writing. Add your own macro buttons too.</p>
+          </div>
+          <div class="card">
+            <div class="icon">✋</div>
+            <h3>No accidental clicks</h3>
+            <p>Turn off the <strong>Background touchpad</strong> so empty areas stay inert while the sticks and buttons keep working.</p>
           </div>
           <div class="card">
             <div class="icon">⚡</div>
@@ -353,8 +364,29 @@
           <details>
             <summary>Does it work outside my home Wi-Fi?</summary>
             <p>
-              Yes, if both devices are on the same Tailscale network. Zynk shows the
-              Tailscale address automatically when it detects one.
+              Yes, if both devices are on the same Tailscale network. Zynk finds
+              Tailscale even when it is not on the PATH and refreshes the remote
+              address and QR code as soon as Tailscale connects. Open Tailscale and
+              sign in on both devices first; the window will say if Tailscale is
+              installed but not connected.
+            </p>
+          </details>
+          <details>
+            <summary>Can friends join on their phones?</summary>
+            <p>
+              Yes. Connect up to four phones to the same PC. The first is a full
+              pointer/gyro/gamepad controller; the others become P2–P4 with their own
+              virtual Xbox pads. Turn on <strong>Co-op pad</strong> in Controls, or let
+              Zynk enable it automatically for the second phone onward.
+            </p>
+          </details>
+          <details>
+            <summary>Why does an empty touchpad area move the mouse?</summary>
+            <p>
+              The Pad and Drive backgrounds are touchpads by default. Open
+              <strong>Controls → Touchpad</strong> and turn off
+              <strong>Background touchpad</strong> to make empty areas inert. The Desk
+              touchpad still works, and co-op pads ignore it automatically.
             </p>
           </details>
           <details>
