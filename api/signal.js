@@ -104,18 +104,24 @@ module.exports = async function handler(req, res) {
     return await redisFetch(redis, command);
   }
 
-  // ---- Read the request body safely (Vercel Node runtime does not guarantee a parsed req.body) ----
+  // ---- Read the request body safely ----
+  // Vercel's Node runtime pre-parses JSON bodies into an object, while local
+  // runs may leave req.body undefined (raw stream) or as a Buffer/string.
   let body;
   try {
-    const raw = req.body === undefined || req.body === null
-      ? await new Promise((resolve, reject) => {
-          const chunks = [];
-          req.on('data', (c) => chunks.push(c));
-          req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
-          req.on('error', reject);
-        })
-      : (Buffer.isBuffer(req.body) ? req.body.toString('utf8') : String(req.body));
-    body = raw ? JSON.parse(raw) : {};
+    if (req.body !== null && typeof req.body === 'object' && !Buffer.isBuffer(req.body)) {
+      body = req.body;
+    } else {
+      const raw = req.body === undefined || req.body === null
+        ? await new Promise((resolve, reject) => {
+            const chunks = [];
+            req.on('data', (c) => chunks.push(c));
+            req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+            req.on('error', reject);
+          })
+        : (Buffer.isBuffer(req.body) ? req.body.toString('utf8') : String(req.body));
+      body = raw ? JSON.parse(raw) : {};
+    }
   } catch (e) {
     sendJson(res, 400, { error: 'Invalid JSON body' });
     return;
