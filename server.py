@@ -811,6 +811,21 @@ async def ws_handler(request):
     last_pen_y = 0.5
     macro_task = None
 
+    last_activity = time.monotonic()
+
+    # Watchdog: release all held inputs if phone stops sending for 300ms
+    _wd_task = asyncio.create_task(_watchdog_wd())
+
+    async def _watchdog_wd():
+        """If no client input for 300ms, release all held keys/mouse/gamepad."""
+        while True:
+            await asyncio.sleep(0.05)
+            if time.monotonic() - last_activity > 0.3:
+                print("[!] Watchdog: input timeout (300ms), releasing all held inputs")
+                release_everything()
+                await ws.close()
+                return
+
     def release_everything():
         for vk in list(held_keys):
             press_key(vk, False)
@@ -838,6 +853,7 @@ async def ws_handler(request):
                 continue
             try:
                 data = json.loads(msg.data)
+                last_activity = time.monotonic()  # Reset watchdog timer
                 t = data.get("t")
 
                 if t == "ping":  # latency probe
@@ -1008,6 +1024,8 @@ async def ws_handler(request):
             except Exception as e:  # never let one bad message drop the connection
                 print(f"[!] bad message ignored: {e!r}")
     finally:
+        if _wd_task and not _wd_task.done():
+            _wd_task.cancel()
         await cancel_macro()
         release_everything()
         _release_slot(slot)
