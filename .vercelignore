@@ -2,6 +2,9 @@
 *.iss
 *.ps1
 *.md
+requirements*.txt
+pyproject.toml
+*.spec
 spike/
 build/
 dist/
