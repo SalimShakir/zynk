@@ -2,3 +2,5 @@
 # is approved; aiortc pulls in av/FFmpeg and pylibsrtp.
 aiortc==1.17.2
 pyinstaller==6.22.3
+aiohttp==3.14.5
+qrcode[pil]==8.2

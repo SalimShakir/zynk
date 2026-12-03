@@ -98,17 +98,96 @@ install.
    warnings were `av.video._VideoCodecName`-style dynamic attributes, which are
    expected false positives for data-only use.
 
-## What this does not prove
+## Phase 2: phone-to-PC transport
 
-- Phone-to-PC connection over real Wi-Fi, mDNS, or Tailscale.
-- iOS Safari standalone-PWA behavior.
-- Chrome Local Network Access behavior.
+Phase 2 adds a standalone HTTPS test server and a mobile test page. It does
+not touch `server.py`, `zynk_gui.py`, `index.html`, or the v1.2.0 release.
+
+Files:
+
+| File | Purpose |
+|---|---|
+| `phone_test_server.py` | HTTPS page, `/offer` SDP exchange, `aiortc` receiver, `/stats` |
+| `phone_test.html` | Mobile page: connect, 120 Hz test, hold-button test, diagnostics |
+| `test_phone_signal.py` | Pure-Python client for the signaling + DataChannel path |
+| `test_phone_page.py` | Headless Chrome test of the real page |
+| `run_phone_test.ps1` | Creates the venv if needed and starts the test server |
+
+### Run it
+
+```powershell
+.\spike\run_phone_test.ps1
+```
+
+The server prints a URL like:
+
+```text
+https://192.168.1.23:8443/?t=<token>
+```
+
+On the phone:
+
+1. Join the same Wi-Fi as the PC.
+2. Open the printed URL.
+3. Accept the self-signed certificate warning.
+4. Allow the local-network permission prompt if iOS/Android shows one.
+5. Press **Connect**.
+6. Press **Run 120 Hz · 2 s** and watch the server console and the page.
+7. Hold **A** for a second and release; the server should log down/up.
+8. Lock the phone for ~15 seconds, unlock it, and confirm the page reconnects.
+9. Use **Copy diagnostics** and send the JSON back.
+
+The test token is in the URL and is only a spike convenience. Production
+signaling needs the room-token design from the review.
+
+### Measured results
+
+Python client (`test_phone_signal.py`):
+
+```text
+all three data channels open
+control RTT median 1.03 ms, p95 2.27 ms
+move_received 240 / 240, move_lost 0, move_rate_hz 120.44
+buttons 2, states 1
+RESULT: PASS
+```
+
+Headless Chrome 158 against the real page over the LAN IP:
+
+```text
+connected in 1379 ms
+moveSent 240, server received 240/240, lost 0, rate 120.5 Hz
+path host -> host over UDP (also observed prflx -> host)
+control RTT 3 ms, median 2.6 ms
+button stats: 2 events, state {'A': False}
+RESULT: PASS
+```
+
+### Key Phase 2 finding
+
+Chrome emitted **mDNS host candidates** (`<uuid>.local`) rather than raw LAN
+IPs. `aiortc` 1.17.2 resolved them and the connection succeeded. This was the
+main remaining protocol risk on the Python side.
+
+The server also confirms that `RTCConfiguration(iceServers=[])` is required
+for a pure-LAN, no-internet path.
+
+## What is still unproven
+
+Phase 1 and Phase 2 validate packaging and the browser-to-`aiortc` transport.
+They do not validate:
+
+- A real Android phone or iPhone, including Safari.
+- iOS standalone-PWA behavior and the iOS Local Network permission prompt.
 - Windows Firewall prompt behavior on a clean machine.
-- SmartScreen or third-party antivirus reputation.
-- Actual phone input latency.
-- Vercel signaling or Redis.
+- Guest Wi-Fi / AP client isolation, where P2P will fail.
+- Phone sleep/resume and reconnect under real background throttling.
+- Actual phone input latency over Wi-Fi.
+- Tailscale / remote behavior.
+- Vercel signaling, Redis, and the room-token flow.
+- FFmpeg redistribution licensing.
 
-Those are Phase 2+ gates. Do not claim them from this spike.
+Do not claim those from this spike. The real-phone run is the next gate.
 
 ## Reproduce
 
@@ -117,35 +196,35 @@ $venv = Join-Path $env:LOCALAPPDATA 'ZynkBuild\webrtc-venv'
 python -m venv $venv
 & "$venv\Scripts\python.exe" -m pip install -r spike\requirements-spike.txt
 
-# source run
+# Phase 1: packaging spike
 & "$venv\Scripts\python.exe" spike\test_webrtc_build.py
 
-# optional STUN comparison (expect ~5 s gathering)
-$env:ZYNK_SPIKE_STUN = '1'
-& "$venv\Scripts\python.exe" spike\test_webrtc_build.py
-Remove-Item Env:\ZYNK_SPIKE_STUN
-
-# packaged run
+# Phase 1: packaged run
 & "$venv\Scripts\python.exe" -m PyInstaller --noconfirm --clean `
     --distpath "$env:LOCALAPPDATA\ZynkBuild\webrtc-spike\dist" `
     --workpath "$env:LOCALAPPDATA\ZynkBuild\webrtc-spike\build" `
     spike\webrtc_spike.spec
-
 & "$env:LOCALAPPDATA\ZynkBuild\webrtc-spike\dist\ZynkWebRTCSpike\ZynkWebRTCSpike.exe"
+
+# Phase 2: start the phone test server
+.\spike\run_phone_test.ps1
+
+# In another terminal, with the token printed by the server:
+& "$venv\Scripts\python.exe" spike\test_phone_signal.py --token <token>
+& "$venv\Scripts\python.exe" spike\test_phone_page.py --url https://<pc-ip>:8443 --token <token>
 ```
 
 ## Decision
 
-**Phase 1 passes.** The Windows packaging risk is real but manageable. The
-architecture can proceed to a phone-to-PC transport prototype before touching
-the v1.2.0 server or UI.
+**Phase 1 passes.** Packaging is viable, with a substantial size increase.
 
-The next gate is not packaging; it is real-device behavior:
+**Phase 2 passes in automation.** The real page and a pure-Python client both
+open all three channels, sustain 120 Hz with zero loss on the same machine,
+and carry button state. `aiortc` resolves Chrome's mDNS candidates.
 
-1. Chrome on Android and Safari on iOS, same Wi-Fi.
-2. Windows Firewall prompt and recovery if denied.
-3. Phone sleep/resume and channel reconnect.
-4. Actual input latency at 60-120 Hz.
-5. Tailscale / remote behavior.
+**Phase 2 is not finished until a real phone passes.** Run the page on Android
+Chrome and iPhone Safari, check the firewall prompt and local-network
+permission, then test sleep/resume and a normal Wi-Fi router.
 
 Until those pass, `main` stays at v1.2.0 and the WebRTC path stays off.
+

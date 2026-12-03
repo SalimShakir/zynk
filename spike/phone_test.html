@@ -1,0 +1,687 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#07090d">
+<title>Zynk WebRTC phone test</title>
+<style>
+  :root {
+    --bg: #07090d;
+    --card: #11151d;
+    --card2: #171c26;
+    --line: #263041;
+    --text: #e9eef7;
+    --muted: #91a0b8;
+    --accent: #49d17d;
+    --warn: #f0b429;
+    --bad: #ff5d5d;
+    --blue: #6aa9ff;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); }
+  body {
+    font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    padding: max(12px, env(safe-area-inset-top)) 12px max(24px, env(safe-area-inset-bottom));
+    max-width: 760px; margin: 0 auto;
+  }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 4px 0 14px; }
+  .brand { font-size: 20px; font-weight: 800; letter-spacing: .3px; }
+  .brand span { color: var(--muted); font-size: 12px; font-weight: 600; margin-left: 6px; }
+  .badge { font-size: 12px; font-weight: 800; padding: 6px 10px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+  .badge.live { color: #06130b; background: var(--accent); border-color: var(--accent); }
+  .badge.connecting { color: #201700; background: var(--warn); border-color: var(--warn); }
+  .badge.error { color: #fff; background: var(--bad); border-color: var(--bad); }
+  main { display: grid; gap: 12px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  button {
+    appearance: none; border: 1px solid var(--line); background: var(--card2); color: var(--text);
+    font: inherit; font-weight: 700; border-radius: 11px; padding: 12px 14px; min-height: 46px;
+    flex: 1 1 auto;
+  }
+  button:active { transform: translateY(1px); }
+  button:disabled { opacity: .45; }
+  button.accent { background: var(--accent); border-color: var(--accent); color: #06130b; }
+  button.ghost { background: transparent; }
+  button.small { flex: 0 0 auto; min-height: 34px; padding: 7px 10px; font-size: 12px; }
+  button.hold { background: #243044; border-color: #375073; }
+  button.hold.on { background: var(--blue); border-color: var(--blue); color: #06101f; }
+  .hint { color: var(--muted); font-size: 12px; margin-top: 9px; }
+  .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .metric { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px; min-width: 0; }
+  .metric label { display: block; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .06em; margin-bottom: 3px; }
+  .metric b { display: block; font-size: 17px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .metric small { color: var(--muted); font-size: 11px; }
+  h2 { font-size: 13px; margin: 0 0 9px; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; }
+  pre {
+    margin: 0; padding: 10px; border-radius: 10px; background: #0a0d13; border: 1px solid var(--line);
+    color: #b9c7dc; font: 12px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace;
+    overflow: auto; max-height: 210px; white-space: pre-wrap; overflow-wrap: anywhere;
+  }
+  #log { max-height: 260px; }
+  footer { color: var(--muted); font-size: 11px; overflow-wrap: anywhere; padding: 4px 2px 0; }
+  .ok { color: var(--accent); }
+  .bad { color: var(--bad); }
+  .warn { color: var(--warn); }
+  @media (min-width: 620px) { .grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">Zynk <span>WebRTC phone test</span></div>
+  <div id="status" class="badge">Offline</div>
+</header>
+
+<main>
+  <section class="card">
+    <div class="row">
+      <button id="connect" class="accent">Connect</button>
+      <button id="disconnect" class="ghost">Disconnect</button>
+      <button id="ping" class="ghost">Ping</button>
+    </div>
+    <div class="hint" id="hint">Waiting for token…</div>
+  </section>
+
+  <section class="grid">
+    <div class="metric"><label>Control</label><b id="mControl">—</b><small id="mControlSub">reliable</small></div>
+    <div class="metric"><label>Move</label><b id="mMove">—</b><small id="mMoveSub">unreliable</small></div>
+    <div class="metric"><label>RTT</label><b id="mRtt">—</b><small>control channel</small></div>
+    <div class="metric"><label>Buffered</label><b id="mBuffered">—</b><small>move bytes</small></div>
+    <div class="metric"><label>Sent</label><b id="mSent">0</b><small>move packets</small></div>
+    <div class="metric"><label>Server</label><b id="mServer">—</b><small>received / lost</small></div>
+    <div class="metric"><label>Rate</label><b id="mRate">—</b><small>server Hz</small></div>
+    <div class="metric"><label>Path</label><b id="mPath">—</b><small id="mPathSub">candidate pair</small></div>
+  </section>
+
+  <section class="card">
+    <h2>Input tests</h2>
+    <div class="row">
+      <button id="runTest" class="accent">Run 120 Hz · 2 s</button>
+      <button id="holdA" class="hold">Hold A</button>
+      <button id="releaseAll" class="ghost">Release all</button>
+    </div>
+    <div class="hint" id="progress">Connect first.</div>
+  </section>
+
+  <section class="card">
+    <div class="row" style="justify-content: space-between">
+      <h2 style="margin:0">Server stats</h2>
+      <button id="refresh" class="ghost small">Refresh</button>
+    </div>
+    <pre id="serverStats">—</pre>
+  </section>
+
+  <section class="card">
+    <div class="row" style="justify-content: space-between">
+      <h2 style="margin:0">Log</h2>
+      <button id="copy" class="ghost small">Copy diagnostics</button>
+    </div>
+    <pre id="log"></pre>
+  </section>
+
+  <footer id="ua"></footer>
+</main>
+
+<script>
+(() => {
+  'use strict';
+
+  const $ = id => document.getElementById(id);
+  const params = new URLSearchParams(location.search);
+  const TOKEN = params.get('t') || '';
+  const AUTO = params.get('auto') === '1';
+  const CLIENT_ID = (() => {
+    try {
+      const existing = sessionStorage.getItem('zynkSpikeClient');
+      if (existing) return existing;
+      const value = (crypto.randomUUID ? crypto.randomUUID() : 'c-' + Date.now() + '-' + Math.random().toString(36).slice(2));
+      sessionStorage.setItem('zynkSpikeClient', value);
+      return value;
+    } catch (e) {
+      return 'c-' + Date.now() + '-' + Math.random().toString(36).slice(2);
+    }
+  })();
+
+  let pc = null;
+  let move = null;
+  let control = null;
+  let stateCh = null;
+  let pingTimer = null;
+  let uiTimer = null;
+  let netTimer = null;
+  let statsTimer = null;
+  let wakeLock = null;
+  let connecting = false;
+  let connectedAt = 0;
+
+  const M = {
+    connectMs: null,
+    rtt: null,
+    rttSamples: [],
+    pingsSent: 0,
+    moveSent: 0,
+    moveDropped: 0,
+    moveEpoch: 0,
+    held: false,
+    server: null,
+    net: null,
+    netError: null,
+    candidates: 0,
+    lastError: null,
+  };
+
+  function log(message) {
+    const el = $('log');
+    const line = new Date().toLocaleTimeString() + '  ' + message;
+    el.textContent += line + '\n';
+    if (el.textContent.length > 14000) el.textContent = el.textContent.slice(-10000);
+  }
+
+  function setStatus(kind, text) {
+    const el = $('status');
+    el.className = 'badge ' + kind;
+    el.textContent = text;
+  }
+
+  function hint(text) { $('hint').textContent = text; }
+
+  function channelState(ch) { return ch ? ch.readyState : 'none'; }
+
+  function safeSendControl(payload) {
+    if (control && control.readyState === 'open') {
+      try { control.send(JSON.stringify(payload)); return true; } catch (e) { log('control send failed: ' + e); }
+    }
+    return false;
+  }
+
+  function sendMove(sequence, epoch) {
+    if (!move || move.readyState !== 'open') return false;
+    if (move.bufferedAmount > 64 * 1024) { M.moveDropped++; return false; }
+    try {
+      move.send(JSON.stringify({
+        t: 'move',
+        seq: sequence,
+        epoch,
+        ts: performance.now(),
+        x: Math.sin(sequence / 12),
+        y: Math.cos(sequence / 12),
+        b: M.held ? 1 : 0,
+      }));
+      M.moveSent++;
+      return true;
+    } catch (e) {
+      M.moveDropped++;
+      log('move send failed: ' + e);
+      return false;
+    }
+  }
+
+  function handleServerMessage(raw) {
+    let data;
+    try { data = JSON.parse(raw); } catch (e) { return; }
+    if (data.t === 'pong') {
+      M.rtt = Math.max(0, performance.now() - Number(data.ts || 0));
+      M.rttSamples.push(M.rtt);
+      if (M.rttSamples.length > 40) M.rttSamples.shift();
+    } else if (data.t === 'hello') {
+      log('server hello: slot ' + data.slot + ', aspect ' + data.ar);
+    } else if (data.t === 'hello-ack') {
+      log('server hello-ack');
+    }
+  }
+
+  function bindChannel(label, channel) {
+    channel.onopen = () => {
+      log(label + ' open');
+      if (label === 'zynk-control') {
+        safeSendControl({ t: 'cfg', coop: true });
+        safeSendControl({ t: 'hello', client: CLIENT_ID });
+        startPing();
+      }
+      if (label === 'zynk-state') {
+        try { channel.send(JSON.stringify({ t: 'state', buttons: 0, lx: 0, ly: 0 })); } catch (e) {}
+      }
+      updateUi();
+    };
+    channel.onclose = () => { log(label + ' closed'); updateUi(); };
+    channel.onerror = event => { log(label + ' error' + (event && event.error ? ': ' + event.error : '')); };
+    channel.onmessage = event => {
+      if (label === 'zynk-control') handleServerMessage(event.data);
+    };
+  }
+
+  function waitIce(peer, timeout) {
+    if (peer.iceGatheringState === 'complete') return Promise.resolve();
+    return new Promise(resolve => {
+      const timer = setTimeout(() => {
+        peer.removeEventListener('icegatheringstatechange', check);
+        log('ICE gathering timeout; continuing with current candidates');
+        resolve();
+      }, timeout);
+      function check() {
+        if (peer.iceGatheringState === 'complete') {
+          clearTimeout(timer);
+          peer.removeEventListener('icegatheringstatechange', check);
+          resolve();
+        }
+      }
+      peer.addEventListener('icegatheringstatechange', check);
+      check();
+    });
+  }
+
+  function waitOpen(channel, timeout) {
+    if (channel && channel.readyState === 'open') return Promise.resolve();
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('channel did not open in time')), timeout);
+      const poll = setInterval(() => {
+        if (channel && channel.readyState === 'open') {
+          clearTimeout(timer); clearInterval(poll); resolve();
+        }
+      }, 50);
+    });
+  }
+
+  async function connect() {
+    if (connecting) return;
+    if (!TOKEN) { hint('Missing token. Open the URL printed by the server.'); return; }
+    connecting = true;
+    disconnect(false);
+    setStatus('connecting', 'Connecting');
+    hint('Creating peer connection…');
+    M.connectMs = null;
+    M.rtt = null;
+    M.rttSamples = [];
+    M.lastError = null;
+    const started = performance.now();
+
+    try {
+      pc = new RTCPeerConnection({ iceServers: [] });
+      pc.onicecandidate = event => {
+        if (event.candidate) {
+          M.candidates++;
+          if (M.candidates <= 8) log('candidate: ' + (event.candidate.type || '?') + ' ' + (event.candidate.protocol || '') + ' ' + (event.candidate.address || '?') + ':' + (event.candidate.port || '?'));
+        }
+      };
+      pc.oniceconnectionstatechange = () => {
+        log('ICE: ' + pc.iceConnectionState);
+        if (pc.iceConnectionState === 'failed') setStatus('error', 'ICE failed');
+      };
+      pc.onconnectionstatechange = () => {
+        log('connection: ' + pc.connectionState);
+        if (pc.connectionState === 'connected') setStatus('live', 'Live');
+        else if (pc.connectionState === 'failed') setStatus('error', 'Failed');
+        else if (pc.connectionState === 'disconnected') setStatus('connecting', 'Reconnecting');
+        updateUi();
+      };
+
+      move = pc.createDataChannel('zynk-move', { ordered: false, maxRetransmits: 0 });
+      control = pc.createDataChannel('zynk-control', { ordered: true });
+      stateCh = pc.createDataChannel('zynk-state', { ordered: false });
+      bindChannel('zynk-move', move);
+      bindChannel('zynk-control', control);
+      bindChannel('zynk-state', stateCh);
+
+      hint('Gathering candidates…');
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      await waitIce(pc, 8000);
+
+      hint('Exchanging SDP…');
+      const response = await fetch('/offer?t=' + encodeURIComponent(TOKEN), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        cache: 'no-store',
+        body: JSON.stringify({
+          type: pc.localDescription.type,
+          sdp: pc.localDescription.sdp,
+          client: CLIENT_ID,
+        }),
+      });
+      if (!response.ok) {
+        throw new Error('signaling HTTP ' + response.status + ': ' + (await response.text()).slice(0, 200));
+      }
+      const answer = await response.json();
+      if (!answer.sdp) throw new Error('signaling response missing SDP');
+      await pc.setRemoteDescription(answer);
+      log('remote answer applied');
+
+      hint('Waiting for data channels…');
+      await waitOpen(control, 10000);
+      M.connectMs = Math.round(performance.now() - started);
+      connectedAt = Date.now();
+      setStatus('live', 'Live');
+      hint('Connected in ' + M.connectMs + ' ms. Run a test.');
+      startPing();
+      startStats();
+      requestWakeLock();
+      updateUi();
+    } catch (error) {
+      M.lastError = String(error);
+      log('connect failed: ' + error);
+      setStatus('error', 'Failed');
+      hint('Connection failed: ' + error.message);
+      try { if (pc) pc.close(); } catch (e) {}
+      pc = move = control = stateCh = null;
+      throw error;
+    } finally {
+      connecting = false;
+      updateUi();
+    }
+  }
+
+  function disconnect(sendRelease = true) {
+    if (sendRelease) safeSendControl({ t: 'p', p: true });
+    if (sendRelease && M.held) {
+      M.held = false;
+      safeSendControl({ t: 'b', b: 'A', d: false });
+    }
+    stopPing();
+    stopStats();
+    if (wakeLock) { try { wakeLock.release(); } catch (e) {} wakeLock = null; }
+    try { if (pc) pc.close(); } catch (e) {}
+    pc = move = control = stateCh = null;
+    connectedAt = 0;
+    setStatus('off', 'Offline');
+    hint('Offline. Press Connect.');
+    updateUi();
+  }
+
+  function startPing() {
+    stopPing();
+    pingTimer = setInterval(() => {
+      if (control && control.readyState === 'open') {
+        const ts = performance.now();
+        M.pingsSent++;
+        safeSendControl({ t: 'ping', ts, seq: M.pingsSent });
+      }
+    }, 1000);
+  }
+
+  function stopPing() { if (pingTimer) { clearInterval(pingTimer); pingTimer = null; } }
+
+  function startStats() {
+    stopStats();
+    statsTimer = setInterval(() => { refreshServerStats().catch(() => {}); }, 2000);
+    netTimer = setInterval(() => { refreshNetwork().catch(() => {}); }, 2000);
+  }
+
+  function stopStats() {
+    if (statsTimer) { clearInterval(statsTimer); statsTimer = null; }
+    if (netTimer) { clearInterval(netTimer); netTimer = null; }
+  }
+
+  async function refreshServerStats() {
+    if (!TOKEN) return null;
+    const response = await fetch('/stats?t=' + encodeURIComponent(TOKEN), { cache: 'no-store' });
+    if (!response.ok) throw new Error('stats HTTP ' + response.status);
+    const data = await response.json();
+    const clients = Array.isArray(data.clients) ? data.clients : [];
+    M.server = clients.find(client => client.client === CLIENT_ID) || null;
+    $('serverStats').textContent = M.server ? JSON.stringify(M.server, null, 2) : 'No server session yet.';
+    return M.server;
+  }
+
+  async function refreshNetwork() {
+    if (!pc || pc.connectionState === 'closed') return;
+    const stats = await pc.getStats();
+    let pair = null;
+    let local = null;
+    let remote = null;
+    stats.forEach(report => {
+      if (report.type === 'candidate-pair' && report.state === 'succeeded' && (report.nominated || report.selected)) pair = report;
+    });
+    if (pair) {
+      stats.forEach(report => {
+        if (report.id === pair.localCandidateId) local = report;
+        if (report.id === pair.remoteCandidateId) remote = report;
+      });
+      M.net = {
+        local: local ? (local.candidateType || local.type) : '?',
+        remote: remote ? (remote.candidateType || remote.type) : '?',
+        protocol: local ? local.protocol : '?',
+        rttMs: pair.currentRoundTripTime != null ? Math.round(pair.currentRoundTripTime * 1000) : null,
+        bytesSent: pair.bytesSent || 0,
+        bytesReceived: pair.bytesReceived || 0,
+      };
+      M.netError = null;
+    } else {
+      M.netError = 'no nominated candidate pair yet';
+    }
+    updateUi();
+  }
+
+  async function requestWakeLock() {
+    try {
+      if ('wakeLock' in navigator && document.visibilityState === 'visible') {
+        wakeLock = await navigator.wakeLock.request('screen');
+        log('screen wake lock acquired');
+      }
+    } catch (e) {
+      log('wake lock unavailable: ' + e.message);
+    }
+  }
+
+  function median(values) {
+    if (!values.length) return null;
+    const sorted = [...values].sort((a, b) => a - b);
+    return sorted[Math.floor(sorted.length / 2)];
+  }
+
+  function updateUi() {
+    $('mControl').textContent = channelState(control);
+    $('mControl').className = control && control.readyState === 'open' ? 'ok' : '';
+    $('mMove').textContent = channelState(move);
+    $('mMove').className = move && move.readyState === 'open' ? 'ok' : '';
+    $('mRtt').textContent = M.rtt == null ? '—' : Math.round(M.rtt) + ' ms';
+    $('mBuffered').textContent = move ? Math.round(move.bufferedAmount / 1024) + ' KiB' : '—';
+    $('mSent').textContent = String(M.moveSent);
+    if (M.server) {
+      $('mServer').textContent = M.server.move_received + ' / ' + M.server.move_lost;
+      $('mRate').textContent = M.server.move_rate_hz ? M.server.move_rate_hz + ' Hz' : '—';
+    } else {
+      $('mServer').textContent = '—';
+      $('mRate').textContent = '—';
+    }
+    if (M.net) {
+      $('mPath').textContent = M.net.local + ' → ' + M.net.remote;
+      $('mPathSub').textContent = M.net.protocol + (M.net.rttMs != null ? ' · ' + M.net.rttMs + ' ms' : '');
+    } else {
+      $('mPath').textContent = '—';
+      $('mPathSub').textContent = M.netError || 'candidate pair';
+    }
+    const active = pc && pc.connectionState === 'connected';
+    $('connect').disabled = connecting || active;
+    $('disconnect').disabled = !pc;
+    $('ping').disabled = !(control && control.readyState === 'open');
+    $('runTest').disabled = !(move && move.readyState === 'open');
+    $('holdA').disabled = !(control && control.readyState === 'open');
+    $('releaseAll').disabled = !(control && control.readyState === 'open');
+  }
+
+  async function runRateTest(hz = 120, seconds = 2) {
+    if (!move || move.readyState !== 'open') throw new Error('move channel is not open');
+    const total = Math.max(1, Math.round(hz * seconds));
+    const epoch = Date.now();
+    M.moveSent = 0;
+    M.moveDropped = 0;
+    M.moveEpoch = epoch;
+    $('progress').textContent = 'Sending ' + total + ' packets at ' + hz + ' Hz…';
+    const start = performance.now();
+    await new Promise(resolve => {
+      let sequence = 0;
+      const tick = () => {
+        if (sequence >= total) { resolve(); return; }
+        const target = start + sequence * (1000 / hz);
+        const wait = target - performance.now();
+        if (wait > 1) { setTimeout(tick, wait); return; }
+        sendMove(sequence, epoch);
+        sequence++;
+        setTimeout(tick, 0);
+      };
+      tick();
+    });
+    await new Promise(resolve => setTimeout(resolve, 700));
+    safeSendControl({ t: 'test-end', sent: M.moveSent, dropped: M.moveDropped, hz, seconds });
+    if (stateCh && stateCh.readyState === 'open') {
+      try { stateCh.send(JSON.stringify({ t: 'state', buttons: 0, lx: 0, ly: 0, epoch })); } catch (e) {}
+    }
+    await new Promise(resolve => setTimeout(resolve, 200));
+    await refreshServerStats().catch(error => log('stats failed: ' + error));
+    const snapshot = getSnapshot();
+    if (M.server) {
+      $('progress').textContent = 'Sent ' + M.moveSent + '; server received ' + M.server.move_received + ', lost ' + M.server.move_lost + ' (' + M.server.move_rate_hz + ' Hz).';
+    } else {
+      $('progress').textContent = 'Sent ' + M.moveSent + '; server stats unavailable.';
+    }
+    return snapshot;
+  }
+
+  function getSnapshot() {
+    return {
+      ua: navigator.userAgent,
+      standalone: window.matchMedia('(display-mode: standalone)').matches || !!navigator.standalone,
+      token: TOKEN ? 'present' : 'missing',
+      client: CLIENT_ID,
+      connection: pc ? pc.connectionState : 'none',
+      ice: pc ? pc.iceConnectionState : 'none',
+      control: channelState(control),
+      move: channelState(move),
+      state: channelState(stateCh),
+      connectMs: M.connectMs,
+      rttMs: M.rtt == null ? null : Math.round(M.rtt),
+      rttMedianMs: median(M.rttSamples),
+      pingsSent: M.pingsSent,
+      moveSent: M.moveSent,
+      moveDropped: M.moveDropped,
+      bufferedBytes: move ? move.bufferedAmount : null,
+      held: M.held,
+      server: M.server,
+      net: M.net,
+      netError: M.netError,
+      lastError: M.lastError,
+      visibility: document.visibilityState,
+      connectedForMs: connectedAt ? Date.now() - connectedAt : 0,
+    };
+  }
+
+  // ---- controls -----------------------------------------------------------
+
+  $('connect').addEventListener('click', () => connect().catch(() => {}));
+  $('disconnect').addEventListener('click', () => disconnect());
+  $('ping').addEventListener('click', () => {
+    if (control && control.readyState === 'open') {
+      for (let i = 0; i < 10; i++) {
+        setTimeout(() => {
+          const ts = performance.now();
+          M.pingsSent++;
+          safeSendControl({ t: 'ping', ts, seq: M.pingsSent });
+        }, i * 60);
+      }
+    }
+  });
+  $('runTest').addEventListener('click', () => runRateTest(120, 2).catch(error => {
+    $('progress').textContent = 'Test failed: ' + error.message;
+  }));
+  $('refresh').addEventListener('click', () => {
+    refreshServerStats().catch(error => log('stats failed: ' + error));
+    refreshNetwork().catch(error => log('network stats failed: ' + error));
+  });
+
+  const hold = $('holdA');
+  function pressA(event) {
+    event.preventDefault();
+    if (control && control.readyState === 'open') {
+      M.held = true;
+      hold.classList.add('on');
+      safeSendControl({ t: 'b', b: 'A', d: true });
+      try { hold.setPointerCapture(event.pointerId); } catch (e) {}
+    }
+  }
+  function releaseA() {
+    if (!M.held) return;
+    M.held = false;
+    hold.classList.remove('on');
+    safeSendControl({ t: 'b', b: 'A', d: false });
+  }
+  hold.addEventListener('pointerdown', pressA);
+  hold.addEventListener('pointerup', releaseA);
+  hold.addEventListener('pointercancel', releaseA);
+  hold.addEventListener('lostpointercapture', releaseA);
+  window.addEventListener('blur', releaseA);
+
+  $('releaseAll').addEventListener('click', () => {
+    M.held = false;
+    hold.classList.remove('on');
+    safeSendControl({ t: 'r' });
+    safeSendControl({ t: 'b', b: 'A', d: false });
+    log('release-all sent');
+  });
+
+  $('copy').addEventListener('click', async () => {
+    const text = JSON.stringify(getSnapshot(), null, 2);
+    try {
+      await navigator.clipboard.writeText(text);
+      $('progress').textContent = 'Diagnostics copied.';
+    } catch (e) {
+      log(text);
+      $('progress').textContent = 'Clipboard unavailable; diagnostics written to log.';
+    }
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    log('visibility: ' + document.visibilityState);
+    if (document.visibilityState === 'visible') {
+      requestWakeLock();
+      if (!pc || pc.connectionState === 'failed' || pc.connectionState === 'disconnected' || !control || control.readyState !== 'open') {
+        log('resume: reconnecting');
+        connect().catch(error => log('resume reconnect failed: ' + error));
+      } else {
+        startPing();
+        refreshServerStats().catch(() => {});
+        refreshNetwork().catch(() => {});
+      }
+    } else {
+      releaseA();
+    }
+  });
+
+  window.addEventListener('beforeunload', () => {
+    safeSendControl({ t: 'p', p: true });
+    if (M.held) safeSendControl({ t: 'b', b: 'A', d: false });
+  });
+
+  // ---- init ---------------------------------------------------------------
+
+  window.__zynkTest = {
+    connect,
+    disconnect,
+    runRateTest,
+    refreshServerStats,
+    refreshNetwork,
+    snapshot: getSnapshot,
+    metrics: M,
+  };
+
+  $('ua').textContent = navigator.userAgent + ' · ' + (window.matchMedia('(display-mode: standalone)').matches ? 'standalone' : 'browser');
+
+  if (!TOKEN) {
+    setStatus('error', 'No token');
+    hint('Open the URL printed by spike/phone_test_server.py (it includes ?t=…).');
+    log('missing token in URL');
+  } else {
+    hint('Token loaded. Press Connect.');
+    log('client ' + CLIENT_ID);
+  }
+
+  uiTimer = setInterval(updateUi, 500);
+  updateUi();
+
+  if (AUTO && TOKEN) {
+    setTimeout(() => connect().catch(() => {}), 400);
+  }
+})();
+</script>
+</body>
+</html>
