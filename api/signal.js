@@ -156,7 +156,7 @@ async function handle(req, res) {
   const params = url.searchParams;
 
   if (req.method === 'POST') {
-    const { room, pin, type, data } = body;
+    const { room, pin, type, data, from } = body;
 
     // Pin registration: PC advertises a 6-digit PIN mapped to its room for the
     // whole session. NX prevents two PCs from claiming the same PIN; the 24h EX
@@ -204,9 +204,22 @@ async function handle(req, res) {
       return;
     }
 
-    const key = roomKey(targetRoom) + ':' + type;
-    await redisCall(['SET', key, JSON.stringify({ type, data, at: Date.now(), ttl: TTL_SECONDS }), 'EX', String(TTL_SECONDS)]);
-    sendJson(res, 200, { status: 'ok', room: targetRoom, roomHash: roomKey(targetRoom) });
+    const baseKey = roomKey(targetRoom);
+    if (type === 'candidate') {
+      const suffix = (from === 'phone' || from === 'pc') ? ('candidate:' + from) : 'candidate';
+      const key = baseKey + ':' + suffix;
+      const payload = JSON.stringify({ type, from: from || null, data, at: Date.now(), ttl: TTL_SECONDS });
+      await redisCall(['RPUSH', key, payload]);
+      await redisCall(['EXPIRE', key, String(TTL_SECONDS)]);
+    } else {
+      if (type === 'offer') {
+        // Clear any stale answer/candidates from an earlier handshake in this room.
+        await redisCall(['DEL', baseKey + ':answer', baseKey + ':candidate:phone', baseKey + ':candidate:pc', baseKey + ':candidate']);
+      }
+      const key = baseKey + ':' + type;
+      await redisCall(['SET', key, JSON.stringify({ type, data, at: Date.now(), ttl: TTL_SECONDS }), 'EX', String(TTL_SECONDS)]);
+    }
+    sendJson(res, 200, { status: 'ok', room: targetRoom, roomHash: baseKey });
     return;
   }
 
@@ -231,6 +244,7 @@ async function handle(req, res) {
     let targetRoom = params.get('room') || null;
     const type = params.get('type');
     const pin = params.get('pin');
+    const from = params.get('from');
 
     if (!targetRoom && pin) {
       if (!pin.match(/^\d{6}$/)) {
@@ -250,14 +264,23 @@ async function handle(req, res) {
       return;
     }
 
-    const key = roomKey(targetRoom) + ':' + type;
-    const raw = await redisCall(['GET', key]);
+    const baseKey = roomKey(targetRoom);
+    let raw;
+    if (type === 'candidate') {
+      const suffix = (from === 'phone' || from === 'pc') ? ('candidate:' + from) : 'candidate';
+      raw = await redisCall(['LPOP', baseKey + ':' + suffix]);
+    } else {
+      const key = baseKey + ':' + type;
+      raw = await redisCall(['GET', key]);
+      if (raw) {
+        // One-shot consume: an offer/answer is delivered exactly once.
+        await redisCall(['DEL', key]);
+      }
+    }
     if (!raw) {
       sendJson(res, 404, { error: 'Signal data not found (signaling data lives 60s)' });
       return;
     }
-    // One-shot consume: an offer/answer/candidate is delivered exactly once.
-    await redisCall(['DEL', key]);
 
     let parsed;
     try {

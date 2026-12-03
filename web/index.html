@@ -991,17 +991,30 @@ async function postSignal(msg) {
   }
 }
 
-async function fetchSignal(type) {
+async function fetchSignal(type, extraQuery) {
   const target = signalTarget();
   if (!target) return null;
   const query = target.room
     ? 'room=' + encodeURIComponent(target.room)
     : 'pin=' + encodeURIComponent(target.pin);
+  const extra = extraQuery ? '&' + extraQuery : '';
   try {
-    const res = await fetch('/api/signal?' + query + '&type=' + encodeURIComponent(type));
+    const res = await fetch('/api/signal?' + query + '&type=' + encodeURIComponent(type) + extra);
     if (!res.ok) return null;
     return await res.json();
   } catch (e) { return null; }
+}
+
+function closeWebRTC() {
+  clearTimeout(signalPollerTimer); signalPollerTimer = null;
+  stopPing();
+  if (pc) {
+    try { pc.onicecandidate = null; pc.oniceconnectionstatechange = null; pc.onconnectionstatechange = null; pc.close(); } catch (e) {}
+    pc = null;
+  }
+  dcControl = null; dcInput = null;
+  rtcOpen = false; rtcConnecting = false; signalAnswered = false;
+  renderStatus();
 }
 
 async function initWebRTC() {
@@ -1017,26 +1030,27 @@ async function initWebRTC() {
       rtcOpen = true; rtcConnecting = false;
       if (playerSlot == null) playerSlot = 0;
       renderStatus();
+      startPing();
       send({ t: 'cfg', coop: !!S.coop });
       enterController();  // pairing succeeded — show the active controller in place
     };
-    ch.onclose = () => { rtcOpen = false; rtcConnecting = false; renderStatus(); };
-    ch.onerror = () => { rtcOpen = false; rtcConnecting = false; renderStatus(); };
+    ch.onclose = () => { rtcOpen = false; rtcConnecting = false; stopPing(); renderStatus(); };
+    ch.onerror = () => { rtcOpen = false; rtcConnecting = false; stopPing(); renderStatus(); };
   }
   pc.onicecandidate = e => {
-    if (e.candidate) postSignal({ type: 'candidate', data: candToJson(e.candidate) });
+    if (e.candidate) postSignal({ type: 'candidate', from: 'phone', data: candToJson(e.candidate) });
   };
   pc.oniceconnectionstatechange = () => {
     const st = pc ? pc.iceConnectionState : '';
     if (st === 'connected' || st === 'completed') { rtcOpen = true; rtcConnecting = false; renderStatus(); }
-    else if (st === 'failed' || st === 'disconnected' || st === 'closed') { rtcOpen = false; rtcConnecting = false; renderStatus(); }
+    else if (st === 'failed' || st === 'closed') { closeWebRTC(); }
+    else if (st === 'disconnected') { rtcOpen = false; rtcConnecting = false; renderStatus(); }
   };
   pc.onconnectionstatechange = () => renderStatus();
   // The phone always offers; the PC (aiortc) answers via the same /api/signal.
   const offer = await pc.createOffer();
   await pc.setLocalDescription(offer);
   await postSignal({ type: 'offer', data: { sdp: pc.localDescription.sdp, type: 'offer' } });
-  signalPollerTimer = setTimeout(signalPoller, 700);
   signalPoller();
 }
 
@@ -1046,15 +1060,23 @@ async function signalPoller() {
   if (st === 'connected' || st === 'completed') { signalPollerTimer = null; return; }
   if (!signalAnswered) {
     const answer = await fetchSignal('answer');
-    if (answer && answer.data) {
+    if (answer && answer.data && answer.data.sdp) {
       signalAnswered = true;
       try {
-        await pc.setRemoteDescription(new RTCSessionDescription(answer.data.sdp, answer.data.type || answer.type));
-      } catch (e) { console.error('[webrtc] setRemoteDescription answer failed', e); }
+        await pc.setRemoteDescription({
+          type: answer.data.type || answer.type || 'answer',
+          sdp: answer.data.sdp,
+        });
+      } catch (e) {
+        console.error('[webrtc] setRemoteDescription answer failed', e);
+        signalAnswered = false;
+      }
     }
-  } else {
-    const cand = await fetchSignal('candidate');
-    if (cand && cand.data) {
+  }
+  if (signalAnswered) {
+    for (let i = 0; i < 16; i++) {
+      const cand = await fetchSignal('candidate', 'from=pc');
+      if (!cand || !cand.data) break;
       try { await pc.addIceCandidate(new RTCIceCandidate(cand.data)); } catch (e) {}
     }
   }
@@ -2340,7 +2362,7 @@ const SCHEMA = {
     { h: 'Session', items: [
       { t: 'toggle', k: 'keepAwake', l: 'Keep screen awake', after: setWake },
       { t: 'toggle', k: 'showPing', l: 'Show latency', after: renderStatus },
-      { t: 'btn', l: 'Reconnect', a: () => { try { ws && ws.close(); } catch (e) {} wsRetry = 0; connectWS(); toast('Reconnecting…'); } },
+      { t: 'btn', l: 'Reconnect', a: () => { try { ws && ws.close(); } catch (e) {} wsRetry = 0; closeWebRTC(); connectTransport(); toast('Reconnecting…'); } },
       { t: 'btn', l: 'Reload app', a: () => location.reload() },
       { t: 'btn', l: 'Reset view', s: 'Fixes accidental pinch-zoom', a: () => { closeSettings(); resetZoom(); } },
     ] },
@@ -2656,8 +2678,14 @@ function extractPin(raw) {
 }
 function extractRoom(raw) {
   if (!raw) return null;
-  const m = String(raw).match(/[#?&]room=([0-9a-fA-F]{32})\b/);
-  return m ? m[1].toLowerCase() : null;
+  const s = String(raw);
+  // Accept: #room=..., ?room=..., room=..., or full URL with fragment
+  const m = s.match(/(?:[#?&]|^)room=([0-9a-fA-F]{32})\b/);
+  if (m) return m[1].toLowerCase();
+  // Also try matching just the 32-hex token after 'room=' anywhere
+  const m2 = s.match(/\broom=([0-9a-fA-F]{32})\b/);
+  if (m2) return m2[1].toLowerCase();
+  return null;
 }
 function parseQr(raw) {
   if (!raw) return null;
@@ -2930,6 +2958,7 @@ if (savedRemoteIp && !isPwaOrigin()) {
   try { sessionStorage.removeItem('zynkRemoteIp'); } catch (e) {}
 }
 renderEls(); renderBar(); renderDesk(); renderCanvasTools(); renderStatus();
+if (signalRoom || (savedPin && isPwaOrigin())) connectTransport();
 if (mode === 'canvas') requestAnimationFrame(updateCanvasBox);
 if (!(window.navigator.standalone || window.matchMedia('(display-mode: standalone)').matches)) $('startTip').hidden = false;
 if ('serviceWorker' in navigator) {

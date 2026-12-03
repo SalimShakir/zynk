@@ -27,6 +27,7 @@ import vgamepad as vg
 # the WebRTC transport is enabled when the package is available.
 try:
     from aiortc import RTCPeerConnection, RTCSessionDescription, RTCIceCandidate, RTCConfiguration
+    from aiortc.sdp import candidate_from_sdp
     HAVE_AIOORTC = True
 except Exception:
     HAVE_AIOORTC = False
@@ -710,12 +711,47 @@ async def _signal_get_del(key):
         return payload
 
 
+async def _signal_push(key, value, ttl=60):
+    now = time.monotonic()
+    items = _SIGNAL_STORE.get(key)
+    if not isinstance(items, list):
+        items = []
+    items = [item for item in items if item[1] >= now]
+    items.append((json.dumps(value), now + ttl))
+    _SIGNAL_STORE[key] = items
+
+
+async def _signal_pop(key):
+    items = _SIGNAL_STORE.get(key)
+    if not isinstance(items, list):
+        return None
+    now = time.monotonic()
+    while items:
+        payload, expiry = items.pop(0)
+        if expiry >= now:
+            if not items:
+                _SIGNAL_STORE.pop(key, None)
+            try:
+                return json.loads(payload)
+            except Exception:
+                return payload
+    _SIGNAL_STORE.pop(key, None)
+    return None
+
+
 async def _signal_sweep():
     while True:
         await asyncio.sleep(5)
         now = time.monotonic()
         for key in list(_SIGNAL_STORE.keys()):
-            if _SIGNAL_STORE[key][1] < now:
+            val = _SIGNAL_STORE[key]
+            if isinstance(val, list):
+                kept = [item for item in val if item[1] >= now]
+                if kept:
+                    _SIGNAL_STORE[key] = kept
+                else:
+                    del _SIGNAL_STORE[key]
+            elif val[1] < now:
                 del _SIGNAL_STORE[key]
 
 
@@ -790,15 +826,17 @@ async def _webrtc_send(obj):
 
 
 async def _webrtc_signal_candidate(payload):
+    if payload is None:
+        return
     # Phone and PC exchange ICE candidates through the signaling store so both
     # sides can complete trickle ICE over REST.
-    key = _signal_key(_WEBRTC["room"], "candidate")
-    await _signal_put(key, payload, 60)
+    key = _signal_key(_WEBRTC["room"], "candidate:pc")
+    await _signal_push(key, payload, 60)
     if _WEBRTC_HTTP and _WEBRTC_SIGNAL_URL:
         try:
             await _WEBRTC_HTTP.post(
                 _WEBRTC_SIGNAL_URL.rstrip("/") + "/api/signal",
-                json={"room": _WEBRTC["room"], "type": "candidate", "data": payload},
+                json={"room": _WEBRTC["room"], "type": "candidate", "from": "pc", "data": payload},
             )
         except Exception:
             pass
@@ -910,6 +948,16 @@ async def _webrtc_handle_message(data):
 
 async def _webrtc_handle_offer(sdp_s):
     """Phone offered: answer and return the local answer SDP."""
+    old_pc = _WEBRTC.get("pc")
+    if old_pc is not None:
+        _WEBRTC["pc"] = None
+        _WEBRTC["control"] = None
+        _WEBRTC["input"] = None
+        _WEBRTC["connected"] = False
+        try:
+            await old_pc.close()
+        except Exception:
+            pass
     pc = RTCPeerConnection(configuration=RTCConfiguration(iceServers=[]))
     _WEBRTC["pc"] = pc
 
@@ -932,14 +980,14 @@ async def _webrtc_handle_offer(sdp_s):
     @pc.on("icecandidate")
     def on_candidate(event):
         cand = event.candidate
-        payload = None
-        if cand is not None:
-            payload = {
-                "candidate": cand.candidate or "",
-                "sdpMid": cand.sdpMid,
-                "sdpMLineIndex": cand.sdpMLineIndex,
-                "usernameFragment": cand.usernameFragment,
-            }
+        if cand is None or not cand.candidate:
+            return
+        payload = {
+            "candidate": cand.candidate,
+            "sdpMid": cand.sdpMid,
+            "sdpMLineIndex": cand.sdpMLineIndex,
+            "usernameFragment": cand.usernameFragment,
+        }
         asyncio.ensure_future(_webrtc_signal_candidate(payload))
 
     await pc.setRemoteDescription(RTCSessionDescription(sdp=sdp_s, type="offer"))
@@ -971,33 +1019,35 @@ async def _webrtc_remote_poller():
     """Poll the remote (Vercel + Upstash) signaling API for our room's offer/answer/candidates."""
     base = _WEBRTC_SIGNAL_URL.rstrip("/")
     room = _WEBRTC["room"]
-    answered = False
     while True:
-        await asyncio.sleep(1)
+        await asyncio.sleep(0.7)
         try:
-            if not answered and _WEBRTC["pc"] is None:
-                async with _WEBRTC_HTTP.get(base + "/api/signal?room=" + room + "&type=offer") as resp:
-                    if resp.status == 200:
-                        offer = await resp.json()
+            async with _WEBRTC_HTTP.get(base + "/api/signal?room=" + room + "&type=offer") as resp:
+                if resp.status == 200:
+                    offer = await resp.json()
+                    if offer and offer.get("data") and offer["data"].get("sdp"):
                         sdp = await _webrtc_handle_offer(offer["data"]["sdp"])
                         await _WEBRTC_HTTP.post(
                             base + "/api/signal",
                             json={"room": room, "type": "answer", "data": {"sdp": sdp, "type": "answer"}},
                         )
-                        answered = True
-            async with _WEBRTC_HTTP.get(base + "/api/signal?room=" + room + "&type=candidate") as resp:
-                if resp.status == 200:
+            for _ in range(16):
+                async with _WEBRTC_HTTP.get(base + "/api/signal?room=" + room + "&type=candidate&from=phone") as resp:
+                    if resp.status != 200:
+                        break
                     cand = await resp.json()
-                    if cand and cand.get("data") and _WEBRTC["pc"]:
-                        c = cand["data"]
-                        await _WEBRTC["pc"].addIceCandidate(RTCIceCandidate(
-                            candidate=c.get("candidate") or None,
-                            sdpMid=c.get("sdpMid"),
-                            sdpMLineIndex=c.get("sdpMLineIndex"),
-                            usernameFragment=c.get("usernameFragment"),
-                        ))
-        except Exception:
-            pass
+                    c = cand.get("data") if isinstance(cand, dict) else None
+                    if isinstance(c, dict) and c.get("candidate") and _WEBRTC["pc"]:
+                        cand_str = str(c["candidate"]).strip()
+                        if cand_str.startswith("candidate:"):
+                            cand_str = cand_str[len("candidate:"):]
+                        if cand_str:
+                            ice_cand = candidate_from_sdp(cand_str)
+                            ice_cand.sdpMid = c.get("sdpMid")
+                            ice_cand.sdpMLineIndex = c.get("sdpMLineIndex")
+                            await _WEBRTC["pc"].addIceCandidate(ice_cand)
+        except Exception as exc:
+            print("[webrtc] poller error:", exc, flush=True)
 
 
 # ------------------------------------------------------------------- Local signaling endpoint (aiohttp)
@@ -1052,16 +1102,22 @@ async def api_signal_handler(request):
         if not target:
             return web.json_response({"error": "missing room or PIN"}, status=400)
 
-        await _signal_put(_signal_key(target, mtype), data, 60)
-        # Local phone↔PC pairing: answer a locally posted offer right away.
-        if mtype == "offer" and HAVE_AIOORTC:
-            asyncio.ensure_future(_answer_local_offer(target, data.get("sdp")))
+        if mtype == "candidate":
+            cfrom = body.get("from")
+            suffix = f"candidate:{cfrom}" if cfrom in ("phone", "pc") else "candidate"
+            await _signal_push(_signal_key(target, suffix), {"data": data, "from": cfrom}, 60)
+        else:
+            await _signal_put(_signal_key(target, mtype), {"data": data}, 60)
+            # Local phone↔PC pairing: answer a locally posted offer right away.
+            if mtype == "offer" and HAVE_AIOORTC:
+                asyncio.ensure_future(_answer_local_offer(target, data.get("sdp")))
         return web.json_response({"status": "ok"})
 
     # GET ?room=...&type=  or  ?pin=...&type=   (one-shot consume)
     room = request.rel_url.query.get("room")
     pin = request.rel_url.query.get("pin")
     mtype = request.rel_url.query.get("type")
+    cfrom = request.rel_url.query.get("from")
     target = room
     if not target and pin:
         mapped = _SIGNAL_PIN_STORE.get(str(pin))
@@ -1069,7 +1125,11 @@ async def api_signal_handler(request):
             target = mapped[0]
     if not target or mtype not in ("offer", "answer", "candidate"):
         return web.json_response({"error": "missing room/pin or invalid type"}, status=400)
-    payload = await _signal_get_del(_signal_key(target, mtype))
+    if mtype == "candidate":
+        suffix = f"candidate:{cfrom}" if cfrom in ("phone", "pc") else "candidate"
+        payload = await _signal_pop(_signal_key(target, suffix))
+    else:
+        payload = await _signal_get_del(_signal_key(target, mtype))
     if payload is None:
         return web.json_response({"error": "signal data not found"}, status=404)
     return web.json_response(payload)
@@ -1078,7 +1138,7 @@ async def api_signal_handler(request):
 async def _answer_local_offer(room, sdp_s):
     try:
         answer_sdp = await _webrtc_handle_offer(sdp_s)
-        await _signal_put(_signal_key(room, "answer"), {"sdp": answer_sdp, "type": "answer"}, 60)
+        await _signal_put(_signal_key(room, "answer"), {"data": {"sdp": answer_sdp, "type": "answer"}}, 60)
     except Exception as exc:
         print("[webrtc] local answer failed:", exc, flush=True)
 
