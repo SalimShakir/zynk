@@ -142,5 +142,5 @@ echo.
 echo Setup complete. Starting Zynk...
 echo (First install? If the controller is not detected, reboot once and run start.bat.)
 echo.
-python server.py
+python zynk_server.py
 pause

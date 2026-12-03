@@ -19,7 +19,7 @@ jobs:
       - name: Compile Python sources
         run: >
           python -m py_compile
-          server.py zynk.py zynk_gui.py updater.py version.py
+          zynk_server.py zynk.py zynk_gui.py updater.py version.py
           make_version_info.py make_update_manifest.py
       - name: Show version
         run: python -c "import version; print(version.__version__)"

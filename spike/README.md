@@ -6,7 +6,7 @@ exists to answer one question before any architecture change:
 > Can `aiortc` run a real DataChannel inside a PyInstaller-built Windows
 > executable, with acceptable size and startup cost?
 
-It does **not** import `server.py`, `zynk_gui.py`, or ViGEm. Nothing in the
+It does **not** import `zynk_server.py`, `zynk_gui.py`, or ViGEm. Nothing in the
 v1.2.0 app depends on it.
 
 ## What it does
@@ -101,7 +101,7 @@ install.
 ## Phase 2: phone-to-PC transport
 
 Phase 2 adds a standalone HTTPS test server and a mobile test page. It does
-not touch `server.py`, `zynk_gui.py`, `index.html`, or the v1.2.0 release.
+not touch `zynk_server.py`, `zynk_gui.py`, `index.html`, or the v1.2.0 release.
 
 Files:
 

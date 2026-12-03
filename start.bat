@@ -20,5 +20,5 @@ if errorlevel 1 (
 )
 
 :run
-python server.py
+python zynk_server.py
 pause

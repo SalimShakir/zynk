@@ -20,7 +20,7 @@ a = Analysis(
     binaries=[],
     datas=datas,
     hiddenimports=[
-        "server",
+        "zynk_server",
         "zynk_gui",
         "updater",
         "version",

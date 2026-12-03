@@ -11,7 +11,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "$root='%~dp0'; $out=Join-Path $root 'dist\Zynk-Receiver.zip';" ^
   "Remove-Item $out -ErrorAction SilentlyContinue;" ^
   "New-Item -ItemType Directory -Force (Split-Path $out) | Out-Null;" ^
-  "$files=@('server.py','index.html','manifest.json','jsqr.min.js','requirements.txt','install.bat','start.bat','README.txt');" ^
+  "$files=@('zynk_server.py','index.html','manifest.json','jsqr.min.js','requirements.txt','install.bat','start.bat','README.txt');" ^
   "$items=@(); foreach ($f in $files) { $p=Join-Path $root $f; if (Test-Path $p) { $items += $p } };" ^
   "$icons=Join-Path $root 'icons'; if (Test-Path $icons) { $items += $icons };" ^
   "Compress-Archive -Path $items -DestinationPath $out -Force;" ^

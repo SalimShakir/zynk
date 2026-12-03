@@ -193,12 +193,12 @@ story.append(PageBreak())
 story.append(P("3&nbsp;·&nbsp;File Inventory", h1))
 
 files = [
-    ("server.py",   "WebSocket receiver + input injection + SSL cert + QR generation"),
+    ("zynk_server.py", "WebSocket receiver + input injection + SSL cert + QR generation"),
     ("index.html",  "Phone PWA UI + all control logic (≈137 KB)"),
     ("jsqr.min.js", "QR-code decoder library (fallback when BarcodeDetector is unavailable)"),
     ("manifest.json","PWA manifest (standalone, 192/512/maskable icons)"),
     ("install.bat", "One-time setup: Python → deps → ViGEmBus driver → firewall → run"),
-    ("start.bat",   "Daily launcher: just runs server.py"),
+    ("start.bat",   "Daily launcher: just runs zynk_server.py"),
     ("requirements.txt","aiohttp, vgamepad, cryptography, qrcode[pil]"),
     ("README.txt",  "Friend-facing quick setup steps"),
     ("make_share.bat","Builds dist/Zynk-Receiver.zip (excludes secrets)"),

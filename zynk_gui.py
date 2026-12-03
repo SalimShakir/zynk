@@ -1,7 +1,7 @@
 """Zynk desktop window.
 
 Shows the pairing QR code, PIN, address and live phone status. The HTTPS
-server runs on a background thread from server.py.
+server runs on a background thread from zynk_server.py.
 """
 
 import os
@@ -12,7 +12,7 @@ from tkinter import messagebox
 
 from PIL import Image, ImageTk
 
-import server
+import zynk_server as server
 import updater
 from version import __version__
 

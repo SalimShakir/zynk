@@ -153,7 +153,7 @@ The script builds, signs (if configured), publishes the release, and uploads the
 |---|---|
 | `zynk.py` | Launcher, driver bootstrap, GUI vs console routing |
 | `zynk_gui.py` | Desktop window |
-| `server.py` | HTTPS server, WebSocket input, pairing |
+| `zynk_server.py` | HTTPS server, WebSocket input, pairing |
 | `updater.py` | Update check, download, SHA-256 verification |
 | `version.py` | Single source of truth for the version |
 | `installer.iss` | Inno Setup definition |

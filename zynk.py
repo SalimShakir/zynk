@@ -306,8 +306,8 @@ def main():
 
     try:
         if console_mode:
-            import server
-            server.main()
+            import zynk_server
+            zynk_server.main()
         else:
             import zynk_gui
             zynk_gui.run()
