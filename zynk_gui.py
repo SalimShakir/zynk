@@ -40,6 +40,7 @@ class ZynkApp(tk.Tk):
         self.pin = pin
         self.info = info
         self._qr_photo = None
+        self._qr_source = "signal" if info.get("signal_link") else "local"
         self._icon_photo = None
         self._status_text = None
         self._connected = False
@@ -147,6 +148,13 @@ class ZynkApp(tk.Tk):
 
         secondary = tk.Frame(outer, bg=BG)
         secondary.pack(fill="x", pady=(7, 0))
+        self.qr_toggle = None
+        if self.info.get("signal_link"):
+            self.qr_toggle = self._button(
+                secondary, self._qr_toggle_text(), self.toggle_qr, accent=False
+            )
+            self.qr_toggle.pack(side="left", expand=True, fill="x")
+            tk.Frame(secondary, bg=BG, width=8).pack(side="left")
         self._button(secondary, "New PIN", self.new_pin, accent=False).pack(
             side="left", expand=True, fill="x"
         )
@@ -170,7 +178,12 @@ class ZynkApp(tk.Tk):
 
         tk.Label(
             outer,
-            text="Phone and PC must be on the same Wi-Fi.\nAccept the certificate warning, then enter the PIN.",
+            text=(
+                "Scan the QR with your phone camera.\n"
+                "Vercel QR works anywhere; Local QR needs the same Wi-Fi."
+                if self.info.get("signal_link")
+                else "Phone and PC must be on the same Wi-Fi.\nAccept the certificate warning, then enter the PIN."
+            ),
             bg=BG, fg=MUTED, font=(FONT, 8), justify="center",
         ).pack(side="bottom", pady=(8, 0))
 
@@ -186,6 +199,22 @@ class ZynkApp(tk.Tk):
         )
 
     # -------------------------------------------------------------- data
+    def _qr_toggle_text(self):
+        return "Local QR" if self._qr_source == "signal" else "Vercel QR"
+
+    def toggle_qr(self):
+        if not self.info.get("signal_link"):
+            return
+        self._qr_source = "local" if self._qr_source == "signal" else "signal"
+        if self.qr_toggle is not None:
+            self.qr_toggle.configure(text=self._qr_toggle_text())
+        self._refresh_pairing()
+        self.status_label.configure(
+            text="Local Wi-Fi QR" if self._qr_source == "local" else "Vercel PWA QR",
+            fg=ACCENT,
+        )
+        self.after(1800, self._reset_status)
+
     def _refresh_pairing(self):
         self.pin_label.configure(text="  ".join(self.pin))
         if self.info.get("local_ok", True):
@@ -232,7 +261,10 @@ class ZynkApp(tk.Tk):
             )
 
         try:
-            img = Image.open(self.info["qr_path"]).convert("RGB")
+            qr_path = self.info["qr_path"]
+            if self._qr_source == "signal" and self.info.get("qr_signal_path"):
+                qr_path = self.info["qr_signal_path"]
+            img = Image.open(qr_path).convert("RGB")
             img = img.resize((180, 180), Image.LANCZOS)
             self._qr_photo = ImageTk.PhotoImage(img)
             self.qr_label.configure(image=self._qr_photo)
@@ -262,6 +294,7 @@ class ZynkApp(tk.Tk):
                         or current["remote_url"] != self.info.get("remote_url")
                         or current.get("remote_status") != self.info.get("remote_status")
                         or current["local_ok"] != self.info.get("local_ok")
+                        or current.get("signal_link") != self.info.get("signal_link")
                     )
                     if changed:
                         self.info = current
@@ -311,7 +344,10 @@ class ZynkApp(tk.Tk):
 
     # ------------------------------------------------------------ actions
     def copy_link(self):
-        self._copy(self.info["pair_url"], "Link copied")
+        if self._qr_source == "signal" and self.info.get("signal_link"):
+            self._copy(self.info["signal_link"], "Link copied")
+        else:
+            self._copy(self.info["pair_url"], "Link copied")
 
     def copy_pin(self):
         self._copy(self.pin, "PIN copied")

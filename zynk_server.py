@@ -1741,12 +1741,30 @@ def build_pairing(pairing_pin):
     remote_pair_url = f"{remote_url}/?pin={pairing_pin}" if remote_url else None
     remote_status = "online" if ts_ip else ("offline" if _tailscale_exe() else "missing")
 
+    signal_base = _WEBRTC_SIGNAL_URL or url
+    signal_link = (signal_base.rstrip("/") + "/#room=" + _WEBRTC_ROOM) if _WEBRTC_SIGNAL_URL else None
+
     # QR code images for easy sharing (includes PIN for one-scan pairing)
     qr = qrcode.QRCode(version=1, box_size=10, border=4)
     qr.add_data(pair_url)
     qr.make(fit=True)
     qr_path = os.path.join(DATA_DIR, "qr.png")
     _save_qr(qr, qr_path)
+
+    # Vercel PWA room QR: the primary scan target whenever signaling is configured.
+    qr_signal = None
+    qr_signal_path = None
+    if signal_link:
+        qr_signal = qrcode.QRCode(version=1, box_size=10, border=4)
+        qr_signal.add_data(signal_link)
+        qr_signal.make(fit=True)
+        qr_signal_path = os.path.join(DATA_DIR, "qr_signal.png")
+        _save_qr(qr_signal, qr_signal_path)
+    elif os.path.exists(os.path.join(DATA_DIR, "qr_signal.png")):
+        try:
+            os.remove(os.path.join(DATA_DIR, "qr_signal.png"))
+        except OSError:
+            pass
 
     qr_remote = None
     qr_remote_path = None
@@ -1762,7 +1780,6 @@ def build_pairing(pairing_pin):
         except OSError:
             pass
 
-    signal_base = _WEBRTC_SIGNAL_URL or url
     return {
         "pin": pairing_pin,
         "ip": ip,
@@ -1774,10 +1791,12 @@ def build_pairing(pairing_pin):
         "remote_status": remote_status,
         "webrtc_room": _WEBRTC_ROOM,
         "signal_url": signal_base,
-        "signal_link": (signal_base.rstrip("/") + "#room=" + _WEBRTC_ROOM) if _WEBRTC_SIGNAL_URL else None,
+        "signal_link": signal_link,
         "qr_path": qr_path,
+        "qr_signal_path": qr_signal_path,
         "qr_remote_path": qr_remote_path,
         "qr": qr,
+        "qr_signal": qr_signal,
         "qr_remote": qr_remote,
     }
 
