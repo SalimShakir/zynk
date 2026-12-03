@@ -1,0 +1,7 @@
+﻿*.py
+*.iss
+*.ps1
+*.md
+spike/
+build/
+dist/
