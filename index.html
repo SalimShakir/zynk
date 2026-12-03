@@ -369,6 +369,32 @@ body.kb-open #scrim{display:none}
 .setup-badge .dot{width:7px;height:7px;background:var(--accent);color:var(--accent)}
 .setup-card .sh{font-size:14px;font-weight:800;margin:0 0 8px;color:var(--text)}
 .setup-card ol{margin:0;padding-left:18px;font-size:12.5px;line-height:1.75;color:rgba(243,245,249,.78)}
+
+/* ---------- Radial action wheel ---------- */
+#radialOverlay{position:fixed;inset:0;z-index:95;display:none;pointer-events:none;background:rgba(6,8,13,.32);-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px)}
+#radialOverlay.show{display:block}
+#radialWheel{position:absolute;width:272px;height:272px;transform:translate(-50%,-50%) scale(.88);opacity:0;transition:transform .14s cubic-bezier(.2,1.2,.4,1),opacity .12s}
+#radialOverlay.show #radialWheel{transform:translate(-50%,-50%) scale(1);opacity:1}
+#radialWheel svg{width:100%;height:100%;overflow:visible;filter:drop-shadow(0 16px 36px rgba(0,0,0,.6))}
+.radial-slice{fill:rgba(20,25,36,.88);stroke:rgba(255,255,255,.14);stroke-width:1.4;transition:fill .08s,stroke .08s,transform .08s}
+.radial-slice.on{fill:var(--accent-a);stroke:var(--accent);stroke-width:2.2}
+.radial-lbl{fill:var(--text);font-size:11.5px;font-weight:750;text-anchor:middle;dominant-baseline:central;pointer-events:none;user-select:none}
+.radial-lbl.on{fill:#fff}
+.radial-hub{fill:rgba(14,17,24,.94);stroke:rgba(255,255,255,.18);stroke-width:1.5}
+.radial-hub.on{stroke:var(--accent)}
+.radial-hub-txt{fill:var(--muted);font-size:10.5px;font-weight:800;letter-spacing:.6px;text-transform:uppercase;text-anchor:middle;dominant-baseline:central;pointer-events:none}
+.radial-hub-txt.on{fill:var(--accent)}
+
+/* ---------- Wheel settings editor ---------- */
+.wheel-slice{display:flex;flex-direction:column;gap:8px;padding:12px 14px}
+.wheel-slice+.wheel-slice{border-top:1px solid var(--stroke)}
+.wheel-slice-top{display:flex;align-items:center;gap:8px}
+.wheel-slice-idx{width:22px;height:22px;border-radius:7px;background:rgba(255,255,255,.08);color:var(--muted);font-size:11px;font-weight:800;display:flex;align-items:center;justify-content:center;flex:none}
+.wheel-slice-lbl{flex:1;min-width:0}
+.wheel-slice-del{height:34px;padding:0 10px;border-radius:10px;background:rgba(251,113,133,.12);color:var(--danger);font-size:12px;font-weight:700;flex:none}
+.wheel-slice-macro{min-height:66px;font-size:13px}
+.wheel-slice-hint{font-size:11px;color:var(--muted)}
+.wheel-slice-hint.bad{color:var(--danger)}
 </style>
 </head>
 <body data-mode="game">
@@ -390,6 +416,7 @@ body.kb-open #scrim{display:none}
   <symbol id="i-pen" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></symbol>
   <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20.5 12a8.5 8.5 0 1 1-2.6-6.1"/><path d="M20.5 3.5v6h-6"/></symbol>
   <symbol id="i-qr" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.2"/><rect x="14" y="3" width="7" height="7" rx="1.2"/><rect x="3" y="14" width="7" height="7" rx="1.2"/><path d="M6.5 6.5h.01M17.5 6.5h.01M6.5 17.5h.01M14 14h3v3h-3zM19 14v2M14 20h3M20 18v3h-2"/></symbol>
+  <symbol id="i-radial" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/><path d="M12 3v6M12 15v6M4.2 7.5l5.2 3M14.6 13.5l5.2 3M19.8 7.5l-5.2 3M9.4 13.5l-5.2 3"/></symbol>
 </defs></svg>
 
 <div id="app">
@@ -445,6 +472,7 @@ body.kb-open #scrim{display:none}
     </div>
     <button class="ibtn" id="driveBtn" aria-label="Drive mode"><svg class="ic"><use href="#i-wheel"/></svg></button>
     <button class="ibtn" id="canvasBtn" aria-label="Canvas mode"><svg class="ic"><use href="#i-pen"/></svg></button>
+    <button class="ibtn" id="radialBtn" aria-label="Radial wheel"><svg class="ic"><use href="#i-radial"/></svg></button>
     <button class="ibtn" id="gyroBtn" aria-label="Toggle gyro"><svg class="ic"><use href="#i-gyro"/></svg></button>
     <button class="ibtn" id="pauseBtn" aria-label="Pause"><svg class="ic"><use href="#i-pause"/></svg></button>
     <button class="ibtn" id="menuBtn" aria-label="Settings"><svg class="ic"><use href="#i-sliders"/></svg></button>
@@ -521,6 +549,7 @@ body.kb-open #scrim{display:none}
   </aside>
 
   <div id="pause"><button class="cta" id="resumeBtn">Resume</button><p>Input is paused — nothing is sent to your PC</p></div>
+  <div id="radialOverlay" aria-hidden="true"><div id="radialWheel"><svg id="radialSvg" viewBox="-136 -136 272 272"></svg></div></div>
   <div id="toast"></div>
   <button id="zoomReset" type="button" aria-label="Reset view"><svg class="ic" style="width:15px;height:15px"><use href="#i-refresh"/></svg><span>Reset view</span></button>
 
@@ -605,6 +634,7 @@ const DEF = {
   coop: false,
   keepAwake: true, showPing: true,
   drive: { steerMode: 'tilt', steerSens: 1, steerDz: 0.12, steerSmooth: 0.15, steerInv: false, steerRange: 35, forceLandscape: true },
+  wheelSlices: { game: [], desk: [], drive: [] },
   canvas: { drawMode: 'draw', coordMode: 'abs', ink: true, penOnly: false, aspect: true, penBtn: 'right', app: 'art' },
 };
 let S = merge(DEF, loadJSON(K_SET, {}));
@@ -2490,6 +2520,19 @@ const SCHEMA = {
       { t: 'btn', l: 'Center tilt', s: 'Hold the phone level, then tap', a: () => centerSteer() },
     ] },
   ],
+  wheels: [
+    { h: 'Radial wheel per mode', items: [
+      { h: 'Game', items: [
+        { t: 'number', k: 'wheelSlices.game', l: 'Number of slices', min: 2, max: 12, step: 1, s: 'Evenly distributes slices around the wheel' },
+      ] },
+      { h: 'Desk', items: [
+        { t: 'number', k: 'wheelSlices.desk', l: 'Number of slices', min: 2, max: 12, step: 1, s: 'Evenly distributes slices around the wheel' },
+      ] },
+      { h: 'Drive', items: [
+        { t: 'number', k: 'wheelSlices.drive', l: 'Number of slices', min: 2, max: 12, step: 1, s: 'Evenly distributes slices around the wheel' },
+      ] },
+    ] },
+  ],
   ctrl: [
     { h: 'Gamepad', items: [
       { t: 'toggle', k: 'floatStick', l: 'Floating stick', s: 'Stick appears wherever your thumb lands', after: () => renderEls() },
@@ -2527,11 +2570,51 @@ const SCHEMA = {
     ] },
   ],
 };
-const TABS = [['aim', 'Aim'], ['game', 'Game'], ['ctrl', 'Controls'], ['sys', 'System']];
+const TABS = [['aim', 'Aim'], ['game', 'Game'], ['wheels', 'Wheels'], ['ctrl', 'Controls'], ['sys', 'System']];
 function renderSettings() {
   const tabs = $('setTabs'); tabs.innerHTML = '';
   TABS.forEach(([k, n]) => { const b = document.createElement('button'); b.textContent = n; b.className = k === setTab ? 'on' : ''; b.onclick = () => { setTab = k; renderSettings(); $('setBody').scrollTop = 0; }; tabs.appendChild(b); });
   const body = $('setBody'); const keep = body.scrollTop; body.innerHTML = '';
+  if (setTab === 'wheels') {
+    // Radial wheel per-mode configuration
+    const modeNames = { game: 'Game', desk: 'Desk', drive: 'Drive' };
+    const modeKeys = ['game', 'desk', 'drive'];
+    modeKeys.forEach(mk => {
+      const h = document.createElement('div'); h.className = 'group-h'; h.textContent = ` ${modeNames[mk]} `; body.appendChild(h);
+      const grp = document.createElement('div'); grp.className = 'group'; body.appendChild(grp);
+      const mode = mk;
+      // number of slices
+      const num = Math.max(2, Math.min(12, +get(`wheelSlices.${mode}`) || 6));
+      // slice action selectors
+      const sliceH = document.createElement('div'); sliceH.className = 'group-h'; sliceH.textContent = ` Slices (${num} )`; body.appendChild(sliceH);
+      const sliceGrp = document.createElement('div'); sliceGrp.className = 'group'; body.appendChild(sliceGrp);
+      // build slice rows
+      for (let i = 0; i < num; i++) {
+        const row = document.createElement('div'); row.className = 'row';
+        const label = `<div><div class="l">Slice ${i + 1}</div></div>`;
+        row.innerHTML = label + '<select class="txt" style="margin-top:6px"></select>';
+        const sel = row.querySelector('select');
+        // populate actions
+        const actionKeys = Object.keys(ACTIONS);
+        actionKeys.forEach(k => {
+          const o = document.createElement('option');
+          o.value = k; o.textContent = ACTIONS[k].short || k; if (k === S.wheelSlices[mode][i]?.action) o.selected = true; sel.appendChild(o);
+        });
+        // also add 'none'
+        const oNone = document.createElement('option'); oNone.value = ''; oNone.textContent = 'None'; if (!S.wheelSlices[mode][i]?.action) oNone.selected = true; sel.appendChild(oNone);
+        sel.addEventListener('change', () => { put(`wheelSlices.${mode}[${i}].action`, sel.value); renderRadialWheel(); });
+        sliceGrp.appendChild(row);
+      }
+      // save button
+      const saveRow = document.createElement('div'); saveRow.className = 'row btnrow'; saveRow.innerHTML = `<div><div class="l">Save layout</div></div>`, saveRow.onclick = () => { saveS(); toast('Wheel layout saved'); };
+      body.appendChild(saveRow);
+    });
+    // instruction
+    const instr = document.createElement('div'); instr.className = 'foot'; instr.innerHTML = 'Each mode (Game/Desk/Drive) has its own saved radial wheel configuration. Adjust slice actions above, then tap "Save layout".';
+    body.appendChild(instr);
+    body.scrollTop = keep;
+    return;
+  }
   SCHEMA[setTab].forEach(g => {
     const h = document.createElement('div'); h.className = 'group-h'; h.textContent = g.h; body.appendChild(h);
     const grp = document.createElement('div'); grp.className = 'group'; body.appendChild(grp);
@@ -2775,8 +2858,174 @@ function onResize() {
 window.addEventListener('resize', onResize); window.addEventListener('orientationchange', () => setTimeout(onResize, 120));
 
 /* ================================================================
-   Start
+   Radial action wheel (Feature 2 + Feature 6: contextual per-mode)
 ================================================================ */
+function radialAngle(px, py) {
+  let a = Math.atan2(py, px) * 180 / Math.PI;
+  if (a < 0) a += 360;
+  return a;
+}
+function radialSliceIndex(angle, slices) {
+  if (!slices || slices.length === 0) return -1;
+  for (let i = 0; i < slices.length; i++) {
+    const s = slices[i];
+    let start = s.angleStart % 360;
+    let end = s.angleEnd % 360;
+    if (start < end) {
+      if (angle >= start && angle < end) return i;
+    } else {
+      if (angle >= start || angle < end) return i;
+    }
+  }
+  return -1;
+}
+function radialSlicePath(cx, cy, r, startDeg, endDeg) {
+  const startRad = startDeg * Math.PI / 180;
+  const endRad = endDeg * Math.PI / 180;
+  const x1 = cx + r * Math.cos(startRad);
+  const y1 = cy + r * Math.sin(startRad);
+  const x2 = cx + r * Math.cos(endRad);
+  const y2 = cy + r * Math.sin(endRad);
+  const largeArc = Math.abs(endDeg - startDeg) % 360 > 180 ? 1 : 0;
+  const sweep = 1;
+  return `M${cx}${cy}L${x1}${y1}A${r}${r}0${largeArc}${sweep}${x2}${y2}Z`;
+}
+function radialUpdateSvg(svgEl, slices) {
+  svgEl.innerHTML = '';
+  const r = 136;
+  const cx = 0, cy = 0;
+  slices.forEach((s, i) => {
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('class', 'radial-slice');
+    path.setAttribute('data-index', i);
+    let start = (s.angleStart || (i * (360 / slices.length))) % 360;
+    let end = (s.angleEnd || (start + 360 / slices.length)) % 360;
+    if (end <= start) end = start + 360 / slices.length;
+    path.setAttribute('d', radialSlicePath(cx, cy, r, start, end));
+    path._action = s.action;
+    path._label = s.label || ACTIONS[s.action] ? ACTIONS[s.action].short : '';
+    svgEl.appendChild(path);
+    const lbl = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+    lbl.setAttribute('class', 'radial-lbl');
+    lbl.setAttribute('data-index', i);
+    const midDeg = (start + end) / 2;
+    lbl.setAttribute('text-anchor', 'middle');
+    lbl.setAttribute('dominant-baseline', 'central');
+    lbl.style.transform = `rotate(${midDeg}deg) translate(${r * 0.6}px)`;
+    lbl.style.transformOrigin = 'center center';
+    if (s.color) path.style.fill = s.color;
+    else path.style.fill = 'rgba(20,25,36,.88)';
+    if (s.stroke) path.style.stroke = s.stroke;
+    else path.style.stroke = 'rgba(255,255,255,.14)';
+    path.style.strokeWidth = s.strokeWidth || '1.4';
+    svgEl.appendChild(lbl);
+  });
+  // hub
+  const hub = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+  hub.setAttribute('class', 'radial-hub');
+  hub.setAttribute('cx', '0'); hub.setAttribute('cy', '0'); hub.setAttribute('r', '28');
+  hub.style.fill = 'rgba(14,17,24,.94)';
+  hub.style.stroke = 'rgba(255,255,255,.18)';
+  hub.style.strokeWidth = '1.5';
+  svgEl.appendChild(hub);
+  const hubTxt = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+  hubTxt.setAttribute('class', 'radial-hub-txt');
+  hubTxt.setAttribute('x', '0'); hubTxt.setAttribute('y', '0');
+  hubTxt.setAttribute('text-anchor', 'middle');
+  hubTxt.setAttribute('dominant-baseline', 'central');
+  hubTxt.style.fill = 'var(--muted)';
+  hubTxt.fontSize = '10.5';
+  hubTxt.fontWeight = '800';
+  hubTxt.letterSpacing = '.6';
+  hubTxt.textTransform = 'uppercase';
+  hubTxt.textContent = 'WHEEL';
+  svgEl.appendChild(hubTxt);
+}
+function radialSetSlice(index, slices, overlayEl) {
+  document.querySelectorAll('#radialSvg .radial-slice').forEach(el => el.classList.remove('on'));
+  if (index >= 0 && index < slices.length) {
+    const el = document.querySelector(`#radialSvg .radial-slice[data-index="${index}"]`);
+    if (el) { el.classList.add('on'); overlayEl.dataset.selectedIndex = index; }
+  } else { overlayEl.dataset.selectedIndex = '-1'; }
+}
+function radialTrigger(index, slices) {
+  if (index < 0 || index >= slices.length) return;
+  const s = slices[index];
+  if (!s || !s.action) return;
+  const a = ACTIONS[s.action];
+  if (!a) { toast('Unknown action: ' + s.action, 2200); return; }
+  if (a.kind === 'macro') {
+    const txt = s.macro || '';
+    const parsed = parseMacro(txt);
+    if (parsed.error) { toast(parsed.error, 2400); return; }
+    send({ t: 'macro', steps: parsed.steps });
+  } else if (a.kind === 'mouse') {
+    send({ t: 'mouse_down', b: a.btn });
+    if (a.btn === 'left') send({ t: 'mouse_up', b: 'left' });
+    else if (a.btn === 'right') send({ t: 'mouse_up', b: 'right' });
+    else if (a.btn === 'middle') send({ t: 'mouse_up', b: 'middle' });
+  } else if (a.kind === 'key') {
+    send({ t: 'key', vk: a.vk, d: true }); send({ t: 'key', vk: a.vk, d: false });
+  } else if (a.kind === 'wheel') {
+    send({ t: 'w', dy: a.dir });
+  } else if (a.kind === 'pad') {
+    sendB(a.code, true); sendB(a.code, false);
+  } else {
+    sendB(a.code, true); sendB(a.code, false);
+  }
+  hideRadialWheel();
+}
+function showRadialWheel() {
+  $('radialOverlay').classList.add('show');
+  uiOpen++;
+  renderRadialWheel();
+}
+function hideRadialWheel() {
+  const ov = $('radialOverlay');
+  if (!ov) return;
+  ov.classList.remove('show');
+  uiOpen = Math.max(0, uiOpen - 1);
+  document.querySelectorAll('#radialSvg .radial-slice').forEach(el => el.classList.remove('on'));
+  ov.dataset.selectedIndex = '-1';
+}
+function renderRadialWheel() {
+  const mode = document.body.dataset.mode || 'game';
+  const slices = (S.wheelSlices && S.wheelSlices[mode]) ? S.wheelSlices[mode] : S.wheelSlices.game;
+  radialUpdateSvg($('radialSvg'), slices);
+}
+// wire the radial button
+$('radialBtn').addEventListener('pointerdown', e => {
+  e.preventDefault();
+  showRadialWheel();
+});
+// wheel interaction: highlight on drag, trigger on release
+const rOv = $('radialOverlay');
+rOv.addEventListener('pointermove', e => {
+  if (!rOv.classList.contains('show')) return;
+  const rect = rOv.getBoundingClientRect();
+  const cx = rect.width / 2 + rect.left - window.pageXOffset;
+  const cy = rect.height / 2 + rect.top - window.pageYOffset;
+  const px = e.clientX - cx;
+  const py = e.clientY - cy;
+  const a = radialAngle(px, py);
+  const mode = document.body.dataset.mode || 'game';
+  radialSetSlice(radialSliceIndex(a, S.wheelSlices[mode]), S.wheelSlices[mode], rOv);
+});
+rOv.addEventListener('pointerup', e => {
+  if (!rOv.classList.contains('show')) return;
+  const rect = rOv.getBoundingClientRect();
+  const cx = rect.width / 2 + rect.left - window.pageXOffset;
+  const cy = rect.height / 2 + rect.top - window.pageYOffset;
+  const px = e.clientX - cx;
+  const py = e.clientY - cy;
+  const a = radialAngle(px, py);
+  const mode = document.body.dataset.mode || 'game';
+  const idx = radialSliceIndex(a, S.wheelSlices[mode]);
+  radialTrigger(idx, S.wheelSlices[mode]);
+});
+rOv.addEventListener('pointercancel', () => { if ($('radialOverlay').classList.contains('show')) hideRadialWheel(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('radialOverlay').classList.contains('show')) { hideRadialWheel(); } });
+</script>
 async function start(withGyro) {
   if (!withGyro) { S.gyroOn = { game: false, pad: false, desk: false, drive: false }; saveS(); }
   else if (!S.coop && Object.values(S.gyroOn).some(Boolean)) await ensureMotion();
