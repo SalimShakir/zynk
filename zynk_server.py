@@ -544,7 +544,7 @@ def _webrtc_pad():
 # Room-scoped signaling (mirrors api/signal.js on Vercel + Upstash; local,
 # in-memory store used when the phone talks to zynk_server.py directly).
 _WEBRTC_ROOM = os.environ.get("ZYNK_WEBRTC_ROOM") or os.urandom(16).hex()  # 128-bit room id
-_WEBRTC_SIGNAL_URL = os.environ.get("ZYNK_SIGNAL_URL") or "https://vercel.app"  # baked-in default
+_WEBRTC_SIGNAL_URL = os.environ.get("ZYNK_SIGNAL_URL") or "https://zynk-drab.vercel.app"  # baked-in default
 _WEBRTC_HTTP = None                                                         # aiohttp.ClientSession (remote signaling)
 
 _WEBRTC = {
