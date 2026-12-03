@@ -178,7 +178,7 @@ def ensure_firewall_rule():
             [
                 "netsh", "advfirewall", "firewall", "add", "rule",
                 "name=Zynk Receiver TCP", "dir=in", "action=allow",
-                "protocol=TCP", "localport=8000", "profile=any",
+                "protocol=TCP", "localport=8000", "profile=Private,Public",
             ],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
@@ -188,7 +188,7 @@ def ensure_firewall_rule():
             [
                 "netsh", "advfirewall", "firewall", "add", "rule",
                 "name=Zynk Receiver UDP", "dir=in", "action=allow",
-                "protocol=UDP", "profile=any",
+                "protocol=UDP", "profile=Private,Public",
             ],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,

@@ -127,6 +127,10 @@ class ZynkApp(tk.Tk):
         self.url_label.pack(fill="x")
         self.url_label.bind("<Button-1>", lambda _e: self.copy_link())
 
+        self.room_label = tk.Label(outer, text="", bg=BG, fg=MUTED, font=(FONT, 8), wraplength=350, cursor="hand2")
+        self.room_label.pack(pady=(2, 0))
+        self.room_label.bind("<Button-1>", lambda _e: self.copy_room_link())
+
         self.remote_label = tk.Label(outer, text="", bg=BG, fg=MUTED, font=(FONT, 8), wraplength=350)
         self.remote_label.pack(pady=(6, 0))
 
@@ -191,6 +195,20 @@ class ZynkApp(tk.Tk):
                 text="No Wi-Fi address - connect this PC to the same network as your phone",
                 fg=RED,
             )
+
+        if self.info.get("signal_link"):
+            self.room_label.configure(
+                text="Open on phone: " + self.info["signal_link"],
+                fg=ACCENT,
+            )
+            self.room_label.bind("<Button-1>", lambda _e: self.copy_room_link())
+        elif self.info.get("webrtc_room"):
+            self.room_label.configure(
+                text="WebRTC room: " + self.info["webrtc_room"] + "  (local Wi-Fi, accept the cert once)",
+                fg=MUTED,
+            )
+        else:
+            self.room_label.configure(text="")
 
         if self.info.get("remote_url"):
             self.remote_label.configure(
@@ -297,6 +315,9 @@ class ZynkApp(tk.Tk):
 
     def copy_pin(self):
         self._copy(self.pin, "PIN copied")
+
+    def copy_room_link(self):
+        self._copy(self.info.get("signal_link") or "", "Signal link copied")
 
     def _copy(self, value, message):
         try:

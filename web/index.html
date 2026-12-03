@@ -836,13 +836,30 @@ function sanitizeRemoteHost(value) {
   if (host.includes(':') && !host.startsWith('[')) return '';  // unbracketed IPv6
   return host;
 }
-function send(o) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); }
+function send(o) {
+  const s = JSON.stringify(o);
+  // Prefer the WebRTC data channels: zynk-input (unreliable) for ephemeral,
+  // high-frequency input (mouse moves, sticks) and zynk-control (reliable)
+  // for everything else; fall back to the local WebSocket when available.
+  if (dcControl && dcControl.readyState === 'open') {
+    const ephemeral = o.t === 'm' || o.t === 's' || o.t === 'rs' || o.t === 'ax';
+    const ch = ephemeral && dcInput && dcInput.readyState === 'open' ? dcInput : dcControl;
+    try { ch.send(s); return true; } catch (e) {}
+  }
+  if (ws && ws.readyState === 1) { ws.send(s); return true; }
+  return false;
+}
 function renderStatus() {
-  const p = $('status'); p.classList.toggle('live', wsState === 'live'); p.classList.toggle('off', wsState === 'off');
-  let txt = wsState === 'live' ? (S.showPing && rtt != null ? rtt + ' ms' : 'Live') : wsState === 'connecting' ? 'Connecting' : 'Offline';
+  const live = wsState === 'live' || rtcOpen;
+  const p = $('status'); p.classList.toggle('live', live); p.classList.toggle('off', !live);
+  let txt;
+  if (rtcOpen) txt = 'Live';
+  else if (wsState === 'live') txt = S.showPing && rtt != null ? rtt + ' ms' : 'Live';
+  else if (wsState === 'connecting' || rtcConnecting) txt = 'Connecting';
+  else txt = 'Offline';
   $('statusTxt').textContent = txt;
-  $('startDot').style.background = wsState === 'live' ? 'var(--accent)' : 'var(--warn)';
-  $('startInfo').textContent = wsState === 'live' ? 'Connected to PC' : wsState === 'connecting' ? 'Connecting to PC…' : 'Waiting for PC…';
+  $('startDot').style.background = live ? 'var(--accent)' : 'var(--warn)';
+  $('startInfo').textContent = live ? 'Connected to PC' : (wsState === 'connecting' || rtcConnecting ? 'Connecting to PC…' : 'Waiting for PC…');
 }
 function connectWS() {
   clearTimeout(wsTimer);
@@ -909,6 +926,112 @@ function connectWS() {
 }
 function startPing() { stopPing(); pingTimer = setInterval(() => send({ t: 'ping', ts: performance.now() }), 1500); send({ t: 'ping', ts: performance.now() }); }
 function stopPing() { clearInterval(pingTimer); }
+
+/* ================================================================
+   WebRTC DataChannel transport (PC is the WebRTC answerer; this phone offers)
+   Signaling goes through /api/signal (same origin: local server.py or Vercel).
+   RTCConfiguration uses iceServers=[] so ICE gathers host candidates only —
+   fast on the same LAN / phone hotspot, no STUN round-trips or public relays.
+================================================================ */
+let pc = null, dcControl = null, dcInput = null, rtcOpen = false, rtcConnecting = false;
+let signalAnswered = false, signalPollerTimer = null;
+
+function candToJson(c) {
+  return {
+    candidate: c.candidate || '',
+    sdpMid: c.sdpMid,
+    sdpMLineIndex: c.sdpMLineIndex,
+    usernameFragment: c.usernameFragment,
+  };
+}
+
+async function postSignal(msg) {
+  if (!signalRoom) return;
+  try {
+    await fetch('/api/signal', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(Object.assign({ room: signalRoom }, msg)),
+    });
+  } catch (e) {
+    // Signaling server unreachable: the PC retries the offer/answer exchange.
+  }
+}
+
+async function fetchSignal(type) {
+  if (!signalRoom) return null;
+  try {
+    const res = await fetch('/api/signal?room=' + encodeURIComponent(signalRoom) + '&type=' + type);
+    if (!res.ok) return null;
+    return await res.json();
+  } catch (e) { return null; }
+}
+
+async function initWebRTC() {
+  if (pc) return;
+  rtcConnecting = true; renderStatus();
+  pc = new RTCPeerConnection({ iceServers: [] }); // RTCConfiguration(iceServers=[]) — host candidates only
+  dcControl = pc.createDataChannel('zynk-control');                    // reliable, ordered
+  dcInput = pc.createDataChannel('zynk-input', { ordered: false, maxRetransmits: 0 }); // unreliable
+  for (const ch of [dcControl, dcInput]) {
+    ch.onmessage = e => onRTCMessage(e.data);
+    ch.onopen = () => { rtcOpen = true; rtcConnecting = false; renderStatus(); send({ t: 'cfg', coop: !!S.coop }); };
+    ch.onclose = () => { rtcOpen = false; rtcConnecting = false; renderStatus(); };
+    ch.onerror = () => { rtcOpen = false; rtcConnecting = false; renderStatus(); };
+  }
+  pc.onicecandidate = e => {
+    if (e.candidate) postSignal({ type: 'candidate', data: candToJson(e.candidate) });
+  };
+  pc.oniceconnectionstatechange = () => {
+    const st = pc ? pc.iceConnectionState : '';
+    if (st === 'connected' || st === 'completed') { rtcOpen = true; rtcConnecting = false; renderStatus(); }
+    else if (st === 'failed' || st === 'disconnected' || st === 'closed') { rtcOpen = false; rtcConnecting = false; renderStatus(); }
+  };
+  pc.onconnectionstatechange = () => renderStatus();
+  // The phone always offers; the PC (aiortc) answers via the same /api/signal.
+  const offer = await pc.createOffer();
+  await pc.setLocalDescription(offer);
+  await postSignal({ type: 'offer', data: { sdp: pc.localDescription.sdp, type: 'offer' } });
+  signalPollerTimer = setTimeout(signalPoller, 700);
+  signalPoller();
+}
+
+async function signalPoller() {
+  if (!signalRoom || !pc) return;
+  const st = pc.iceConnectionState;
+  if (st === 'connected' || st === 'completed') { signalPollerTimer = null; return; }
+  if (!signalAnswered) {
+    const answer = await fetchSignal('answer');
+    if (answer && answer.data) {
+      signalAnswered = true;
+      try {
+        await pc.setRemoteDescription(new RTCSessionDescription(answer.data.sdp, answer.data.type || answer.type));
+      } catch (e) { console.error('[webrtc] setRemoteDescription answer failed', e); }
+    }
+  } else {
+    const cand = await fetchSignal('candidate');
+    if (cand && cand.data) {
+      try { await pc.addIceCandidate(new RTCIceCandidate(cand.data)); } catch (e) {}
+    }
+  }
+  signalPollerTimer = setTimeout(signalPoller, 700);
+}
+
+function onRTCMessage(data) {
+  let msg = data;
+  if (typeof data === 'string') {
+    try { msg = JSON.parse(data); } catch (e) { return; }
+  }
+  if (!msg || typeof msg !== 'object') return;
+  const t = msg.t;
+  if (t === 'pong') {
+    rtt = Math.round(performance.now() - (msg.ts || 0)); renderStatus();
+  } else if (t === 'rumble' && S.haptics && navigator.vibrate) {
+    const amp = Math.max(msg.l || 0, msg.s || 0);
+    if (amp > 10) navigator.vibrate(Math.round(12 + (amp / 255) * 45));
+  }
+  // The phone is the client: incoming mouse/key/pad messages are handled by the PC.
+}
 
 /* ================================================================
    Gyro
@@ -2442,7 +2565,8 @@ async function start(withGyro) {
   else if (!S.coop && Object.values(S.gyroOn).some(Boolean)) await ensureMotion();
   started = true; $('start').classList.add('hidden');
   if (mode === 'drive') renderEls();
-  connectWS(); setWake(); renderBar(); wakeBar();
+  if (signalRoom) initWebRTC(); else connectWS();
+  setWake(); renderBar(); wakeBar();
   if (!withGyro) toast('Gyro off — enable it any time with the gyro button', 2600);
 }
 $('startBtn').addEventListener('click', () => start(true));
@@ -2650,6 +2774,15 @@ document.body.dataset.mode = mode;
 applyAccent(); applyScale(); applyLookArea(); applyBgPad();
 attachPad($('padSurf'), $('padHint'), true); attachPad($('deskPad'), $('deskHint')); attachCanvas($('canvasSurf'), $('canvasHint'));
 applyCoop();
+// 128-bit room link: https://<vercel>/#room=<32 hex chars> (or ?room=).
+let signalRoom = null;
+try {
+  const hashRoom = location.hash.match(/[#?]room=([0-9a-fA-F]{32})\b/);
+  const qRoom = new URLSearchParams(location.search).get('room');
+  const raw = (hashRoom && hashRoom[1]) || qRoom || '';
+  if (/^[0-9a-fA-F]{32}$/.test(raw)) signalRoom = raw.toLowerCase();
+} catch (e) {}
+
 let savedPin = null;
 try {
   const urlPin = new URLSearchParams(location.search).get('pin');
@@ -2663,6 +2796,10 @@ try {
 } catch (e) {}
 if (savedPin) {
   pairingPin = savedPin;
+  $('pair').style.display = 'none';
+  $('start').classList.remove('hidden');
+} else if (signalRoom) {
+  pairingPin = null;
   $('pair').style.display = 'none';
   $('start').classList.remove('hidden');
 } else {
@@ -2689,6 +2826,9 @@ if (savedRemoteIp) {
 renderEls(); renderBar(); renderDesk(); renderCanvasTools(); renderStatus();
 if (mode === 'canvas') requestAnimationFrame(updateCanvasBox);
 if (!(window.navigator.standalone || window.matchMedia('(display-mode: standalone)').matches)) $('startTip').hidden = false;
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/service-worker.js', { scope: '/' }).catch(() => {});
+}
 requestAnimationFrame(flush);
 </script>
 </body>

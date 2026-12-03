@@ -4,6 +4,7 @@ import datetime
 import ipaddress
 import json
 import os
+import re
 import secrets
 import shutil
 import socket
@@ -13,8 +14,17 @@ import sys
 import threading
 import time
 import qrcode
+import aiohttp
 from aiohttp import web
 import vgamepad as vg
+
+# aiortc (WebRTC) is optional at import time so the app still runs without it;
+# the WebRTC transport is enabled when the package is available.
+try:
+    from aiortc import RTCPeerConnection, RTCSessionDescription, RTCIceCandidate, RTCConfiguration
+    HAVE_AIOORTC = True
+except Exception:
+    HAVE_AIOORTC = False
 
 if sys.platform == "win32":
     try:
@@ -515,8 +525,428 @@ KEY_MAP = {
     "1": 0x31, "2": 0x32, "3": 0x33, "4": 0x34, "5": 0x35,
 }
 
+_WEBRTC_PAD = None  # single virtual Xbox pad owned by the connected WebRTC phone
 
-def set_pad_button(pad, code, down):
+
+def _webrtc_pad():
+    global _WEBRTC_PAD
+    if _WEBRTC_PAD is None:
+        _WEBRTC_PAD = vg.VX360Gamepad()
+    return _WEBRTC_PAD
+
+
+# ------------------------------------------------------------------- WebRTC transport
+# Room-scoped signaling (mirrors api/signal.js on Vercel + Upstash; local,
+# in-memory store used when the phone talks to server.py directly).
+_WEBRTC_ROOM = os.environ.get("ZYNK_WEBRTC_ROOM") or os.urandom(16).hex()  # 128-bit room id
+_WEBRTC_SIGNAL_URL = os.environ.get("ZYNK_SIGNAL_URL") or None             # e.g. https://zynk.vercel.app
+_WEBRTC_HTTP = None                                                         # aiohttp.ClientSession (remote signaling)
+
+_WEBRTC = {
+    "pc": None,
+    "control": None,
+    "input": None,
+    "room": _WEBRTC_ROOM,
+    "connected": False,
+    "paused": False,
+    "coop": False,
+    "held": set(),      # (kind, identifier) for outstanding button presses
+    "watchdog": {},     # (kind, identifier) -> asyncio timer handle (250 ms release)
+}
+
+_SIGNAL_STORE = {}   # key -> (payload_json, expiry_monotonic)
+_SIGNAL_PIN_STORE = {}  # pin -> (room, expiry_monotonic)
+_WEBRTC_TASKS = []   # background tasks started with the app
+
+
+def _signal_key(room, mtype):
+    return "signal:" + str(room) + ":" + str(mtype)
+
+
+async def _signal_put(key, value, ttl=60):
+    _SIGNAL_STORE[key] = (json.dumps(value), time.monotonic() + ttl)
+
+
+async def _signal_get_del(key):
+    entry = _SIGNAL_STORE.pop(key, None)
+    if entry is None:
+        return None
+    payload, expiry = entry
+    if time.monotonic() > expiry:
+        return None
+    try:
+        return json.loads(payload)
+    except Exception:
+        return payload
+
+
+async def _signal_sweep():
+    while True:
+        await asyncio.sleep(5)
+        now = time.monotonic()
+        for key in list(_SIGNAL_STORE.keys()):
+            if _SIGNAL_STORE[key][1] < now:
+                del _SIGNAL_STORE[key]
+
+
+# 250 ms button-release watchdog: a press that is never explicitly released is
+# let go automatically so a dropped phone can never leave a key/button held.
+def _webrtc_watchdog_schedule(key):
+    loop = asyncio.get_running_loop()
+    old = _WEBRTC["watchdog"].pop(key, None)
+    if old is not None:
+        try:
+            old.cancel()
+        except Exception:
+            pass
+
+    async def _release():
+        _WEBRTC["watchdog"].pop(key, None)
+        _WEBRTC["held"].discard(key)
+        try:
+            kind, ident = key
+            if kind == "mb":
+                mouse_button(ident, False)
+            elif kind == "key":
+                press_key(int(ident), False)
+            elif kind == "b":
+                set_pad_button(_webrtc_pad(), ident, False)
+                _webrtc_pad().update()
+        except Exception:
+            pass
+        print("[webrtc] release watchdog fired", key, flush=True)
+
+    _WEBRTC["watchdog"][key] = loop.call_later(0.25, lambda: asyncio.ensure_future(_release()))
+
+
+def _webrtc_watchdog_clear(key):
+    h = _WEBRTC["watchdog"].pop(key, None)
+    if h is not None:
+        try:
+            h.cancel()
+        except Exception:
+            pass
+
+
+async def _webrtc_release_all():
+    for key in list(_WEBRTC["held"]):
+        _webrtc_watchdog_clear(key)
+        kind, ident = key
+        try:
+            if kind == "mb":
+                mouse_button(ident, False)
+            elif kind == "key":
+                press_key(int(ident), False)
+            elif kind == "b":
+                set_pad_button(_webrtc_pad(), ident, False)
+                _webrtc_pad().update()
+        except Exception:
+            pass
+    _WEBRTC["held"].clear()
+    pen_injector.release(0.5, 0.5)
+    try:
+        _webrtc_pad().reset()
+    except Exception:
+        pass
+
+
+async def _webrtc_send(obj):
+    ch = _WEBRTC["control"]
+    if ch is not None and getattr(ch, "readyState", None) == "open":
+        try:
+            ch.send(json.dumps(obj))
+        except Exception:
+            pass
+
+
+async def _webrtc_signal_candidate(payload):
+    # Phone and PC exchange ICE candidates through the signaling store so both
+    # sides can complete trickle ICE over REST.
+    key = _signal_key(_WEBRTC["room"], "candidate")
+    await _signal_put(key, payload, 60)
+    if _WEBRTC_HTTP and _WEBRTC_SIGNAL_URL:
+        try:
+            await _WEBRTC_HTTP.post(
+                _WEBRTC_SIGNAL_URL.rstrip("/") + "/api/signal",
+                json={"room": _WEBRTC["room"], "type": "candidate", "data": payload},
+            )
+        except Exception:
+            pass
+
+
+async def _webrtc_handle_message(data):
+    """Route one incoming WebRTC data-channel message to the virtual input."""
+    t = data.get("t")
+    if t == "ping":
+        await _webrtc_send({"t": "pong", "ts": data.get("ts", 0)})
+        return
+    if t == "cfg":
+        _WEBRTC["coop"] = bool(data.get("coop", False))
+        print("[webrtc] co-op", _WEBRTC["coop"], flush=True)
+        return
+    if t == "p":
+        _WEBRTC["paused"] = bool(data.get("p", False))
+        if _WEBRTC["paused"]:
+            await _webrtc_release_all()
+        return
+    if t == "r":
+        await _webrtc_release_all()
+        _WEBRTC["paused"] = False
+        return
+    if _WEBRTC["paused"]:
+        return
+
+    if t == "m":
+        move_mouse_raw(int(data["dx"]), int(data["dy"]))
+        return
+    if t == "s":
+        pad = _webrtc_pad()
+        pad.left_joystick(x_value=_stick(data["x"]), y_value=_stick(-data["y"]))
+        pad.update()
+        return
+    if t == "rs":
+        pad = _webrtc_pad()
+        pad.right_joystick(x_value=_stick(data["x"]), y_value=_stick(-data["y"]))
+        pad.update()
+        return
+    if t == "ax":
+        name = data.get("a")
+        v = float(data.get("v", 0.0))
+        pad = _webrtc_pad()
+        if name == "throttle":
+            pad.right_trigger(value=int(max(0.0, min(1.0, v)) * 255))
+        elif name == "brake":
+            pad.left_trigger(value=int(max(0.0, min(1.0, v)) * 255))
+        elif name == "steer":
+            pad.left_joystick(x_value=_stick(max(-1.0, min(1.0, v))), y_value=0)
+        pad.update()
+        return
+    if t == "w":
+        dy = int(data.get("dy", 0))
+        dx = int(data.get("dx", 0))
+        if dy:
+            mouse_wheel(dy)
+        if dx:
+            mouse_wheel(dx, horizontal=True)
+        return
+    if t == "pen":
+        nx = float(data.get("x", 0.5))
+        ny = float(data.get("y", 0.5))
+        down = bool(data.get("d", False))
+        used = pen_injector.send(
+            nx, ny,
+            float(data.get("p", 0.5)),
+            int(data.get("tx", 0)),
+            int(data.get("ty", 0)),
+            down,
+            int(data.get("btn", 0)),
+            bool(data.get("hover", False)),
+        )
+        if not used:
+            move_mouse_abs(nx, ny)
+        return
+    if t == "macro":
+        steps = data.get("steps")
+        if isinstance(steps, list):
+            asyncio.ensure_future(execute_macro(steps, _webrtc_pad(), allow_pointer=not _WEBRTC["coop"]))
+        return
+
+    if t in ("b", "mb", "key"):
+        down = bool(data.get("d", False))
+        ident = data.get("b", data.get("vk"))
+        key = (t, str(ident))
+        if down:
+            if t == "b":
+                set_pad_button(_webrtc_pad(), ident, True)
+                _webrtc_pad().update()
+            elif t == "mb":
+                mouse_button(ident, True)
+            else:
+                press_key(int(ident), True)
+            _WEBRTC["held"].add(key)
+            _webrtc_watchdog_schedule(key)
+        else:
+            _webrtc_watchdog_clear(key)
+            if t == "b":
+                set_pad_button(_webrtc_pad(), ident, False)
+                _webrtc_pad().update()
+            elif t == "mb":
+                mouse_button(ident, False)
+            else:
+                press_key(int(ident), False)
+            _WEBRTC["held"].discard(key)
+        return
+
+
+async def _webrtc_handle_offer(sdp_s):
+    """Phone offered: answer and return the local answer SDP."""
+    pc = RTCPeerConnection(configuration=RTCConfiguration(iceServers=[]))
+    _WEBRTC["pc"] = pc
+
+    @pc.on("datachannel")
+    def on_datachannel(channel):
+        if channel.label == "zynk-control":
+            _WEBRTC["control"] = channel
+        elif channel.label == "zynk-input":
+            _WEBRTC["input"] = channel
+        channel.on("open", lambda ch=channel: _webrtc_on_channel_open(ch))
+        channel.on("message", lambda msg, ch=channel: asyncio.ensure_future(_webrtc_on_channel_message(ch, msg)))
+        channel.on("close", lambda ch=channel: _webrtc_on_channel_close(ch))
+
+    @pc.on("iceconnectionstatechange")
+    def on_ice_state():
+        st = pc.iceConnectionState
+        _WEBRTC["connected"] = st in ("connected", "completed")
+        print("[webrtc] ICE", st, flush=True)
+
+    @pc.on("icecandidate")
+    def on_candidate(event):
+        cand = event.candidate
+        payload = None
+        if cand is not None:
+            payload = {
+                "candidate": cand.candidate or "",
+                "sdpMid": cand.sdpMid,
+                "sdpMLineIndex": cand.sdpMLineIndex,
+                "usernameFragment": cand.usernameFragment,
+            }
+        asyncio.ensure_future(_webrtc_signal_candidate(payload))
+
+    await pc.setRemoteDescription(RTCSessionDescription(sdp=sdp_s, type="offer"))
+    answer = await pc.createAnswer()
+    await pc.setLocalDescription(answer)
+    return pc.localDescription.sdp
+
+
+def _webrtc_on_channel_open(ch):
+    print("[webrtc] data channel open:", ch.label, flush=True)
+
+
+def _webrtc_on_channel_close(ch):
+    if _WEBRTC["control"] is ch:
+        _WEBRTC["control"] = None
+    if _WEBRTC["input"] is ch:
+        _WEBRTC["input"] = None
+
+
+async def _webrtc_on_channel_message(ch, msg):
+    try:
+        data = json.loads(msg) if isinstance(msg, str) else json.loads(bytes(msg))
+    except Exception:
+        return
+    await _webrtc_handle_message(data)
+
+
+async def _webrtc_remote_poller():
+    """Poll the remote (Vercel + Upstash) signaling API for our room's offer/answer/candidates."""
+    base = _WEBRTC_SIGNAL_URL.rstrip("/")
+    room = _WEBRTC["room"]
+    answered = False
+    while True:
+        await asyncio.sleep(1)
+        try:
+            if not answered and _WEBRTC["pc"] is None:
+                async with _WEBRTC_HTTP.get(base + "/api/signal?room=" + room + "&type=offer") as resp:
+                    if resp.status == 200:
+                        offer = await resp.json()
+                        sdp = await _webrtc_handle_offer(offer["data"]["sdp"])
+                        await _WEBRTC_HTTP.post(
+                            base + "/api/signal",
+                            json={"room": room, "type": "answer", "data": {"sdp": sdp, "type": "answer"}},
+                        )
+                        answered = True
+            async with _WEBRTC_HTTP.get(base + "/api/signal?room=" + room + "&type=candidate") as resp:
+                if resp.status == 200:
+                    cand = await resp.json()
+                    if cand and cand.get("data") and _WEBRTC["pc"]:
+                        c = cand["data"]
+                        await _WEBRTC["pc"].addIceCandidate(RTCIceCandidate(
+                            candidate=c.get("candidate") or None,
+                            sdpMid=c.get("sdpMid"),
+                            sdpMLineIndex=c.get("sdpMLineIndex"),
+                            usernameFragment=c.get("usernameFragment"),
+                        ))
+        except Exception:
+            pass
+
+
+# ------------------------------------------------------------------- Local signaling endpoint (aiohttp)
+# Same semantics as api/signal.js but backed by the in-memory store above, so
+# a phone on the same LAN can pair with server.py without Vercel/Upstash.
+
+
+async def api_signal_handler(request):
+    if request.method == "POST":
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        room = body.get("room")
+        pin = body.get("pin")
+        mtype = body.get("type")
+        data = body.get("data")
+
+        # PC registers its 6-digit PIN -> room mapping (phone offers with PIN only).
+        if pin and re.match(r"^\d{6}$", str(pin)) and mtype is None and data is None and room:
+            _SIGNAL_PIN_STORE[str(pin)] = (str(room), time.monotonic() + 60)
+            return web.json_response({"status": "registered", "room": str(room)})
+
+        if mtype not in ("offer", "answer", "candidate") or data is None:
+            return web.json_response({"error": "missing type or data"}, status=400)
+
+        target = room
+        if pin:
+            pin = str(pin)
+            mapped = _SIGNAL_PIN_STORE.get(pin)
+            if mapped and time.monotonic() < mapped[1]:
+                target = mapped[0]
+            elif not target:
+                return web.json_response({"error": "PIN not found or expired"}, status=400)
+        if not target:
+            return web.json_response({"error": "missing room or PIN"}, status=400)
+
+        await _signal_put(_signal_key(target, mtype), data, 60)
+        # Local phone↔PC pairing: answer a locally posted offer right away.
+        if mtype == "offer" and HAVE_AIOORTC:
+            asyncio.ensure_future(_answer_local_offer(target, data.get("sdp")))
+        return web.json_response({"status": "ok"})
+
+    # GET ?room=...&type=  or  ?pin=...&type=   (one-shot consume)
+    room = request.rel_url.query.get("room")
+    pin = request.rel_url.query.get("pin")
+    mtype = request.rel_url.query.get("type")
+    target = room
+    if not target and pin:
+        mapped = _SIGNAL_PIN_STORE.get(str(pin))
+        if mapped and time.monotonic() < mapped[1]:
+            target = mapped[0]
+    if not target or mtype not in ("offer", "answer", "candidate"):
+        return web.json_response({"error": "missing room/pin or invalid type"}, status=400)
+    payload = await _signal_get_del(_signal_key(target, mtype))
+    if payload is None:
+        return web.json_response({"error": "signal data not found"}, status=404)
+    return web.json_response(payload)
+
+
+async def _answer_local_offer(room, sdp_s):
+    try:
+        answer_sdp = await _webrtc_handle_offer(sdp_s)
+        await _signal_put(_signal_key(room, "answer"), {"sdp": answer_sdp, "type": "answer"}, 60)
+    except Exception as exc:
+        print("[webrtc] local answer failed:", exc, flush=True)
+
+
+async def service_worker_handler(request):
+    path = os.path.join(RESOURCE_DIR, "web", "service-worker.js")
+    if not os.path.exists(path):
+        path = os.path.join(BASE_DIR, "web", "service-worker.js")
+    return web.FileResponse(
+        path,
+        headers={**NO_CACHE, "Content-Type": "application/javascript", "Service-Worker-Allowed": "/"},
+    )
+
+
+
     """Press or release one virtual Xbox button, including the two triggers."""
     if code == "RT":
         pad.right_trigger(value=255 if down else 0)
@@ -1105,9 +1535,48 @@ def make_app():
     app.router.add_get("/qr.png", qr_handler)
     app.router.add_get("/qr", qr_page_handler)
     app.router.add_get("/jsqr.min.js", jsqr_handler)
+    app.router.add_get("/api/signal", api_signal_handler)
+    app.router.add_post("/api/signal", api_signal_handler)
+    app.router.add_get("/service-worker.js", service_worker_handler)
     icons = os.path.join(RESOURCE_DIR, "icons")
     if os.path.isdir(icons):
         app.router.add_static("/icons/", icons)
+
+    async def _on_startup(app):
+        global _WEBRTC_HTTP
+        _WEBRTC_HTTP = aiohttp.ClientSession()
+        _WEBRTC_TASKS.append(asyncio.ensure_future(_signal_sweep()))
+        if _WEBRTC_SIGNAL_URL and HAVE_AIOORTC:
+            _WEBRTC_TASKS.append(asyncio.ensure_future(_webrtc_remote_poller()))
+        # Advertise the pairing PIN to the remote signaling service so a phone
+        # can pair by 6-digit PIN over Vercel + Upstash instead of the room link.
+        if _WEBRTC_SIGNAL_URL and PAIRING_PIN:
+            asyncio.ensure_future(
+                _WEBRTC_HTTP.post(
+                    _WEBRTC_SIGNAL_URL.rstrip("/") + "/api/signal",
+                    json={"pin": PAIRING_PIN, "room": _WEBRTC_ROOM},
+                )
+            )
+        print("[webrtc] room:", _WEBRTC_ROOM, flush=True)
+        if _WEBRTC_SIGNAL_URL:
+            print("[webrtc] signaling:", _WEBRTC_SIGNAL_URL, "phone link:", _WEBRTC_SIGNAL_URL.rstrip("/") + "/#room=" + _WEBRTC_ROOM, flush=True)
+        else:
+            print("[webrtc] local link: https://<pc-ip>:8000/?room=" + _WEBRTC_ROOM, flush=True)
+
+    async def _on_cleanup(app):
+        global _WEBRTC_HTTP
+        for task in _WEBRTC_TASKS:
+            task.cancel()
+        _WEBRTC_TASKS.clear()
+        if _WEBRTC_HTTP is not None:
+            try:
+                await _WEBRTC_HTTP.close()
+            except Exception:
+                pass
+            _WEBRTC_HTTP = None
+
+    app.on_startup.append(_on_startup)
+    app.on_cleanup.append(_on_cleanup)
     return app
 
 
@@ -1152,6 +1621,7 @@ def build_pairing(pairing_pin):
         except OSError:
             pass
 
+    signal_base = _WEBRTC_SIGNAL_URL or url
     return {
         "pin": pairing_pin,
         "ip": ip,
@@ -1161,6 +1631,9 @@ def build_pairing(pairing_pin):
         "remote_url": remote_url,
         "remote_pair_url": remote_pair_url,
         "remote_status": remote_status,
+        "webrtc_room": _WEBRTC_ROOM,
+        "signal_url": signal_base,
+        "signal_link": (signal_base.rstrip("/") + "#room=" + _WEBRTC_ROOM) if _WEBRTC_SIGNAL_URL else None,
         "qr_path": qr_path,
         "qr_remote_path": qr_remote_path,
         "qr": qr,
@@ -1182,6 +1655,10 @@ def print_pairing_info(pairing_pin):
         print("     Wi-Fi as your phone, then press New PIN in the app.")
     print(f" Open on phone (local Wi-Fi): {url}")
     print(f" Pairing PIN: {pairing_pin}")
+    if info.get("signal_link"):
+        print(f" WebRTC room link (Vercel PWA): {info['signal_link']}")
+    elif info.get("local_ok"):
+        print(f" WebRTC room link (local Wi-Fi): https://{info['ip']}:8000/?room={_WEBRTC_ROOM}  (accept the self-signed cert once)")
     print("\n [ LOCAL Wi-Fi QR ]  scan for instant pairing")
     qr.print_ascii()
     if remote_url:

@@ -1,133 +1,211 @@
-import crypto from 'crypto';
+const crypto = require('crypto');
 
-// Simple in-memory rate limiter for serverless environments (best-effort per instance)
+// ---------------------------------------------------------------------------
+// Vercel + Upstash Redis signaling for Zynk WebRTC SDP exchange.
+//
+// Protocol (room-scoped, 60s TTL):
+//   POST /api/signal  { room?, pin?, type: 'offer'|'answer'|'candidate', data? }
+//   GET  /api/signal  ?room=<room>&type=<offer|answer|candidate>   (consumes the value)
+//   GET  /api/signal  ?pin=<6-digit>&type=<offer|answer|candidate> (PIN -> room lookup)
+//
+// Two pairing flows share the same endpoint:
+//   1) 128-bit room link: PC shows/prints https://<vercel>/#room=<32-hex> (128-bit).
+//       Phone opens it, reads room from the URL, offers via POST, polls for answer.
+//   2) 6-digit PIN: PC registers pin->room (POST {pin, room} with no type/data),
+//       phone enters the PIN and offers via POST {pin, type:'offer', data}; the API
+//       resolves the room from the rate-limited PIN mapping.
+// ---------------------------------------------------------------------------
+
+const TTL_SECONDS = 60;
+const RATE_WINDOW_MS = 60 * 1000;
+const RATE_MAX = 30; // requests per window per client IP (best-effort, per instance)
+
+// Best-effort in-memory rate limiter (serverless: one counter per function instance).
 const rateLimits = new Map();
 
 function checkRateLimit(ip) {
   const now = Date.now();
-  const windowMs = 60 * 1000; // 1 minute
-  const maxRequests = 30;
-  
-  let record = rateLimits.get(ip);
-  if (!record || now > record.resetTime) {
-    record = { count: 1, resetTime: now + windowMs };
-    rateLimits.set(ip, record);
+  const record = rateLimits.get(ip);
+  if (!record || now > record.resetAt) {
+    rateLimits.set(ip, { count: 1, resetAt: now + RATE_WINDOW_MS });
     return true;
   }
-  record.count++;
-  return record.count <= maxRequests;
+  if (record.count >= RATE_MAX) return false;
+  record.count += 1;
+  return true;
 }
 
-async class UpstashRedis {
-  constructor() {
-    this.url = process.env.UPSTASH_REDIS_REST_URL;
-    this.token = process.env.UPSTASH_REDIS_REST_TOKEN;
-  }
-
-  async request(command) {
-    if (!this.url || !this.token) {
-      throw new Error("Upstash Redis environment variables not configured");
-    }
-    const res = await fetch(this.url, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${this.token}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(command),
-    });
-    const data = await res.json();
-    if (data.error) throw new Error(data.error);
-    return data.result;
-  }
-
-  async get(key) {
-    return await this.request(['GET', key]);
-  }
-
-  async setex(key, seconds, value) {
-    return await this.request(['SET', key, value, 'EX', String(seconds)]);
-  }
+function roomKey(room) {
+  return 'signal:' + crypto.createHash('sha256').update(String(room)).digest('hex');
 }
 
-function hashRoom(room) {
-  return crypto.createHash('sha256').update(room).digest('hex');
+function pinKey(pin) {
+  return 'pin:' + String(pin);
 }
 
-export default async function handler(req, res) {
-  // Enable CORS
+function isValidType(type) {
+  return type === 'offer' || type === 'answer' || type === 'candidate';
+}
+
+async function redisFetch(redis, command) {
+  const res = await fetch(redis.url, {
+    method: 'POST',
+    headers: {
+      Authorization: 'Bearer ' + redis.token,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify([command]),
+  });
+  const data = await res.json();
+  if (data.error) throw new Error(data.error);
+  return data.result;
+}
+
+function sendJson(res, status, obj) {
+  const body = JSON.stringify(obj || {});
+  res.setHeader('Content-Type', 'application/json');
+  res.setHeader('Content-Length', String(Buffer.byteLength(body)));
+  res.writeHead(status);
+  res.end(body);
+  return;
+}
+
+module.exports = async function handler(req, res) {
+  // CORS (harmless when PWA and API share an origin; required otherwise).
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
 
   if (req.method === 'OPTIONS') {
-    return res.status(200).end();
+    res.writeHead(204);
+    res.end();
+    return;
   }
 
-  const clientIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'unknown';
-  if (!checkRateLimit(clientIp)) {
-    return res.status(429).json({ error: 'Rate limit exceeded' });
+  const clientIp =
+    (typeof req.headers['x-forwarded-for'] === 'string'
+      ? req.headers['x-forwarded-for'].split(',')[0]
+      : '') ||
+    (req.socket && req.socket.remoteAddress) ||
+    'unknown';
+  if (!checkRateLimit(String(clientIp).trim() || 'unknown')) {
+    sendJson(res, 429, { error: 'Rate limit exceeded' });
+    return;
   }
 
-  const redis = new UpstashRedis();
+  const redis = {
+    url: process.env.UPSTASH_REDIS_REST_URL,
+    token: process.env.UPSTASH_REDIS_REST_TOKEN,
+  };
+  const configured = !!(redis.url && redis.token);
 
+  async function redisCall(command) {
+    if (!configured) throw new Error('Upstash Redis environment variables not configured');
+    return await redisFetch(redis, command);
+  }
+
+  // ---- Read the request body safely (Vercel Node runtime does not guarantee a parsed req.body) ----
+  let body;
   try {
-    if (req.method === 'POST') {
-      const { room, pin, type, data } = req.body || {};
-      if (!room || !pin) {
-        return res.status(400).json({ error: 'Missing room or pin' });
-      }
+    const raw = req.body === undefined || req.body === null
+      ? await new Promise((resolve, reject) => {
+          const chunks = [];
+          req.on('data', (c) => chunks.push(c));
+          req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+          req.on('error', reject);
+        })
+      : (Buffer.isBuffer(req.body) ? req.body.toString('utf8') : String(req.body));
+    body = raw ? JSON.parse(raw) : {};
+  } catch (e) {
+    sendJson(res, 400, { error: 'Invalid JSON body' });
+    return;
+  }
+  body = body || {};
 
-      const roomHash = hashRoom(room);
-      const pinKey = `pin:${pin}`;
-      const dataKey = `room:${roomHash}:${type || 'signal'}`;
+  const url = new URL(req.url, 'http://localhost');
+  const params = url.searchParams;
 
-      // Verify or register pin mapping
-      let mappedRoom = await redis.get(pinKey);
-      if (!mappedRoom) {
-        // Register pin mapping for 60s
-        await redis.setex(pinKey, 60, room);
-      } else if (mappedRoom !== room) {
-        // Pin collision check or reuse
-        // For simplicity, allow if it matches or overwrite if expired/same
-      }
+  if (req.method === 'POST') {
+    const { room, pin, type, data } = body;
 
-      if (data) {
-        await redis.setex(dataKey, 60, JSON.stringify(data));
-      }
-
-      return res.status(200).json({ status: 'ok', roomHash });
-    } 
-    
-    if (req.method === 'GET') {
-      const { room, pin, type } = req.query || {};
-      
-      let targetRoom = room;
-      if (!targetRoom && pin) {
-        targetRoom = await redis.get(`pin:${pin}`);
-        if (!targetRoom) {
-          return res.status(404).json({ error: 'Room not found for PIN' });
-        }
-      }
-
-      if (!targetRoom) {
-        return res.status(400).json({ error: 'Missing room or pin query' });
-      }
-
-      const roomHash = hashRoom(targetRoom);
-      const dataKey = `room:${roomHash}:${type || 'signal'}`;
-      const rawData = await redis.get(dataKey);
-
-      if (!rawData) {
-        return res.status(404).json({ error: 'Signal data not found' });
-      }
-
-      return res.status(200).json(JSON.parse(rawData));
+    // Pin registration: PC advertises a 6-digit PIN mapped to its room (60s TTL).
+    if (pin && String(pin).match(/^\d{6}$/) && !type && data === undefined) {
+      await redisCall(['SET', pinKey(pin), String(room), 'EX', String(TTL_SECONDS)]);
+      sendJson(res, 200, { status: 'registered', room: String(room), roomHash: roomKey(room) });
+      return;
     }
 
-    return res.status(405).json({ error: 'Method not allowed' });
-  } catch (err) {
-    console.error('Signal API error:', err);
-    return res.status(500).json({ error: err.message || 'Internal server error' });
+    // Offer / answer / candidate submission.
+    if (!isValidType(type) || data === undefined) {
+      sendJson(res, 400, { error: 'Missing type or data' });
+      return;
+    }
+
+    let targetRoom = room || null;
+    if (pin) {
+      if (!String(pin).match(/^\d{6}$/)) {
+        sendJson(res, 400, { error: 'PIN must be 6 digits' });
+        return;
+      }
+      const mapped = await redisCall(['GET', pinKey(pin)]);
+      if (!mapped) {
+        sendJson(res, 400, { error: 'PIN not found or expired' });
+        return;
+      }
+      targetRoom = mapped;
+    }
+    if (!targetRoom) {
+      sendJson(res, 400, { error: 'Missing room or PIN' });
+      return;
+    }
+
+    const key = roomKey(targetRoom) + ':' + type;
+    await redisCall(['SET', key, JSON.stringify({ type, data, at: Date.now(), ttl: TTL_SECONDS }), 'EX', String(TTL_SECONDS)]);
+    sendJson(res, 200, { status: 'ok', room: targetRoom, roomHash: roomKey(targetRoom) });
+    return;
   }
-}
+
+  if (req.method === 'GET') {
+    let targetRoom = params.get('room') || null;
+    const type = params.get('type');
+    const pin = params.get('pin');
+
+    if (!targetRoom && pin) {
+      if (!pin.match(/^\d{6}$/)) {
+        sendJson(res, 400, { error: 'PIN must be 6 digits' });
+        return;
+      }
+      const mapped = await redisCall(['GET', pinKey(pin)]);
+      if (!mapped) {
+        sendJson(res, 404, { error: 'Room not found for PIN' });
+        return;
+      }
+      targetRoom = mapped;
+    }
+
+    if (!targetRoom || !isValidType(type)) {
+      sendJson(res, 400, { error: 'Missing room/pin or invalid type' });
+      return;
+    }
+
+    const key = roomKey(targetRoom) + ':' + type;
+    const raw = await redisCall(['GET', key]);
+    if (!raw) {
+      sendJson(res, 404, { error: 'Signal data not found (signaling data lives 60s)' });
+      return;
+    }
+    // One-shot consume: an offer/answer/candidate is delivered exactly once.
+    await redisCall(['DEL', key]);
+
+    let parsed;
+    try {
+      parsed = JSON.parse(raw);
+    } catch (e) {
+      parsed = { data: raw };
+    }
+    sendJson(res, 200, parsed);
+    return;
+  }
+
+  sendJson(res, 405, { error: 'Method not allowed' });
+};

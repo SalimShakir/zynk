@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "routes": [
+    { "src": "/api/signal", "dest": "/api/signal.js" },
+    { "src": "/service-worker.js", "dest": "/web/sw.js", "headers": { "Service-Worker-Allowed": "/" } },
+    { "src": "/icons/(.*)", "dest": "/web/icons/$1" },
+    { "src": "/manifest.json", "dest": "/web/manifest.json" },
+    { "src": "/jsqr.min.js", "dest": "/web/jsqr.min.js" },
+    { "src": "/favicon.ico", "dest": "/web/icons/icon-192.png" },
+    { "src": "/(.*)", "dest": "/web/index.html" }
+  ]
+}
