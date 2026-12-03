@@ -38,6 +38,14 @@ else:
 os.makedirs(DATA_DIR, exist_ok=True)
 
 
+def get_local_hostname():
+    """Return the lowercased mDNS .local hostname for this PC."""
+    host = (socket.gethostname() or "pc").strip().lower()
+    if not host:
+        host = "pc"
+    return host if host.endswith(".local") else f"{host}.local"
+
+
 def _cert_has_required_names(cert):
     """Check expiry and that the SAN covers the current LAN/Tailscale addresses."""
     from cryptography import x509
@@ -57,7 +65,7 @@ def _cert_has_required_names(cert):
         return False
     have_ips = {str(addr) for addr in san.get_values_for_type(x509.IPAddress)}
     have_dns = {name.lower() for name in san.get_values_for_type(x509.DNSName)}
-    required_dns = {"mc-gyro.local", "localhost"}
+    required_dns = {"mc-gyro.local", "localhost", get_local_hostname()}
     if not (required_dns <= have_dns and "127.0.0.1" in have_ips):
         return False
     return wanted <= have_ips
@@ -88,9 +96,8 @@ def ensure_ssl_cert(cert_file="cert.pem", key_file="key.pem", base_dir=None):
 
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     host = (socket.gethostname() or "pc").strip()
-    dns_names = ["mc-gyro.local", "localhost", host]
-    if host and not host.lower().endswith(".local"):
-        dns_names.append(host + ".local")
+    local_host = get_local_hostname()
+    dns_names = ["mc-gyro.local", "localhost", local_host, host]
     names = []
     seen = set()
     for name in dns_names:
@@ -675,6 +682,7 @@ async def jsqr_handler(request):
 
 async def qr_page_handler(request):
     ip = get_local_ip()
+    hostname = get_local_hostname()
     html = (
         "<!DOCTYPE html><html><head><meta charset='utf-8'><title>Zynk — Pair</title>"
         "<link rel='icon' type='image/png' href='/icons/icon-192.png'>"
@@ -689,13 +697,15 @@ async def qr_page_handler(request):
         ".brand img{width:34px;height:34px;border-radius:10px}"
         ".qr{width:236px;height:236px;border-radius:18px;background:#fff;padding:10px}"
         ".pin{font-size:34px;font-weight:850;letter-spacing:7px;color:#34d399;font-variant-numeric:tabular-nums}"
-        ".url{color:#8a93a6;font-size:13px}"
+        ".url{color:#f3f5f9;font-size:13px}"
+        ".fallback{color:#8a93a6;font-size:12px}"
         "</style></head>"
         "<body><div class='card'>"
         "<div class='brand'><img src='/icons/icon-192.png' alt='Zynk'><span>Zynk</span></div>"
         "<img class='qr' src='/qr.png' alt='QR'>"
         f"<div class='pin'>{PAIRING_PIN}</div>"
-        f"<div class='url'>https://{ip}:8000</div>"
+        f"<div class='url'>https://{hostname}:8000</div>"
+        f"<div class='fallback'>Fallback IP: https://{ip}:8000</div>"
         "</div></body></html>"
     )
     return web.Response(text=html, content_type="text/html", headers=NO_CACHE)
@@ -1122,8 +1132,11 @@ def build_pairing(pairing_pin):
     """Build URL/QR data for a PIN and save the QR images to DATA_DIR."""
     ip = get_local_ip()
     local_ok = _usable_lan_ip(ip)
-    url = f"https://{ip}:8000"
+    hostname = get_local_hostname()
+    url = f"https://{hostname}:8000"
     pair_url = f"{url}/?pin={pairing_pin}"
+    fallback_url = f"https://{ip}:8000"
+    fallback_pair_url = f"{fallback_url}/?pin={pairing_pin}"
 
     # Optional remote (Tailscale) address, works outside the local network
     ts_ip = get_tailscale_ip()
@@ -1155,9 +1168,12 @@ def build_pairing(pairing_pin):
     return {
         "pin": pairing_pin,
         "ip": ip,
+        "hostname": hostname,
         "local_ok": local_ok,
         "url": url,
         "pair_url": pair_url,
+        "fallback_url": fallback_url,
+        "fallback_pair_url": fallback_pair_url,
         "remote_url": remote_url,
         "remote_pair_url": remote_pair_url,
         "remote_status": remote_status,
@@ -1174,6 +1190,7 @@ def print_pairing_info(pairing_pin):
     qr = info["qr"]
     qr_remote = info["qr_remote"]
     url = info["url"]
+    fallback_url = info.get("fallback_url")
     remote_url = info["remote_url"]
 
     print("\n==========================================")
@@ -1181,6 +1198,8 @@ def print_pairing_info(pairing_pin):
         print(" [!] No Wi-Fi / LAN address found - connect this PC to the same")
         print("     Wi-Fi as your phone, then press New PIN in the app.")
     print(f" Open on phone (local Wi-Fi): {url}")
+    if fallback_url:
+        print(f" Fallback IP address:         {fallback_url}")
     print(f" Pairing PIN: {pairing_pin}")
     print("\n [ LOCAL Wi-Fi QR ]  scan for instant pairing")
     qr.print_ascii()

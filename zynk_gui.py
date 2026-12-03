@@ -57,7 +57,7 @@ class ZynkApp(tk.Tk):
         self.protocol("WM_DELETE_WINDOW", self.quit_app)
 
         self._build_ui()
-        self._center_window(420, 700)
+        self._center_window(420, 720)
         self._refresh_pairing()
         self._poll_status()
         self.after(100, self._drain_events)
@@ -127,8 +127,14 @@ class ZynkApp(tk.Tk):
         self.url_label.pack(fill="x")
         self.url_label.bind("<Button-1>", lambda _e: self.copy_link())
 
+        self.fallback_url_label = tk.Label(
+            outer, text="", bg=BG, fg=MUTED, font=(MONO, 8), cursor="hand2",
+        )
+        self.fallback_url_label.pack(pady=(5, 0))
+        self.fallback_url_label.bind("<Button-1>", lambda _e: self.copy_fallback_link())
+
         self.remote_label = tk.Label(outer, text="", bg=BG, fg=MUTED, font=(FONT, 8), wraplength=350)
-        self.remote_label.pack(pady=(6, 0))
+        self.remote_label.pack(pady=(4, 0))
 
         # Actions
         actions = tk.Frame(outer, bg=BG)
@@ -186,11 +192,17 @@ class ZynkApp(tk.Tk):
         self.pin_label.configure(text="  ".join(self.pin))
         if self.info.get("local_ok", True):
             self.url_label.configure(text=self.info["url"], fg=TEXT)
+            fallback = self.info.get("fallback_url") or ""
+            self.fallback_url_label.configure(
+                text=f"Fallback IP: {fallback}" if fallback else "",
+                fg=MUTED,
+            )
         else:
             self.url_label.configure(
                 text="No Wi-Fi address - connect this PC to the same network as your phone",
                 fg=RED,
             )
+            self.fallback_url_label.configure(text="")
 
         if self.info.get("remote_url"):
             self.remote_label.configure(
@@ -241,6 +253,8 @@ class ZynkApp(tk.Tk):
                         return
                     changed = (
                         current["ip"] != self.info.get("ip")
+                        or current.get("url") != self.info.get("url")
+                        or current.get("fallback_url") != self.info.get("fallback_url")
                         or current["remote_url"] != self.info.get("remote_url")
                         or current.get("remote_status") != self.info.get("remote_status")
                         or current["local_ok"] != self.info.get("local_ok")
@@ -294,6 +308,11 @@ class ZynkApp(tk.Tk):
     # ------------------------------------------------------------ actions
     def copy_link(self):
         self._copy(self.info["pair_url"], "Link copied")
+
+    def copy_fallback_link(self):
+        fallback_pair = self.info.get("fallback_pair_url")
+        if fallback_pair:
+            self._copy(fallback_pair, "Fallback link copied")
 
     def copy_pin(self):
         self._copy(self.pin, "PIN copied")
