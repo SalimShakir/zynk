@@ -1,0 +1,4 @@
+# Spike-only dependencies. Do not add these to the app until the architecture
+# is approved; aiortc pulls in av/FFmpeg and pylibsrtp.
+aiortc==1.17.2
+pyinstaller==6.22.3
