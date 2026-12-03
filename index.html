@@ -234,7 +234,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:26px;heigh
 .txt,select.txt{width:100%;height:42px;border-radius:12px;background:rgba(255,255,255,.07);border:1px solid var(--stroke);color:var(--text);padding:0 12px;font-size:16px;font-family:inherit;-webkit-appearance:none;appearance:none}
 select.txt{background-image:linear-gradient(45deg,transparent 50%,#8a93a6 50%),linear-gradient(135deg,#8a93a6 50%,transparent 50%);background-position:calc(100% - 20px) 18px,calc(100% - 15px) 18px;background-size:5px 5px;background-repeat:no-repeat}
 textarea.txt{height:auto;min-height:96px;padding:10px 12px;line-height:1.45;resize:vertical;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:14px}
-#edMacroRow[hidden]{display:none}
+#edMacroRow[hidden],#edTurboRateRow[hidden]{display:none}
 #edMacroHint.bad{color:var(--danger)}
 .foot{font-size:11px;color:var(--muted);text-align:center;padding:16px 0 4px;line-height:1.6}
 
@@ -467,6 +467,8 @@ body.kb-open #scrim{display:none}
         <div class="row stack only-slide"><div class="top"><div class="l">Width</div><div class="v" id="edWidthV">72</div></div><input type="range" id="edWidth" min="28" max="150" step="2"></div>
         <div class="row only-btn"><div class="l">Color</div><div class="swatches" id="edColors"></div></div>
         <div class="row only-btn"><div><div class="l">Latch</div><div class="s">Tap once to hold, tap again to release</div></div><div class="sw" id="edLatch"></div></div>
+        <div class="row only-btn"><div><div class="l">Turbo / Auto-repeat</div><div class="s">Hold to repeatedly fire action</div></div><div class="sw" id="edTurbo"></div></div>
+        <div class="row stack only-btn" id="edTurboRateRow" hidden><div class="top"><div class="l">Turbo rate</div><div class="v" id="edTurboHzV">10 Hz</div></div><input type="range" id="edTurboHz" min="5" max="30" step="1"></div>
       </div>
       <div class="edit-actions only-btn"><button id="edDup">Duplicate</button><button class="del" id="edDel">Delete</button></div>
     </div>
@@ -631,6 +633,9 @@ function defA(group, code, label, short, kind, extra) {
 defA('Mouse', 'MOUSE_LEFT', 'Left click', 'L', 'mouse', { btn: 'left' });
 defA('Mouse', 'MOUSE_RIGHT', 'Right click', 'R', 'mouse', { btn: 'right' });
 defA('Mouse', 'MOUSE_MIDDLE', 'Middle click', 'M', 'mouse', { btn: 'middle' });
+defA('Mouse', 'MOUSE_DBL_LEFT', 'Double-click (left)', '2L', 'double_click', { btn: 'left' });
+defA('Mouse', 'MOUSE_DBL_RIGHT', 'Double-click (right)', '2R', 'double_click', { btn: 'right' });
+defA('Mouse', 'MOUSE_DBL_MIDDLE', 'Double-click (middle)', '2M', 'double_click', { btn: 'middle' });
 defA('Mouse', 'WHEEL_UP', 'Scroll up / Next hotbar slot', '▲', 'wheel', { dir: 1 });
 defA('Mouse', 'WHEEL_DOWN', 'Scroll down / Previous hotbar slot', '▼', 'wheel', { dir: -1 });
 const VK = { ESC:0x1B, SPACE:0x20, SHIFT:0x10, CTRL:0x11, ALT:0x12, TAB:0x09, ENTER:0x0D, BACKSPACE:0x08, DEL:0x2E, WIN:0x5B,
@@ -1091,7 +1096,8 @@ function runMacro(b) {
 function doPress(a, b) {
   switch (a.kind) {
     case 'pad': sendB(a.code, true); break;
-    case 'mouse': send({ t: 'mb', b: a.btn, d: true }); break;
+    case 'mouse': send({ t: 'mouse_down', b: a.btn }); break;
+    case 'double_click': send({ t: 'double_click', b: a.btn }); break;
     case 'key': send({ t: 'key', vk: a.vk, d: true }); break;
     case 'wheel': send({ t: 'w', dy: a.dir }); break;
     case 'macro': runMacro(b); break;
@@ -1107,7 +1113,7 @@ function doPress(a, b) {
 function doRelease(a) {
   switch (a.kind) {
     case 'pad': sendB(a.code, false); break;
-    case 'mouse': send({ t: 'mb', b: a.btn, d: false }); break;
+    case 'mouse': send({ t: 'mouse_up', b: a.btn }); break;
     case 'key': send({ t: 'key', vk: a.vk, d: false }); break;
     case 'gyro_hold': holdGyro = Math.max(0, holdGyro - 1); break;
     case 'gyro_off': clutch = Math.max(0, clutch - 1); break;
@@ -1129,24 +1135,71 @@ function recenterNow() {
     }
   }
 }
+const TURBO_BLOCKED = ['gyro_hold', 'gyro_off', 'gyro_recenter', 'gyro_toggle'];
+function canTurbo(b, a) { return !!(b.turbo && a && !TURBO_BLOCKED.includes(a.kind)); }
+function stopTurbo(st) {
+  if (!st) return;
+  if (st.turboTimer) { clearInterval(st.turboTimer); st.turboTimer = null; }
+  if (st.turboPulseTimer) { clearTimeout(st.turboPulseTimer); st.turboPulseTimer = null; }
+  if (st.turboDown) {
+    st.turboDown = false;
+    const a = ACTIONS[st.b.action];
+    if (a) doRelease(a);
+  }
+}
+function startTurbo(st, a, b) {
+  const hz = clamp(+b.turboHz || 10, 5, 30);
+  const periodMs = Math.round(1000 / hz);
+  const pulseMs = Math.max(10, Math.min(25, Math.floor(periodMs * 0.45)));
+  const fire = () => {
+    if (paused) return;
+    if (st.turboDown) { doRelease(a); st.turboDown = false; }
+    doPress(a, b);
+    st.turboDown = true;
+    if (st.turboPulseTimer) clearTimeout(st.turboPulseTimer);
+    st.turboPulseTimer = setTimeout(() => {
+      st.turboPulseTimer = null;
+      if (st.turboDown) { doRelease(a); st.turboDown = false; }
+    }, pulseMs);
+  };
+  fire();
+  st.turboTimer = setInterval(fire, periodMs);
+}
 function pressEl(b, el) {
   const a = ACTIONS[b.action]; if (!a || paused) return;
   haptic();
   const st = held.get(b.id);
-  if (b.latch && !['wheel', 'gyro_toggle', 'macro'].includes(a.kind)) {
-    if (st && st.latched) { doRelease(a); held.delete(b.id); el.classList.remove('on'); }
-    else { doPress(a, b); held.set(b.id, { b, el, latched: true }); el.classList.add('on'); }
+  if (b.latch && !['wheel', 'gyro_toggle', 'macro', 'double_click'].includes(a.kind)) {
+    if (st && st.latched) {
+      if (st.turboTimer || st.turboDown) stopTurbo(st);
+      else doRelease(a);
+      held.delete(b.id); el.classList.remove('on');
+    } else {
+      const next = { b, el, latched: true };
+      held.set(b.id, next); el.classList.add('on');
+      if (canTurbo(b, a)) startTurbo(next, a, b);
+      else doPress(a, b);
+    }
     return;
   }
   if (st) return;
-  doPress(a, b); held.set(b.id, { b, el, latched: false }); el.classList.add('on');
+  const next = { b, el, latched: false };
+  held.set(b.id, next); el.classList.add('on');
+  if (canTurbo(b, a)) startTurbo(next, a, b);
+  else doPress(a, b);
 }
 function releaseEl(b, el) {
   const st = held.get(b.id); if (!st || st.latched) return;
-  doRelease(ACTIONS[b.action]); held.delete(b.id); el.classList.remove('on');
+  if (st.turboTimer || st.turboDown) stopTurbo(st);
+  else doRelease(ACTIONS[b.action]);
+  held.delete(b.id); el.classList.remove('on');
 }
 function releaseAll() {
-  held.forEach(st => { const a = ACTIONS[st.b.action]; if (a) doRelease(a); st.el.classList.remove('on'); });
+  held.forEach(st => {
+    if (st.turboTimer || st.turboDown) stopTurbo(st);
+    else { const a = ACTIONS[st.b.action]; if (a) doRelease(a); }
+    st.el.classList.remove('on');
+  });
   held.clear(); holdGyro = 0; clutch = 0; recenterHeld = 0; touchHeld = 0;
   if (lookReset) lookReset();
   padResets.forEach(fn => fn());
@@ -1421,15 +1474,16 @@ function buildDpad(el, b) {
 function attachPad(surf, hintEl, background) {
   const ptrs = new Map();
   let maxN = 0, moved = false, t0 = 0, lastTap = 0, dragging = false, pend = false, gMode = null, sSum = 0, pSum = 0;
-  const mb = (b, d) => send({ t: 'mb', b, d });
-  const click = b => { mb(b, true); mb(b, false); haptic(); };
+  const mouseDown = b => send({ t: 'mouse_down', b });
+  const mouseUp = b => send({ t: 'mouse_up', b });
+  const click = b => { mouseDown(b); mouseUp(b); haptic(); };
   surf.addEventListener('pointerdown', e => {
     if (editMode || paused || (background && (!S.bgPad || S.coop))) return; e.preventDefault();
     // A fresh primary touch means every previous touch has ended. If an up
     // event was ever missed, discard the stale pointers instead of treating
     // this new touch as a second finger (which used to stop mouse movement).
     if (e.isPrimary && ptrs.size) {
-      if (dragging) { mb('left', false); dragging = false; }
+      if (dragging) { mouseUp('left'); dragging = false; }
       touchHeld = Math.max(0, touchHeld - ptrs.size);
       ptrs.clear(); lastTap = 0;
     }
@@ -1459,7 +1513,7 @@ function attachPad(surf, hintEl, background) {
         send({ t: 'w', dy: dir * cdy * k, dx: -dir * cdx * k });
       } else if (gMode === 'pinch') send({ t: 'w', dy: pinch / 38, c: 1 });
     } else if (ptrs.size === 1) {
-      if (pend && !dragging && Math.hypot(e.clientX - p.sx, e.clientY - p.sy) > 3) { dragging = true; pend = false; mb('left', true); haptic(); }
+      if (pend && !dragging && Math.hypot(e.clientX - p.sx, e.clientY - p.sy) > 3) { dragging = true; pend = false; mouseDown('left'); haptic(); }
       let g = S.padSpeed;
       if (S.padAccel) g *= 1 + Math.min(Math.hypot(dx, dy), 30) * 0.04;
       mx += dx * g; my += dy * g;
@@ -1473,7 +1527,7 @@ function attachPad(surf, hintEl, background) {
     if (ptrs.size > 0) return;
     surf.classList.remove('active'); pend = false;
     const dt = performance.now() - t0;
-    if (dragging) { mb('left', false); dragging = false; lastTap = 0; }
+    if (dragging) { mouseUp('left'); dragging = false; lastTap = 0; }
     else if (!moved && dt < 260 && S.tapClick && e.type === 'pointerup') {
       if (maxN === 1) { click('left'); lastTap = performance.now(); }
       else if (maxN === 2) click('right');
@@ -1482,7 +1536,7 @@ function attachPad(surf, hintEl, background) {
     maxN = 0; gMode = null;
   };
   const resetPad = () => {
-    if (dragging) { mb('left', false); dragging = false; }
+    if (dragging) { mouseUp('left'); dragging = false; }
     ptrs.clear(); surf.classList.remove('active');
     maxN = 0; gMode = null; pend = false; lastTap = 0;
   };
@@ -1955,12 +2009,17 @@ function selectEl(id, rerender = true) {
     document.querySelectorAll('#edShape button').forEach(x => x.classList.toggle('on', x.dataset.v === b.shape));
     document.querySelectorAll('#edColors .sw-c').forEach(x => x.classList.toggle('on', x.dataset.c === b.color));
     $('edLatch').classList.toggle('on', !!b.latch);
+    $('edTurbo').classList.toggle('on', !!b.turbo);
+    const hz = clamp(+b.turboHz || 10, 5, 30);
+    $('edTurboHz').value = hz; $('edTurboHzV').textContent = hz + ' Hz'; setPct($('edTurboHz'));
+    $('edTurboRateRow').hidden = !b.turbo;
     const isMacro = b.action === 'MACRO';
     $('edMacroRow').hidden = !isMacro;
     $('edMacro').value = b.macro || '';
     updateMacroHint();
   } else {
     $('edMacroRow').hidden = true;
+    $('edTurboRateRow').hidden = true;
   }
   positionEditor(); ed.sheet.classList.add('open');
 }
@@ -2013,6 +2072,20 @@ function setPct(inp) { inp.style.setProperty('--pct', ((inp.value - inp.min) / (
   });
   document.querySelectorAll('#edShape button').forEach(x => x.addEventListener('click', () => { const b = curB(); if (!b) return; b.shape = x.dataset.v; saveLay(); selectEl(b.id); repaintSel(); }));
   $('edLatch').addEventListener('click', () => { const b = curB(); if (!b) return; b.latch = !b.latch; $('edLatch').classList.toggle('on', b.latch); saveLay(); });
+  $('edTurbo').addEventListener('click', () => {
+    const b = curB(); if (!b) return;
+    b.turbo = !b.turbo;
+    if (b.turbo && !b.turboHz) b.turboHz = 10;
+    $('edTurbo').classList.toggle('on', b.turbo);
+    $('edTurboRateRow').hidden = !b.turbo;
+    saveLay();
+  });
+  $('edTurboHz').addEventListener('input', e => {
+    const b = curB(); if (!b) return;
+    b.turboHz = clamp(+e.target.value || 10, 5, 30);
+    $('edTurboHzV').textContent = b.turboHz + ' Hz';
+    setPct(e.target); saveLay();
+  });
   $('edDel').addEventListener('click', () => { const l = editableLayout(); const i = l.findIndex(x => x.id === selectedId); if (i >= 0) l.splice(i, 1); closeEditor(); saveLay(); renderEls(); });
   $('edDup').addEventListener('click', () => {
     const l = editableLayout(), b = l.find(x => x.id === selectedId); if (!b) return;

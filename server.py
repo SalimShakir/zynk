@@ -875,7 +875,7 @@ async def ws_handler(request):
                 if paused:
                     continue
 
-                if coop and t in ("m", "mb", "w", "key", "combo", "txt", "pen", "k"):
+                if coop and t in ("m", "mb", "mouse_down", "mouse_up", "double_click", "w", "key", "combo", "txt", "pen", "k"):
                     continue
 
                 if t == "macro":
@@ -921,6 +921,28 @@ async def ws_handler(request):
                     b, down = data["b"], bool(data["d"])
                     mouse_button(b, down)
                     (held_mouse.add if down else held_mouse.discard)(b)
+
+                elif t == "mouse_down":
+                    b = data.get("b", "left")
+                    if b in ("left", "right", "middle"):
+                        mouse_button(b, True)
+                        held_mouse.add(b)
+
+                elif t == "mouse_up":
+                    b = data.get("b", "left")
+                    if b in ("left", "right", "middle"):
+                        mouse_button(b, False)
+                        held_mouse.discard(b)
+
+                elif t == "double_click":
+                    b = data.get("b", "left")
+                    if b in ("left", "right", "middle"):
+                        mouse_button(b, True)
+                        mouse_button(b, False)
+                        await asyncio.sleep(0.04)
+                        mouse_button(b, True)
+                        mouse_button(b, False)
+                        held_mouse.discard(b)
 
                 elif t == "pen":  # canvas absolute tablet / stylus input
                     nx = float(data.get("x", 0.5))
