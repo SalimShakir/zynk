@@ -70,7 +70,7 @@ function sendJson(res, status, obj) {
   return;
 }
 
-module.exports = async function handler(req, res) {
+async function handle(req, res) {
   // CORS (harmless when PWA and API share an origin; required otherwise).
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
@@ -94,10 +94,19 @@ module.exports = async function handler(req, res) {
   }
 
   const redis = {
-    url: process.env.UPSTASH_REDIS_REST_URL,
-    token: process.env.UPSTASH_REDIS_REST_TOKEN,
+    url: process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL,
+    token: process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN,
   };
   const configured = !!(redis.url && redis.token);
+
+  if (!configured) {
+    sendJson(res, 503, {
+      error: 'Signaling backend not configured',
+      code: 'UPSTASH_MISSING',
+      hint: 'Set UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN (or KV_REST_API_URL and KV_REST_API_TOKEN), then redeploy.',
+    });
+    return;
+  }
 
   async function redisCall(command) {
     if (!configured) throw new Error('Upstash Redis environment variables not configured');
@@ -113,12 +122,14 @@ module.exports = async function handler(req, res) {
       body = req.body;
     } else {
       const raw = req.body === undefined || req.body === null
-        ? await new Promise((resolve, reject) => {
-            const chunks = [];
-            req.on('data', (c) => chunks.push(c));
-            req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
-            req.on('error', reject);
-          })
+        ? (typeof req.on === 'function'
+            ? await new Promise((resolve, reject) => {
+                const chunks = [];
+                req.on('data', (c) => chunks.push(c));
+                req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+                req.on('error', reject);
+              })
+            : '')
         : (Buffer.isBuffer(req.body) ? req.body.toString('utf8') : String(req.body));
       body = raw ? JSON.parse(raw) : {};
     }
@@ -214,4 +225,17 @@ module.exports = async function handler(req, res) {
   }
 
   sendJson(res, 405, { error: 'Method not allowed' });
+}
+
+module.exports = async function handler(req, res) {
+  try {
+    await handle(req, res);
+  } catch (err) {
+    console.error('signal handler error:', err && err.message ? err.message : err);
+    if (!res.headersSent) {
+      sendJson(res, 502, { error: 'Signaling backend unavailable', code: 'UPSTASH_ERROR' });
+    } else {
+      try { res.end(); } catch (e) { /* ignore */ }
+    }
+  }
 };
