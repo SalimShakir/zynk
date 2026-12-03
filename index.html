@@ -911,7 +911,13 @@ function sanitizeRemoteHost(value) {
   if (host.includes(':') && !host.startsWith('[')) return '';  // unbracketed IPv6
   return host;
 }
-function send(o) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); }
+function send(o) {
+  if (!ws || ws.readyState !== 1) return;
+  // Backpressure: drop stale intermediate frames if the socket buffer backs up.
+  // This prevents the send queue from growing unbounded during fast gyro/touchpad movement.
+  if (ws.bufferedAmount > 60000) return; // ~200ms of frames at typical rates
+  ws.send(JSON.stringify(o));
+}
 function renderStatus() {
   const p = $('status'); p.classList.toggle('live', wsState === 'live'); p.classList.toggle('off', wsState === 'off');
   let txt = wsState === 'live' ? (S.showPing && rtt != null ? rtt + ' ms' : 'Live') : wsState === 'connecting' ? 'Connecting' : 'Offline';
@@ -975,6 +981,7 @@ function connectWS() {
   };
   sock.onclose = () => {
     if (ws !== sock) return;
+    releaseOnLifecycle(); // releases held buttons, clears turbo intervals, stops all timers
     stopPing(); wsState = 'off'; rtt = null; renderStatus();
     if (slotFull) { ws = null; wsTimer = setTimeout(connectWS, 6000); return; }
     if (!paired) { try { sessionStorage.removeItem('zynkPin'); } catch (e) {} $('pairErr').style.display = 'block'; $('pair').style.display = 'flex'; $('start').classList.add('hidden'); }
@@ -1017,6 +1024,7 @@ function screenAngle() {
   if (typeof window.orientation === 'number') return (360 - window.orientation) % 360;
   return 0;
 }
+let lastRaf = 0;
 function onMotion(e) {
   const ag = e.accelerationIncludingGravity;
   if (ag && ag.x != null) {
@@ -1034,7 +1042,9 @@ function onMotion(e) {
     driveSteerVal += (target - driveSteerVal) * (1 - S.drive.steerSmooth);
     if (Math.abs(driveSteerVal) < 0.002) driveSteerVal = 0;
     if (Math.abs(driveSteerVal - prev) > 0.001 || (driveSteerVal === 0 && prev !== 0)) {
-      send({ t: 'ax', a: 'steer', v: driveSteerVal });
+      // Throttle drive steer sends to requestAnimationFrame rate so we don't flood
+      // the WebSocket buffer during fast tilts.
+      if (performance.now() - lastRaf > 16) { send({ t: 'ax', a: 'steer', v: driveSteerVal }); lastRaf = performance.now(); }
       updateDriveHud(driveSteerVal);
     }
     return;
@@ -1062,7 +1072,9 @@ function onMotion(e) {
   const gain = dt * 8.4 * S.gyroSens;
   let dx = sm.x * gain, dy = sm.y * gain * S.gyroRatio;
   if (S.invX) dx = -dx; if (S.invY) dy = -dy;
-  addLook(dx, dy);
+  // Throttate aim updates to requestAnimationFrame rate so we don't flood the
+  // WebSocket with intermediate frames during fast gyro movement.
+  if (performance.now() - lastRaf > 16) { addLook(dx, dy); lastRaf = performance.now(); }
 }
 // Gravity component along the screen's horizontal axis:
 // ≈ 0 when the phone is held level, → ±1 when it is rolled fully onto its side.
@@ -1315,6 +1327,20 @@ function releaseAll() {
   if (mode === 'drive') { send({ t: 'ax', a: 'throttle', v: 0 }); send({ t: 'ax', a: 'brake', v: 0 }); send({ t: 'ax', a: 'steer', v: 0 }); driveSteerVal = 0; }
   document.querySelectorAll('.btn.on').forEach(e => e.classList.remove('on'));
 }
+
+// Instantly release ALL inputs when the user switches apps, locks the phone,
+// or cancels a touch — nothing should ever get stuck held down.
+function releaseOnLifecycle() {
+  releaseAll();
+  ws = null; wsState = 'off'; rtt = null; renderStatus();
+  clearTimeout(wsTimer); clearInterval(pingTimer);
+}
+
+// Attach lifecycle release so nothing ever gets stuck held down.
+window.addEventListener('visibilitychange', releaseOnLifecycle);
+window.addEventListener('blur', releaseOnLifecycle);
+window.addEventListener('touchcancel', releaseOnLifecycle);
+window.addEventListener('pointercancel', releaseOnLifecycle);
 
 /* ================================================================
    Render free-layout elements
