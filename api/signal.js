@@ -56,8 +56,16 @@ async function redisFetch(redis, command) {
     },
     body: JSON.stringify([command]),
   });
-  const data = await res.json();
-  if (data.error) throw new Error(data.error);
+  const text = await res.text();
+  let data = null;
+  try {
+    data = JSON.parse(text);
+  } catch (e) {
+    data = null;
+  }
+  if (!data) throw new Error('Upstash returned non-JSON (HTTP ' + res.status + ')');
+  if (data.error) throw new Error('Upstash: ' + data.error);
+  if (!res.ok) throw new Error('Upstash HTTP ' + res.status);
   return data.result;
 }
 
@@ -231,9 +239,10 @@ module.exports = async function handler(req, res) {
   try {
     await handle(req, res);
   } catch (err) {
-    console.error('signal handler error:', err && err.message ? err.message : err);
+    const detail = err && err.message ? String(err.message).slice(0, 300) : String(err);
+    console.error('signal handler error:', detail);
     if (!res.headersSent) {
-      sendJson(res, 502, { error: 'Signaling backend unavailable', code: 'UPSTASH_ERROR' });
+      sendJson(res, 502, { error: 'Signaling backend unavailable', code: 'UPSTASH_ERROR', detail });
     } else {
       try { res.end(); } catch (e) { /* ignore */ }
     }
