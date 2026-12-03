@@ -2,3 +2,4 @@ aiohttp
 vgamepad
 cryptography
 qrcode[pil]
+aiortc

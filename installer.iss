@@ -59,7 +59,8 @@ Name: "{autodesktop}\Zynk"; Filename: "{app}\{#AppExeName}"; Tasks: desktopicon
 Filename: "{app}\{#AppExeName}"; Description: "Launch Zynk"; Flags: nowait postinstall skipifsilent runasoriginaluser
 
 [UninstallRun]
-Filename: "netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Zynk Receiver"""; Flags: runhidden; RunOnceId: "RemoveZynkFirewallRule"
+Filename: "netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Zynk Receiver TCP"""; Flags: runhidden; RunOnceId: "RemoveZynkFirewallRuleTCP"
+Filename: "netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Zynk Receiver UDP"""; Flags: runhidden; RunOnceId: "RemoveZynkFirewallRuleUDP"
 
 [Code]
 function NeedsDriver: Boolean;
@@ -95,9 +96,12 @@ begin
     end;
     if NeedsFirewallRule then
     begin
-      WizardForm.StatusLabel.Caption := 'Adding Windows Firewall rule...';
+      WizardForm.StatusLabel.Caption := 'Adding Windows Firewall rules...';
       Exec('netsh.exe',
-        'advfirewall firewall add rule name="Zynk Receiver" dir=in action=allow protocol=TCP localport=8000 profile=private',
+        'advfirewall firewall add rule name="Zynk Receiver TCP" dir=in action=allow protocol=TCP localport=8000 profile=any',
+        '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+      Exec('netsh.exe',
+        'advfirewall firewall add rule name="Zynk Receiver UDP" dir=in action=allow protocol=UDP profile=any',
         '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
     end;
   end;

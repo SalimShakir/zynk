@@ -16,7 +16,7 @@ APP_TITLE = "Zynk Receiver"
 DRIVER_SYS = os.path.join(
     os.environ.get("SystemRoot", r"C:\Windows"), "System32", "drivers", "ViGEmBus.sys"
 )
-FIREWALL_RULE = "Zynk Receiver"
+FIREWALL_RULE = "Zynk Receiver TCP"
 VIGEM_URL = "https://github.com/nefarius/ViGEmBus/releases"
 
 SEE_MASK_NOCLOSEPROCESS = 0x00000040
@@ -158,7 +158,7 @@ def install_driver():
 def _firewall_rule_exists():
     try:
         rc = subprocess.run(
-            ["netsh", "advfirewall", "firewall", "show", "rule", f"name={FIREWALL_RULE}"],
+            ["netsh", "advfirewall", "firewall", "show", "rule", "name=Zynk Receiver TCP"],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
@@ -177,8 +177,18 @@ def ensure_firewall_rule():
         subprocess.run(
             [
                 "netsh", "advfirewall", "firewall", "add", "rule",
-                f"name={FIREWALL_RULE}", "dir=in", "action=allow",
-                "protocol=TCP", "localport=8000", "profile=private",
+                "name=Zynk Receiver TCP", "dir=in", "action=allow",
+                "protocol=TCP", "localport=8000", "profile=any",
+            ],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        subprocess.run(
+            [
+                "netsh", "advfirewall", "firewall", "add", "rule",
+                "name=Zynk Receiver UDP", "dir=in", "action=allow",
+                "protocol=UDP", "profile=any",
             ],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
