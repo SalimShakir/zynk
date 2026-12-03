@@ -1,4 +1,5 @@
 import asyncio
+import atexit
 import ctypes
 import datetime
 import ipaddress
@@ -7,12 +8,16 @@ import os
 import re
 import secrets
 import shutil
+import signal
 import socket
 import ssl
 import subprocess
 import sys
 import threading
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 import qrcode
 import aiohttp
 from aiohttp import web
@@ -539,7 +544,7 @@ def _webrtc_pad():
 # Room-scoped signaling (mirrors api/signal.js on Vercel + Upstash; local,
 # in-memory store used when the phone talks to zynk_server.py directly).
 _WEBRTC_ROOM = os.environ.get("ZYNK_WEBRTC_ROOM") or os.urandom(16).hex()  # 128-bit room id
-_WEBRTC_SIGNAL_URL = os.environ.get("ZYNK_SIGNAL_URL") or None             # e.g. https://zynk.vercel.app
+_WEBRTC_SIGNAL_URL = os.environ.get("ZYNK_SIGNAL_URL") or "https://vercel.app"  # baked-in default
 _WEBRTC_HTTP = None                                                         # aiohttp.ClientSession (remote signaling)
 
 _WEBRTC = {
@@ -557,6 +562,131 @@ _WEBRTC = {
 _SIGNAL_STORE = {}   # key -> (payload_json, expiry_monotonic)
 _SIGNAL_PIN_STORE = {}  # pin -> (room, expiry_monotonic)
 _WEBRTC_TASKS = []   # background tasks started with the app
+
+# A PIN lives for the whole Zynk session. Redis gets a 24h safety cap only so an
+# unclean kill can never leave a PIN behind forever; it is explicitly deleted on
+# a clean shutdown. Only SDP offer/answer/candidate values use a 60s TTL.
+_PIN_TTL_SECONDS = 24 * 60 * 60
+_PIN_LOCK = threading.Lock()
+_REGISTERED_PIN = None
+_PIN_DELETE_DONE = False
+_SHUTDOWN_HOOKS_INSTALLED = False
+
+
+def _signal_endpoint():
+    return (_WEBRTC_SIGNAL_URL or "").rstrip("/") + "/api/signal"
+
+
+def _signal_request(method, url, payload=None, timeout=8):
+    """Small blocking REST helper for PIN registration/cleanup at startup/exit."""
+    data = None
+    headers = {}
+    if payload is not None:
+        data = json.dumps(payload).encode("utf-8")
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(url, data=data, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read()
+            status = resp.status
+    except urllib.error.HTTPError as exc:
+        status = exc.code
+        raw = exc.read()
+    try:
+        body = json.loads(raw.decode("utf-8")) if raw else {}
+    except Exception:
+        body = {}
+    return status, body
+
+
+def register_pairing_pin(pin=None):
+    """Register this session's PIN -> room once; retry only on a 409 collision."""
+    global PAIRING_PIN, _REGISTERED_PIN
+    if not _WEBRTC_SIGNAL_URL:
+        return PAIRING_PIN
+    session_pin = str(pin or PAIRING_PIN or new_pin())
+    while True:
+        try:
+            status, body = _signal_request(
+                "POST", _signal_endpoint(), {"pin": session_pin, "room": _WEBRTC_ROOM}
+            )
+        except Exception as exc:
+            print(f"[pairing] PIN registration failed: {exc}", flush=True)
+            return PAIRING_PIN
+        if status == 409:
+            session_pin = new_pin()
+            PAIRING_PIN = session_pin
+            print(f"[pairing] PIN collision, retrying with {session_pin}", flush=True)
+            continue
+        if 200 <= status < 300:
+            PAIRING_PIN = session_pin
+            _REGISTERED_PIN = session_pin
+            print(f"[pairing] PIN {session_pin} registered for this session", flush=True)
+            return session_pin
+        print(f"[pairing] PIN registration HTTP {status}: {body}", flush=True)
+        return PAIRING_PIN
+
+
+def _delete_pairing_pin(pin):
+    if not pin or not _WEBRTC_SIGNAL_URL:
+        return
+    url = (
+        _signal_endpoint()
+        + "?pin=" + urllib.parse.quote(str(pin))
+        + "&room=" + urllib.parse.quote(str(_WEBRTC_ROOM))
+    )
+    try:
+        status, _ = _signal_request("DELETE", url, timeout=5)
+        print(f"[pairing] PIN {pin} deleted (HTTP {status})", flush=True)
+    except Exception as exc:
+        print(f"[pairing] PIN delete failed: {exc}", flush=True)
+
+
+def unregister_pairing_pin():
+    """Send exactly one DELETE for the active PIN (safe to call from several hooks)."""
+    global _PIN_DELETE_DONE
+    with _PIN_LOCK:
+        if _PIN_DELETE_DONE:
+            return
+        _PIN_DELETE_DONE = True
+        pin = _REGISTERED_PIN or PAIRING_PIN
+    _delete_pairing_pin(pin)
+
+
+def rotate_pairing_pin():
+    """Explicit New PIN action: remove the old mapping, register the new one once."""
+    global _REGISTERED_PIN
+    with _PIN_LOCK:
+        old_pin = _REGISTERED_PIN
+        _REGISTERED_PIN = None
+    _delete_pairing_pin(old_pin)
+    candidate = new_pin()
+    set_pairing_pin(candidate)
+    return register_pairing_pin(candidate)
+
+
+def _install_shutdown_hooks():
+    global _SHUTDOWN_HOOKS_INSTALLED
+    with _PIN_LOCK:
+        if _SHUTDOWN_HOOKS_INSTALLED:
+            return
+        _SHUTDOWN_HOOKS_INSTALLED = True
+    atexit.register(unregister_pairing_pin)
+
+    def _on_signal(signum, _frame):
+        unregister_pairing_pin()
+        if signum == getattr(signal, "SIGINT", None):
+            raise KeyboardInterrupt
+        raise SystemExit(128 + int(signum))
+
+    for name in ("SIGINT", "SIGTERM"):
+        sig = getattr(signal, name, None)
+        if sig is None:
+            continue
+        try:
+            signal.signal(sig, _on_signal)
+        except Exception:
+            pass
 
 
 def _signal_key(room, mtype):
@@ -876,6 +1006,17 @@ async def _webrtc_remote_poller():
 
 
 async def api_signal_handler(request):
+    if request.method == "DELETE":
+        pin = request.rel_url.query.get("pin")
+        room = request.rel_url.query.get("room")
+        if not pin or not re.match(r"^\d{6}$", str(pin)):
+            return web.json_response({"error": "PIN must be 6 digits"}, status=400)
+        pin = str(pin)
+        mapped = _SIGNAL_PIN_STORE.get(pin)
+        if mapped and (not room or mapped[0] == str(room)):
+            _SIGNAL_PIN_STORE.pop(pin, None)
+        return web.json_response({"status": "deleted"})
+
     if request.method == "POST":
         try:
             body = await request.json()
@@ -886,10 +1027,16 @@ async def api_signal_handler(request):
         mtype = body.get("type")
         data = body.get("data")
 
-        # PC registers its 6-digit PIN -> room mapping (phone offers with PIN only).
+        # PC registers its 6-digit PIN -> room mapping for the whole session.
         if pin and re.match(r"^\d{6}$", str(pin)) and mtype is None and data is None and room:
-            _SIGNAL_PIN_STORE[str(pin)] = (str(room), time.monotonic() + 60)
-            return web.json_response({"status": "registered", "room": str(room)})
+            pin = str(pin)
+            room = str(room)
+            now = time.monotonic()
+            existing = _SIGNAL_PIN_STORE.get(pin)
+            if existing and existing[1] > now and existing[0] != room:
+                return web.json_response({"error": "PIN already in use"}, status=409)
+            _SIGNAL_PIN_STORE[pin] = (room, now + _PIN_TTL_SECONDS)
+            return web.json_response({"status": "registered", "room": room})
 
         if mtype not in ("offer", "answer", "candidate") or data is None:
             return web.json_response({"error": "missing type or data"}, status=400)
@@ -946,7 +1093,7 @@ async def service_worker_handler(request):
     )
 
 
-
+def set_pad_button(pad, code, down):
     """Press or release one virtual Xbox button, including the two triggers."""
     if code == "RT":
         pad.right_trigger(value=255 if down else 0)
@@ -1537,6 +1684,7 @@ def make_app():
     app.router.add_get("/jsqr.min.js", jsqr_handler)
     app.router.add_get("/api/signal", api_signal_handler)
     app.router.add_post("/api/signal", api_signal_handler)
+    app.router.add_delete("/api/signal", api_signal_handler)
     app.router.add_get("/service-worker.js", service_worker_handler)
     icons = os.path.join(RESOURCE_DIR, "icons")
     if os.path.isdir(icons):
@@ -1548,15 +1696,8 @@ def make_app():
         _WEBRTC_TASKS.append(asyncio.ensure_future(_signal_sweep()))
         if _WEBRTC_SIGNAL_URL and HAVE_AIOORTC:
             _WEBRTC_TASKS.append(asyncio.ensure_future(_webrtc_remote_poller()))
-        # Advertise the pairing PIN to the remote signaling service so a phone
-        # can pair by 6-digit PIN over Vercel + Upstash instead of the room link.
-        if _WEBRTC_SIGNAL_URL and PAIRING_PIN:
-            asyncio.ensure_future(
-                _WEBRTC_HTTP.post(
-                    _WEBRTC_SIGNAL_URL.rstrip("/") + "/api/signal",
-                    json={"pin": PAIRING_PIN, "room": _WEBRTC_ROOM},
-                )
-            )
+        # The PIN was registered once by start_background()/main(); no timer
+        # refreshes it. It stays valid until the app sends its shutdown DELETE.
         print("[webrtc] room:", _WEBRTC_ROOM, flush=True)
         if _WEBRTC_SIGNAL_URL:
             print("[webrtc] signaling:", _WEBRTC_SIGNAL_URL, "phone link:", _WEBRTC_SIGNAL_URL.rstrip("/") + "/#room=" + _WEBRTC_ROOM, flush=True)
@@ -1712,6 +1853,9 @@ def start_background(pairing_pin=None):
     if pairing_pin is not None:
         set_pairing_pin(pairing_pin)
 
+    _install_shutdown_hooks()
+    register_pairing_pin()
+
     cert_file, key_file = ensure_ssl_cert()
     ssl_ctx = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
     ssl_ctx.load_cert_chain(cert_file, key_file)
@@ -1763,11 +1907,13 @@ def stop_background():
 
 def main():
     global PAIRING_PIN
+    _install_shutdown_hooks()
     cert_file, key_file = ensure_ssl_cert()
     ssl_ctx = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
     ssl_ctx.load_cert_chain(cert_file, key_file)
 
     PAIRING_PIN = new_pin()
+    register_pairing_pin(PAIRING_PIN)
     print_pairing_info(PAIRING_PIN)
     web.run_app(make_app(), host="0.0.0.0", port=8000, ssl_context=ssl_ctx, print=None)
 

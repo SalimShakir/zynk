@@ -343,8 +343,7 @@ class ZynkApp(tk.Tk):
 
     def new_pin(self):
         server.disconnect_active()
-        self.pin = server.new_pin()
-        server.set_pairing_pin(self.pin)
+        self.pin = server.rotate_pairing_pin()
         self.info = server.build_pairing(self.pin)
         self._refresh_pairing()
         self.status_label.configure(text="New PIN ready", fg=ACCENT)
@@ -355,6 +354,7 @@ class ZynkApp(tk.Tk):
             return
         self._closed = True
         try:
+            server.unregister_pairing_pin()
             server.stop_background()
         finally:
             self.destroy()
@@ -494,7 +494,6 @@ class ZynkApp(tk.Tk):
 def run():
     pin = server.new_pin()
     server.set_pairing_pin(pin)
-    info = server.build_pairing(pin)
 
     try:
         server.start_background()
@@ -510,6 +509,9 @@ def run():
         root.destroy()
         raise SystemExit(1)
 
+    # PIN registration may have picked a new PIN after a 409 collision.
+    pin = server.PAIRING_PIN
+    info = server.build_pairing(pin)
     app = ZynkApp(pin, info)
     try:
         app.mainloop()

@@ -3,20 +3,25 @@ const crypto = require('crypto');
 // ---------------------------------------------------------------------------
 // Vercel + Upstash Redis signaling for Zynk WebRTC SDP exchange.
 //
-// Protocol (room-scoped, 60s TTL):
-//   POST /api/signal  { room?, pin?, type: 'offer'|'answer'|'candidate', data? }
-//   GET  /api/signal  ?room=<room>&type=<offer|answer|candidate>   (consumes the value)
-//   GET  /api/signal  ?pin=<6-digit>&type=<offer|answer|candidate> (PIN -> room lookup)
+// Protocol:
+//   POST   /api/signal  { room?, pin?, type: 'offer'|'answer'|'candidate', data? }
+//   GET    /api/signal  ?room=<room>&type=<offer|answer|candidate>   (consumes the value)
+//   GET    /api/signal  ?pin=<6-digit>&type=<offer|answer|candidate> (PIN -> room lookup)
+//   DELETE /api/signal  ?pin=<6-digit>&room=<room>                   (remove PIN on close)
 //
 // Two pairing flows share the same endpoint:
 //   1) 128-bit room link: PC shows/prints https://<vercel>/#room=<32-hex> (128-bit).
 //       Phone opens it, reads room from the URL, offers via POST, polls for answer.
-//   2) 6-digit PIN: PC registers pin->room (POST {pin, room} with no type/data),
-//       phone enters the PIN and offers via POST {pin, type:'offer', data}; the API
-//       resolves the room from the rate-limited PIN mapping.
+//   2) 6-digit PIN: PC registers pin->room once on startup (POST {pin, room} with
+//       no type/data), phone enters the PIN and offers via POST {pin, type:'offer',
+//       data}; the API resolves the room from the session-long PIN mapping.
+//
+// The PIN mapping lives until the PC app closes (24h safety cap, NX collision
+// protection). Only SDP offer/answer/candidate values use the 60s one-shot TTL.
 // ---------------------------------------------------------------------------
 
 const TTL_SECONDS = 60;
+const PIN_TTL_SECONDS = 24 * 60 * 60;
 const RATE_WINDOW_MS = 60 * 1000;
 const RATE_MAX = 600; // requests/min/IP (best-effort); PC + phone poll signaling ~3-5 req/s
 
@@ -81,7 +86,7 @@ function sendJson(res, status, obj) {
 async function handle(req, res) {
   // CORS (harmless when PWA and API share an origin; required otherwise).
   res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
 
   if (req.method === 'OPTIONS') {
@@ -153,9 +158,24 @@ async function handle(req, res) {
   if (req.method === 'POST') {
     const { room, pin, type, data } = body;
 
-    // Pin registration: PC advertises a 6-digit PIN mapped to its room (60s TTL).
+    // Pin registration: PC advertises a 6-digit PIN mapped to its room for the
+    // whole session. NX prevents two PCs from claiming the same PIN; the 24h EX
+    // is only a safety cap (the PC sends DELETE when it closes).
     if (pin && String(pin).match(/^\d{6}$/) && !type && data === undefined) {
-      await redisCall(['SET', pinKey(pin), String(room), 'EX', String(TTL_SECONDS)]);
+      if (!room) {
+        sendJson(res, 400, { error: 'Missing room' });
+        return;
+      }
+      const result = await redisCall([
+        'SET', pinKey(pin), String(room), 'NX', 'EX', String(PIN_TTL_SECONDS),
+      ]);
+      if (result === null) {
+        const existing = await redisCall(['GET', pinKey(pin)]);
+        if (String(existing || '') !== String(room)) {
+          sendJson(res, 409, { error: 'PIN already in use', code: 'PIN_COLLISION' });
+          return;
+        }
+      }
       sendJson(res, 200, { status: 'registered', room: String(room), roomHash: roomKey(room) });
       return;
     }
@@ -187,6 +207,23 @@ async function handle(req, res) {
     const key = roomKey(targetRoom) + ':' + type;
     await redisCall(['SET', key, JSON.stringify({ type, data, at: Date.now(), ttl: TTL_SECONDS }), 'EX', String(TTL_SECONDS)]);
     sendJson(res, 200, { status: 'ok', room: targetRoom, roomHash: roomKey(targetRoom) });
+    return;
+  }
+
+  if (req.method === 'DELETE') {
+    const pin = params.get('pin');
+    const room = params.get('room');
+    if (!pin || !String(pin).match(/^\d{6}$/)) {
+      sendJson(res, 400, { error: 'PIN must be 6 digits' });
+      return;
+    }
+    const mapped = await redisCall(['GET', pinKey(pin)]);
+    if (mapped && room && String(mapped) !== String(room)) {
+      sendJson(res, 409, { error: 'PIN belongs to another room' });
+      return;
+    }
+    await redisCall(['DEL', pinKey(pin)]);
+    sendJson(res, 200, { status: 'deleted' });
     return;
   }
 
