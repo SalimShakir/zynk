@@ -54,7 +54,7 @@ async function redisFetch(redis, command) {
       Authorization: 'Bearer ' + redis.token,
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify([command]),
+    body: JSON.stringify(command),
   });
   const text = await res.text();
   let data = null;
