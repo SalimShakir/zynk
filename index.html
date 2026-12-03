@@ -669,9 +669,8 @@ function applyBgPad() { document.body.classList.toggle('no-bgpad', !S.bgPad); }
 function updatePlayerTag() {
   const tag = $('playerTag');
   if (!tag) return;
-  const show = !!S.coop;
-  tag.hidden = !show;
-  tag.textContent = 'P' + ((playerSlot == null ? 0 : playerSlot) + 1);
+  tag.hidden = playerSlot == null;
+  tag.textContent = 'P' + (playerSlot + 1);
 }
 function applyCoop() {
   const on = !!S.coop;
