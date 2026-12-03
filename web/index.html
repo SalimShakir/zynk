@@ -836,6 +836,23 @@ function sanitizeRemoteHost(value) {
   if (host.includes(':') && !host.startsWith('[')) return '';  // unbracketed IPv6
   return host;
 }
+function isLocalHost(host) {
+  // True for localhost, RFC1918 / link-local LAN, mDNS and Tailscale addresses.
+  // Anything else on HTTPS is a hosted PWA (Vercel) and must never navigate to
+  // the PC's self-signed https://<lan-ip>:8000 origin.
+  const h = String(host || '').toLowerCase().replace(/^\[|\]$/g, '');
+  if (!h) return true;
+  if (h === 'localhost' || h.endsWith('.local')) return true;
+  if (/^127\./.test(h) || /^10\./.test(h) || /^192\.168\./.test(h) || /^169\.254\./.test(h)) return true;
+  const m = h.match(/^172\.(\d+)\./);
+  if (m && +m[1] >= 16 && +m[1] <= 31) return true;
+  if (/^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(h)) return true;  // Tailscale CGNAT
+  if (h === '::1' || /^f[cd][0-9a-f]{0,2}:/i.test(h)) return true;
+  return false;
+}
+function isPwaOrigin() {
+  return location.protocol === 'https:' && !isLocalHost(location.hostname);
+}
 function send(o) {
   const s = JSON.stringify(o);
   // Prefer the WebRTC data channels: zynk-input (unreliable) for ephemeral,
@@ -849,17 +866,20 @@ function send(o) {
   if (ws && ws.readyState === 1) { ws.send(s); return true; }
   return false;
 }
+function playerLabel() {
+  return 'P' + ((playerSlot == null ? 0 : playerSlot) + 1);
+}
 function renderStatus() {
   const live = wsState === 'live' || rtcOpen;
   const p = $('status'); p.classList.toggle('live', live); p.classList.toggle('off', !live);
   let txt;
-  if (rtcOpen) txt = 'Live';
+  if (rtcOpen) txt = 'Online ' + playerLabel();
   else if (wsState === 'live') txt = S.showPing && rtt != null ? rtt + ' ms' : 'Live';
   else if (wsState === 'connecting' || rtcConnecting) txt = 'Connecting';
   else txt = 'Offline';
   $('statusTxt').textContent = txt;
   $('startDot').style.background = live ? 'var(--accent)' : 'var(--warn)';
-  $('startInfo').textContent = live ? 'Connected to PC' : (wsState === 'connecting' || rtcConnecting ? 'Connecting to PC…' : 'Waiting for PC…');
+  $('startInfo').textContent = live ? 'Online ' + playerLabel() : (wsState === 'connecting' || rtcConnecting ? 'Connecting to PC…' : 'Waiting for PC…');
 }
 function connectWS() {
   clearTimeout(wsTimer);
@@ -935,6 +955,18 @@ function stopPing() { clearInterval(pingTimer); }
 ================================================================ */
 let pc = null, dcControl = null, dcInput = null, rtcOpen = false, rtcConnecting = false;
 let signalAnswered = false, signalPollerTimer = null;
+let signalRoom = null, signalPin = null;
+
+function signalTarget() {
+  if (signalRoom) return { room: signalRoom };
+  if (signalPin) return { pin: signalPin };
+  return null;
+}
+function hasSignalTarget() { return !!signalTarget(); }
+function connectTransport() {
+  if (hasSignalTarget()) initWebRTC();
+  else connectWS();
+}
 
 function candToJson(c) {
   return {
@@ -946,12 +978,13 @@ function candToJson(c) {
 }
 
 async function postSignal(msg) {
-  if (!signalRoom) return;
+  const target = signalTarget();
+  if (!target) return;
   try {
     await fetch('/api/signal', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(Object.assign({ room: signalRoom }, msg)),
+      body: JSON.stringify(Object.assign({}, target, msg)),
     });
   } catch (e) {
     // Signaling server unreachable: the PC retries the offer/answer exchange.
@@ -959,23 +992,34 @@ async function postSignal(msg) {
 }
 
 async function fetchSignal(type) {
-  if (!signalRoom) return null;
+  const target = signalTarget();
+  if (!target) return null;
+  const query = target.room
+    ? 'room=' + encodeURIComponent(target.room)
+    : 'pin=' + encodeURIComponent(target.pin);
   try {
-    const res = await fetch('/api/signal?room=' + encodeURIComponent(signalRoom) + '&type=' + type);
+    const res = await fetch('/api/signal?' + query + '&type=' + encodeURIComponent(type));
     if (!res.ok) return null;
     return await res.json();
   } catch (e) { return null; }
 }
 
 async function initWebRTC() {
-  if (pc) return;
+  if (pc || !hasSignalTarget()) return;
   rtcConnecting = true; renderStatus();
+  signalAnswered = false;
   pc = new RTCPeerConnection({ iceServers: [] }); // RTCConfiguration(iceServers=[]) — host candidates only
   dcControl = pc.createDataChannel('zynk-control');                    // reliable, ordered
   dcInput = pc.createDataChannel('zynk-input', { ordered: false, maxRetransmits: 0 }); // unreliable
   for (const ch of [dcControl, dcInput]) {
     ch.onmessage = e => onRTCMessage(e.data);
-    ch.onopen = () => { rtcOpen = true; rtcConnecting = false; renderStatus(); send({ t: 'cfg', coop: !!S.coop }); };
+    ch.onopen = () => {
+      rtcOpen = true; rtcConnecting = false;
+      if (playerSlot == null) playerSlot = 0;
+      renderStatus();
+      send({ t: 'cfg', coop: !!S.coop });
+      enterController();  // pairing succeeded — show the active controller in place
+    };
     ch.onclose = () => { rtcOpen = false; rtcConnecting = false; renderStatus(); };
     ch.onerror = () => { rtcOpen = false; rtcConnecting = false; renderStatus(); };
   }
@@ -997,7 +1041,7 @@ async function initWebRTC() {
 }
 
 async function signalPoller() {
-  if (!signalRoom || !pc) return;
+  if (!hasSignalTarget() || !pc) return;
   const st = pc.iceConnectionState;
   if (st === 'connected' || st === 'completed') { signalPollerTimer = null; return; }
   if (!signalAnswered) {
@@ -2547,7 +2591,7 @@ if (window.visualViewport) {
 window.addEventListener('resize', syncZoomReset);
 setTimeout(syncZoomReset, 250);
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) { releaseAll(); } else { setWake(); if (started) connectWS(); }
+  if (document.hidden) { releaseAll(); } else { setWake(); if (started) connectTransport(); }
 });
 window.addEventListener('pagehide', releaseAll);
 function onResize() {
@@ -2560,13 +2604,18 @@ window.addEventListener('resize', onResize); window.addEventListener('orientatio
 /* ================================================================
    Start
 ================================================================ */
+function enterController() {
+  if (started) return;
+  started = true;
+  $('start').classList.add('hidden');
+  if (mode === 'drive') renderEls();
+  setWake(); renderBar(); wakeBar();
+}
 async function start(withGyro) {
   if (!withGyro) { S.gyroOn = { game: false, pad: false, desk: false, drive: false }; saveS(); }
   else if (!S.coop && Object.values(S.gyroOn).some(Boolean)) await ensureMotion();
-  started = true; $('start').classList.add('hidden');
-  if (mode === 'drive') renderEls();
-  if (signalRoom) initWebRTC(); else connectWS();
-  setWake(); renderBar(); wakeBar();
+  enterController();
+  connectTransport();
   if (!withGyro) toast('Gyro off — enable it any time with the gyro button', 2600);
 }
 $('startBtn').addEventListener('click', () => start(true));
@@ -2605,16 +2654,22 @@ function extractPin(raw) {
   const m = String(raw).match(/[?&]pin=(\d{6})/) || String(raw).match(/\b(\d{6})\b/);
   return m ? m[1] : null;
 }
+function extractRoom(raw) {
+  if (!raw) return null;
+  const m = String(raw).match(/[#?&]room=([0-9a-fA-F]{32})\b/);
+  return m ? m[1].toLowerCase() : null;
+}
 function parseQr(raw) {
   if (!raw) return null;
   const s = String(raw);
   const pin = extractPin(s);
+  const room = extractRoom(s);
   let host = null;
   try {
     const u = new URL(s);
     if (u.hostname) host = u.hostname;
   } catch (e) {}
-  return { pin, host };
+  return { pin, room, host };
 }
 function applyQrMode(host) {
   const clean = sanitizeRemoteHost(host);
@@ -2635,6 +2690,30 @@ function applyQrMode(host) {
     $('pairModeRemote').classList.remove('active');
     $('pairRemoteWrap').style.display = 'none';
   }
+}
+function showPairedStart() {
+  $('pairErr').style.display = 'none';
+  $('pair').style.display = 'none';
+  $('start').classList.remove('hidden');
+  renderStatus();
+}
+function beginPinPairing(pin) {
+  // Hosted PWA: never navigate to https://<lan-ip>:8000. The PIN is resolved
+  // to the PC's room by /api/signal and the DataChannels connect directly.
+  signalRoom = null;
+  signalPin = pin;
+  pairingPin = pin; paired = false;
+  try { sessionStorage.setItem('zynkPin', pin); } catch (e) {}
+  showPairedStart();
+  connectTransport();
+}
+function beginRoomPairing(room) {
+  signalRoom = room;
+  signalPin = null;
+  pairingPin = null; paired = false;
+  try { sessionStorage.removeItem('zynkPin'); } catch (e) {}
+  showPairedStart();
+  connectTransport();
 }
 function loadJsQR() {
   if (window.jsQR) return Promise.resolve(window.jsQR);
@@ -2693,9 +2772,20 @@ async function startQrScan() {
         if (code && code.data) raw = code.data;
       }
       const parsed = parseQr(raw);
-      if (parsed && parsed.pin) {
+      if (parsed && (parsed.room || parsed.pin)) {
         stopQrScan();
         haptic();
+        if (parsed.room) {
+          // #room=<128-bit> QR: pair through /api/signal, never leave the PWA.
+          beginRoomPairing(parsed.room);
+          return;
+        }
+        if (isPwaOrigin()) {
+          // A local Wi-Fi QR also carries the PIN. On Vercel the PIN maps to
+          // the PC's room server-side, so use WebRTC instead of redirecting.
+          beginPinPairing(parsed.pin);
+          return;
+        }
         const clean = sanitizeRemoteHost(parsed.host);
         if (clean && clean !== location.hostname) {
           // Load the app straight from that PC. Opening a self-signed wss://
@@ -2741,6 +2831,12 @@ $('pairOk').addEventListener('click', () => {
   stopQrScan();
   const pin = $('pairPin').value.trim();
   if (!pin) { $('pairErr').style.display = 'block'; return; }
+  if (isPwaOrigin()) {
+    // Hosted PWA (Vercel): stay on this origin. The PIN identifies the PC's
+    // room via /api/signal; the input channels connect straight to that PC.
+    beginPinPairing(pin);
+    return;
+  }
   if (connectionMode === 'remote') {
     const rip = sanitizeRemoteHost($('pairRemoteIp').value);
     if (!rip) {
@@ -2760,12 +2856,13 @@ $('pairOk').addEventListener('click', () => {
     remoteIp = null;
     try { sessionStorage.removeItem('zynkRemoteIp'); } catch (e) {}
   }
+  signalRoom = null; signalPin = null;
   pairingPin = pin; paired = false;
   try { sessionStorage.setItem('zynkPin', pin); } catch (e) {}
   $('pairErr').style.display = 'none';
   $('pair').style.display = 'none';
   $('start').classList.remove('hidden');
-  connectWS();
+  connectTransport();
 });
 
 // init
@@ -2775,7 +2872,6 @@ applyAccent(); applyScale(); applyLookArea(); applyBgPad();
 attachPad($('padSurf'), $('padHint'), true); attachPad($('deskPad'), $('deskHint')); attachCanvas($('canvasSurf'), $('canvasHint'));
 applyCoop();
 // 128-bit room link: https://<vercel>/#room=<32 hex chars> (or ?room=).
-let signalRoom = null;
 try {
   const hashRoom = location.hash.match(/[#?]room=([0-9a-fA-F]{32})\b/);
   const qRoom = new URLSearchParams(location.search).get('room');
@@ -2794,22 +2890,30 @@ try {
     savedPin = sessionStorage.getItem('zynkPin');
   }
 } catch (e) {}
-if (savedPin) {
+if (signalRoom) {
+  signalPin = null;
+  pairingPin = null;
+  $('pair').style.display = 'none';
+  $('start').classList.remove('hidden');
+} else if (savedPin && isPwaOrigin()) {
+  // A hosted PWA remembers the PIN but still pairs over /api/signal.
+  signalPin = savedPin;
   pairingPin = savedPin;
   $('pair').style.display = 'none';
   $('start').classList.remove('hidden');
-} else if (signalRoom) {
-  pairingPin = null;
+} else if (savedPin) {
+  pairingPin = savedPin;
   $('pair').style.display = 'none';
   $('start').classList.remove('hidden');
 } else {
   $('pair').style.display = 'flex';
   $('start').classList.add('hidden');
 }
-// Restore saved remote IP (if any) so the user doesn't have to re-type it
+// Restore saved remote IP (if any) so the user doesn't have to re-type it.
+// Hosted PWAs ignore it: they pair by PIN/room through /api/signal instead.
 let savedRemoteIp = null;
 try { savedRemoteIp = sessionStorage.getItem('zynkRemoteIp'); } catch (e) {}
-if (savedRemoteIp) {
+if (savedRemoteIp && !isPwaOrigin()) {
   const clean = sanitizeRemoteHost(savedRemoteIp);
   if (clean && clean !== location.hostname) {
     connectionMode = 'remote';
@@ -2822,6 +2926,8 @@ if (savedRemoteIp) {
   } else {
     try { sessionStorage.removeItem('zynkRemoteIp'); } catch (e) {}
   }
+} else if (savedRemoteIp) {
+  try { sessionStorage.removeItem('zynkRemoteIp'); } catch (e) {}
 }
 renderEls(); renderBar(); renderDesk(); renderCanvasTools(); renderStatus();
 if (mode === 'canvas') requestAnimationFrame(updateCanvasBox);

@@ -40,7 +40,7 @@ class ZynkApp(tk.Tk):
         self.pin = pin
         self.info = info
         self._qr_photo = None
-        self._qr_source = "signal" if info.get("signal_link") else "local"
+        self._qr_source = "signal" if self._signal_link() else "local"
         self._icon_photo = None
         self._status_text = None
         self._connected = False
@@ -149,7 +149,7 @@ class ZynkApp(tk.Tk):
         secondary = tk.Frame(outer, bg=BG)
         secondary.pack(fill="x", pady=(7, 0))
         self.qr_toggle = None
-        if self.info.get("signal_link"):
+        if self._signal_link():
             self.qr_toggle = self._button(
                 secondary, self._qr_toggle_text(), self.toggle_qr, accent=False
             )
@@ -181,7 +181,7 @@ class ZynkApp(tk.Tk):
             text=(
                 "Scan the QR with your phone camera.\n"
                 "Vercel QR works anywhere; Local QR needs the same Wi-Fi."
-                if self.info.get("signal_link")
+                if self._signal_link()
                 else "Phone and PC must be on the same Wi-Fi.\nAccept the certificate warning, then enter the PIN."
             ),
             bg=BG, fg=MUTED, font=(FONT, 8), justify="center",
@@ -199,11 +199,22 @@ class ZynkApp(tk.Tk):
         )
 
     # -------------------------------------------------------------- data
+    def _signal_link(self):
+        """Vercel PWA room link, even for older build_pairing() dicts."""
+        link = self.info.get("signal_link")
+        if link:
+            return str(link)
+        base = self.info.get("signal_url")
+        room = self.info.get("webrtc_room")
+        if base and room:
+            return str(base).rstrip("/") + "/#room=" + str(room)
+        return ""
+
     def _qr_toggle_text(self):
         return "Local QR" if self._qr_source == "signal" else "Vercel QR"
 
     def toggle_qr(self):
-        if not self.info.get("signal_link"):
+        if not self._signal_link():
             return
         self._qr_source = "local" if self._qr_source == "signal" else "signal"
         if self.qr_toggle is not None:
@@ -225,9 +236,10 @@ class ZynkApp(tk.Tk):
                 fg=RED,
             )
 
-        if self.info.get("signal_link"):
+        signal_link = self._signal_link()
+        if signal_link:
             self.room_label.configure(
-                text="Open on phone: " + self.info["signal_link"],
+                text="Open on phone: " + signal_link,
                 fg=ACCENT,
             )
             self.room_label.bind("<Button-1>", lambda _e: self.copy_room_link())
@@ -344,8 +356,9 @@ class ZynkApp(tk.Tk):
 
     # ------------------------------------------------------------ actions
     def copy_link(self):
-        if self._qr_source == "signal" and self.info.get("signal_link"):
-            self._copy(self.info["signal_link"], "Link copied")
+        signal_link = self._signal_link()
+        if self._qr_source == "signal" and signal_link:
+            self._copy(signal_link, "Link copied")
         else:
             self._copy(self.info["pair_url"], "Link copied")
 
@@ -353,7 +366,7 @@ class ZynkApp(tk.Tk):
         self._copy(self.pin, "PIN copied")
 
     def copy_room_link(self):
-        self._copy(self.info.get("signal_link") or "", "Signal link copied")
+        self._copy(self._signal_link(), "Signal link copied")
 
     def _copy(self, value, message):
         try:
