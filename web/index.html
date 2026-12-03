@@ -873,13 +873,13 @@ function renderStatus() {
   const live = wsState === 'live' || rtcOpen;
   const p = $('status'); p.classList.toggle('live', live); p.classList.toggle('off', !live);
   let txt;
-  if (rtcOpen) txt = 'Online ' + playerLabel();
+  if (rtcOpen) txt = S.coop ? 'Online ' + playerLabel() : (S.showPing && rtt != null ? rtt + ' ms' : 'Live');
   else if (wsState === 'live') txt = S.showPing && rtt != null ? rtt + ' ms' : 'Live';
   else if (wsState === 'connecting' || rtcConnecting) txt = 'Connecting';
   else txt = 'Offline';
   $('statusTxt').textContent = txt;
   $('startDot').style.background = live ? 'var(--accent)' : 'var(--warn)';
-  $('startInfo').textContent = live ? 'Online ' + playerLabel() : (wsState === 'connecting' || rtcConnecting ? 'Connecting to PC…' : 'Waiting for PC…');
+  $('startInfo').textContent = live ? (S.coop ? 'Online ' + playerLabel() : 'Connected') : (wsState === 'connecting' || rtcConnecting ? 'Connecting to PC…' : 'Waiting for PC…');
 }
 function connectWS() {
   clearTimeout(wsTimer);

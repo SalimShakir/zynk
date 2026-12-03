@@ -558,6 +558,10 @@ _WEBRTC = {
     "coop": False,
     "held": set(),      # (kind, identifier) for outstanding button presses
     "watchdog": {},     # (kind, identifier) -> asyncio timer handle (250 ms release)
+    "rem_x": 0.0,
+    "rem_y": 0.0,
+    "rem_wx": 0.0,
+    "rem_wy": 0.0,
 }
 
 _SIGNAL_STORE = {}   # key -> (payload_json, expiry_monotonic)
@@ -860,12 +864,21 @@ async def _webrtc_handle_message(data):
     if t == "r":
         await _webrtc_release_all()
         _WEBRTC["paused"] = False
+        _WEBRTC["rem_x"] = _WEBRTC["rem_y"] = _WEBRTC["rem_wx"] = _WEBRTC["rem_wy"] = 0.0
         return
     if _WEBRTC["paused"]:
         return
+    if _WEBRTC["coop"] and t in ("m", "mb", "w", "key", "combo", "txt", "pen", "k"):
+        return
 
     if t == "m":
-        move_mouse_raw(int(data["dx"]), int(data["dy"]))
+        _WEBRTC["rem_x"] += float(data.get("dx", 0))
+        _WEBRTC["rem_y"] += float(data.get("dy", 0))
+        ix, iy = int(_WEBRTC["rem_x"]), int(_WEBRTC["rem_y"])
+        _WEBRTC["rem_x"] -= ix
+        _WEBRTC["rem_y"] -= iy
+        if ix or iy:
+            move_mouse_raw(ix, iy)
         return
     if t == "s":
         pad = _webrtc_pad()
@@ -890,12 +903,31 @@ async def _webrtc_handle_message(data):
         pad.update()
         return
     if t == "w":
-        dy = int(data.get("dy", 0))
-        dx = int(data.get("dx", 0))
-        if dy:
-            mouse_wheel(dy)
-        if dx:
-            mouse_wheel(dx, horizontal=True)
+        _WEBRTC["rem_wy"] += float(data.get("dy", 0)) * 120.0
+        _WEBRTC["rem_wx"] += float(data.get("dx", 0)) * 120.0
+        iy, ix = int(_WEBRTC["rem_wy"]), int(_WEBRTC["rem_wx"])
+        _WEBRTC["rem_wy"] -= iy
+        _WEBRTC["rem_wx"] -= ix
+        ctrl = bool(data.get("c"))
+        if ctrl and iy:
+            press_key(VK_CONTROL, True)
+        if iy:
+            mouse_wheel(iy)
+        if ctrl and iy:
+            press_key(VK_CONTROL, False)
+        if ix:
+            mouse_wheel(ix, horizontal=True)
+        return
+    if t == "combo":
+        vks = [int(v) for v in data.get("vks", [])]
+        for vk in vks:
+            press_key(vk, True)
+        await asyncio.sleep(0.015)
+        for vk in reversed(vks):
+            press_key(vk, False)
+        return
+    if t == "txt":
+        type_text(str(data.get("s", ""))[:2000])
         return
     if t == "pen":
         nx = float(data.get("x", 0.5))
