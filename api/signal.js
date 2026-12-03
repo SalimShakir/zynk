@@ -18,7 +18,7 @@ const crypto = require('crypto');
 
 const TTL_SECONDS = 60;
 const RATE_WINDOW_MS = 60 * 1000;
-const RATE_MAX = 30; // requests per window per client IP (best-effort, per instance)
+const RATE_MAX = 600; // requests/min/IP (best-effort); PC + phone poll signaling ~3-5 req/s
 
 // Best-effort in-memory rate limiter (serverless: one counter per function instance).
 const rateLimits = new Map();
