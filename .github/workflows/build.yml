@@ -64,8 +64,30 @@ jobs:
           git clone --depth 1 https://github.com/nefarius/ViGEmClient.git $client
           if ($LASTEXITCODE -ne 0) { throw "Could not clone ViGEmClient" }
 
+          # Pick the generator for the Visual Studio that is actually installed.
+          # The windows-11-arm label moved from VS 2022 to VS 2026 in late 2026,
+          # and the generator name is tied to the VS major version.
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
+          if (-not (Test-Path $vswhere)) {
+            $vswhere = Join-Path $env:ProgramFiles "Microsoft Visual Studio\Installer\vswhere.exe"
+          }
+          if (-not (Test-Path $vswhere)) { throw "vswhere.exe not found" }
+
+          $vsVersion = & $vswhere -latest -products * `
+            -requires Microsoft.VisualStudio.Component.VC.Tools.ARM64 `
+            -property installationVersion | Select-Object -First 1
+          if (-not $vsVersion) {
+            throw "No Visual Studio installation with ARM64 C++ tools found"
+          }
+          $generator = switch ([int]($vsVersion.Split(".")[0])) {
+            17 { "Visual Studio 17 2022" }
+            18 { "Visual Studio 18 2026" }
+            default { throw "Unsupported Visual Studio version: $vsVersion" }
+          }
+          Write-Host "Using $generator (Visual Studio $vsVersion)"
+
           cmake -S $client -B "$client\build" `
-            -G "Visual Studio 17 2022" -A ARM64 `
+            -G $generator -A ARM64 `
             -DViGEmClient_DLL=ON `
             -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
           if ($LASTEXITCODE -ne 0) { throw "CMake configure failed" }
