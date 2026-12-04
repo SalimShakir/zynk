@@ -85,21 +85,87 @@ def get_local_hostname():
     return host if host.endswith(".local") else f"{host}.local"
 
 
+# --------------------------------------------------------------- Device ID
+# This PC's permanent subdomain label: pad-<8 lowercase alnum chars>, e.g.
+# pad-a8f3k9m2. Generated once on the very first run and stored in
+# %LOCALAPPDATA%/Zynk/device.json, so the hostname, certificate and the
+# phone's saved home-screen URL never change — across reboots, Wi-Fi/IP
+# changes and app updates. Each PC gets its own subdomain, so users never
+# interfere with each other.
+_DEVICE_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789"
+_DEVICE_ID_LEN = 8
+_DEVICE_ID_LOCK = threading.Lock()
+_DEVICE_ID = None
+
+
+def device_id_path():
+    """%LOCALAPPDATA%/Zynk/device.json — this PC's permanent identity."""
+    return os.path.join(user_data_dir(), "device.json")
+
+
+def _valid_device_id(value):
+    """Return a normalised pad-<8 lowercase alnum> ID, or None."""
+    value = str(value or "").strip().lower()
+    tail = value[4:] if value.startswith("pad-") else ""
+    if len(tail) != _DEVICE_ID_LEN:
+        return None
+    if any(ch not in _DEVICE_ALPHABET for ch in tail):
+        return None
+    return "pad-" + tail
+
+
+def get_device_id():
+    """This PC's permanent device ID, generating and saving it on first run."""
+    global _DEVICE_ID
+    with _DEVICE_ID_LOCK:
+        if _DEVICE_ID is not None:
+            return _DEVICE_ID
+        dev = None
+        try:
+            with open(device_id_path(), "r", encoding="utf-8") as fh:
+                dev = _valid_device_id(json.load(fh).get("sub"))
+        except FileNotFoundError:
+            pass
+        except Exception as exc:
+            print(f"[!] Could not read {device_id_path()}: {exc!r} - making a new device ID")
+        if dev is None:
+            dev = "pad-" + "".join(
+                secrets.choice(_DEVICE_ALPHABET) for _ in range(_DEVICE_ID_LEN)
+            )
+            try:
+                payload = {"sub": dev, "created": datetime.now(timezone.utc).isoformat()}
+                _atomic_write(device_id_path(), json.dumps(payload, indent=2).encode("utf-8"))
+                print(f"[+] Device ID {dev} saved to {device_id_path()}")
+            except Exception as exc:
+                print(f"[!] Could not save {device_id_path()}: {exc!r}")
+        _DEVICE_ID = dev
+        return dev
+
+
+def device_host():
+    """This PC's permanent hostname: <device_id>.0009847.xyz."""
+    return f"{get_device_id()}.{CERT_DOMAIN}"
+
+
 # ------------------------------------------------------------------- TLS
-# Zynk serves real local HTTPS/WSS on the LAN. Certificates come from two
-# places, in this order:
+# Zynk serves real local HTTPS/WSS on the LAN. Every PC first gets a
+# permanent identity: a random device ID (pad-<8 chars>, generated once and
+# kept in %LOCALAPPDATA%/Zynk/device.json). The Zynk DNS worker at
+# https://api.0009847.xyz keeps <device_id>.0009847.xyz pointed at this PC's
+# current LAN IP — POST /register-device {"sub","ip"} on every startup and
+# whenever the IP changes. Certificates come from two places, in this order:
 #   1. ./certs/certificates/_.0009847.xyz.crt/.key — the dev wildcard pair
 #      dropped in manually (find_domain_cert below).
-#   2. A per-user Let's Encrypt certificate for <dashed-ip>.0009847.xyz that
-#      Zynk issues by itself, stored in %LOCALAPPDATA%/Zynk/certs/. Nothing
-#      private ships with the download: the Zynk DNS worker at
-#      https://api.0009847.xyz does the two DNS touches this needs —
-#      POST /register-ip {"ip": ...} keeps <dashed-ip>.0009847.xyz pointed at
-#      the LAN IP, and POST /acme-txt {"sub","token","action"} sets/clears
-#      the DNS-01 TXT record during issuance.
-# Phones then open https://<dashed-ip>.0009847.xyz:<port> with no browser
-# warnings. Without any certificate the server falls back cleanly to plain
-# http://<local-ip>:<port> and upgrades itself once one is issued.
+#   2. A per-user Let's Encrypt certificate for <device_id>.0009847.xyz that
+#      Zynk issues by itself, stored in
+#      %LOCALAPPDATA%/Zynk/certs/<device_id>.0009847.xyz.{crt,key}. Nothing
+#      private ships with the download: the worker does the DNS-01 touch —
+#      POST /acme-txt {"sub","token","action"} sets/clears the TXT record
+#      during issuance (sub = the device ID).
+# Phones then open https://<device_id>.0009847.xyz:<port> with no browser
+# warnings, and the hostname survives Wi-Fi / IP changes forever. Without any
+# certificate the server falls back cleanly to plain http://<local-ip>:<port>
+# and upgrades itself once one is issued.
 CERT_DOMAIN = "0009847.xyz"
 PORT = 8000
 API_BASE = "https://api.0009847.xyz"
@@ -156,28 +222,25 @@ def make_ssl_context():
     return ctx
 
 
-def dashed_lan_host(ip):
-    """192.168.1.4 -> 192-168-1-4 (wildcard-DNS host that maps back to the LAN IP)."""
-    return str(ip).replace(".", "-")
-
-
 def lan_urls():
     """(primary, fallback) phone URLs matching the scheme this server serves.
 
-    With a certificate: https://<dashed-ip>.0009847.xyz:<port> (the QR URL).
-    Without one: plain http://<local-ip>:<port>, and no separate fallback URL.
+    With a certificate: https://<device_id>.0009847.xyz:<port> — the permanent
+    QR URL, which keeps working across Wi-Fi / IP changes because the DNS
+    worker re-points the subdomain. Without one: plain http://<local-ip>:<port>,
+    and no separate fallback URL.
     """
     ip = get_local_ip()
     if tls_cert_pair()[0] is not None:
-        host = f"{dashed_lan_host(ip)}.{CERT_DOMAIN}" if _usable_lan_ip(ip) else str(ip)
+        host = device_host() if _usable_lan_ip(ip) else str(ip)
         return f"https://{host}:{PORT}", f"https://{ip}:{PORT}"
     return f"http://{ip}:{PORT}", ""
 
 
 # --------------------------------------------- Zynk DNS worker + per-user ACME
 _USER_CERT_CACHE = {"at": 0.0, "host": None, "status": (None, None, None)}
-_IP_REG_LOCK = threading.Lock()
-_IP_REG_DONE = set()
+_DEV_REG_LOCK = threading.Lock()
+_DEV_REG_DONE = set()
 _ISSUE_LOCK = threading.Lock()
 _ISSUE_THREAD = None
 _TLS_SWAP = {"loop": None, "event": None}
@@ -207,31 +270,35 @@ def _worker_post(path, payload, timeout=10.0):
         return False
 
 
-def register_lan_ip(ip=None):
-    """Tell the worker to point <dashed-ip>.0009847.xyz at this LAN IP.
+def register_device(ip=None):
+    """Keep <device_id>.0009847.xyz pointed at this PC's current LAN IP.
 
-    Fire-and-forget: the POST runs on a daemon thread so startup never
-    blocks. Each IP is announced at most once per run, and a failed POST is
-    retried on a later pass.
+    POSTs {"sub": device_id, "ip": local_ip} to the Zynk DNS worker on every
+    startup and whenever the LAN IP changes (the swap watcher calls this on a
+    timer; each device/IP pair is announced at most once per run, so it is a
+    cheap no-op unless the IP changed or the last POST failed).
+
+    Fire-and-forget: the POST runs on a daemon thread so startup never blocks.
     """
     if ip is None:
         ip = get_local_ip()
     if not _usable_lan_ip(ip):
         return
-    with _IP_REG_LOCK:
-        if ip in _IP_REG_DONE:
+    dev = get_device_id()
+    with _DEV_REG_LOCK:
+        if (dev, ip) in _DEV_REG_DONE:
             return
-        _IP_REG_DONE.add(ip)
+        _DEV_REG_DONE.add((dev, ip))
 
     def run():
-        if _worker_post("/register-ip", {"ip": ip}):
-            print(f"[+] {dashed_lan_host(ip)}.{CERT_DOMAIN} -> {ip} (Zynk DNS worker)")
+        if _worker_post("/register-device", {"sub": dev, "ip": ip}):
+            print(f"[+] {dev}.{CERT_DOMAIN} -> {ip} (Zynk DNS worker)")
         else:
-            with _IP_REG_LOCK:
-                _IP_REG_DONE.discard(ip)
+            with _DEV_REG_LOCK:
+                _DEV_REG_DONE.discard((dev, ip))
             print("[!] Zynk DNS worker unreachable - will retry later")
 
-    threading.Thread(target=run, daemon=True, name="zynk-dns-reg").start()
+    threading.Thread(target=run, daemon=True, name="zynk-device-reg").start()
 
 
 def _user_cert_status(host):
@@ -270,14 +337,14 @@ def _user_cert_status(host):
 
 
 def find_user_cert(host=None):
-    """(cert_file, key_file) for this LAN host's per-user cert, or (None, None).
+    """(cert_file, key_file) for this device's per-user cert, or (None, None).
 
     A still-valid cert is returned even when a renewal is due, so the server
     keeps serving HTTPS while the renewal runs in the background.
     """
     if host is None:
         ip = get_local_ip()
-        host = f"{dashed_lan_host(ip)}.{CERT_DOMAIN}" if _usable_lan_ip(ip) else None
+        host = device_host() if _usable_lan_ip(ip) else None
     if not host:
         return (None, None)
     _days, cert_file, key_file = _user_cert_status(host)
@@ -325,12 +392,13 @@ def _load_or_create_acme_account_key():
     return jose.JWK.load(pem), pem
 
 
-def issue_user_cert(host, dashed):
+def issue_user_cert(host, sub):
     """Issue one Let's Encrypt cert for host via a pure-Python ACME DNS-01 flow.
 
     Blocking (network + DNS waits) — run from a worker thread, never from the
-    event loop. The Zynk worker sets and clears the DNS-01 TXT record, so no
-    Cloudflare credentials ever touch this machine. Returns
+    event loop. The Zynk worker sets and clears the DNS-01 TXT record for
+    "_acme-challenge.<host>" (sub is the first DNS label, e.g. the device ID),
+    so no Cloudflare credentials ever touch this machine. Returns
     (cert_file, key_file), or (None, None) on failure.
     """
     os.makedirs(user_cert_dir(), exist_ok=True)
@@ -366,7 +434,7 @@ def issue_user_cert(host, dashed):
                     response, validation = ch.chall.response_and_validation(account_key)
         if challb is None or validation is None:
             raise RuntimeError("the ACME server offered no dns-01 challenge")
-        if not _worker_post("/acme-txt", {"sub": dashed, "token": validation, "action": "set"}):
+        if not _worker_post("/acme-txt", {"sub": sub, "token": validation, "action": "set"}):
             raise RuntimeError("Zynk DNS worker could not set the ACME TXT record")
         txt_set = True
         time.sleep(ACME_DNS_WAIT)  # let the TXT record propagate
@@ -389,15 +457,15 @@ def issue_user_cert(host, dashed):
         return (None, None)
     finally:
         if txt_set:
-            _worker_post("/acme-txt", {"sub": dashed, "action": "clear"})
+            _worker_post("/acme-txt", {"sub": sub, "action": "clear"})
 
 
-def _issue_and_publish(host, dashed):
+def _issue_and_publish(host, sub):
     """Worker thread: issue/renew, then wake the server to swap onto the new cert."""
-    if issue_user_cert(host, dashed)[0] is None:
+    if issue_user_cert(host, sub)[0] is None:
         return
     _USER_CERT_CACHE.update(at=0.0, host=None, status=(None, None, None))
-    register_lan_ip()  # make sure <dashed-ip>.0009847.xyz resolves for phones
+    register_device()  # make sure <device_id>.0009847.xyz resolves for phones
     loop, event = _TLS_SWAP["loop"], _TLS_SWAP["event"]
     if loop is not None and event is not None:
         try:
@@ -418,7 +486,8 @@ def ensure_user_cert():
     ip = get_local_ip()
     if not _usable_lan_ip(ip):
         return (None, None)
-    host = f"{dashed_lan_host(ip)}.{CERT_DOMAIN}"
+    dev = get_device_id()
+    host = f"{dev}.{CERT_DOMAIN}"
     days, cert_file, key_file = _user_cert_status(host)
     if cert_file is not None and days > CERT_RENEW_DAYS:
         return (cert_file, key_file)
@@ -428,10 +497,85 @@ def ensure_user_cert():
         reason = "renewing (expiring soon)" if cert_file is not None else "issuing a new one"
         print(f"[*] Per-user HTTPS certificate for {host}: {reason}")
         _ISSUE_THREAD = threading.Thread(
-            target=_issue_and_publish, args=(host, dashed_lan_host(ip)),
+            target=_issue_and_publish, args=(host, dev),
             daemon=True, name="zynk-acme")
         _ISSUE_THREAD.start()
     return (cert_file, key_file)
+
+
+# ------------------------------------------------------ Trusted phone tokens
+# A phone that pairs once (QR scan, ?pin= link or manual PIN entry) is handed
+# a long-lived device token. The phone stores it in localStorage and replays
+# it over wss:// when opened from its home-screen PWA, so reconnecting needs
+# zero rescanning. Tokens live in %LOCALAPPDATA%/Zynk/trusted_devices.json;
+# "Forget phones" in the desktop app (or deleting the file) revokes them all,
+# and every phone then falls back to the PIN / QR pairing screen.
+MAX_TRUSTED_DEVICES = 16
+_TRUSTED_LOCK = threading.Lock()
+
+
+def trusted_devices_path():
+    """%LOCALAPPDATA%/Zynk/trusted_devices.json — the paired-phone store."""
+    return os.path.join(user_data_dir(), "trusted_devices.json")
+
+
+def _load_trusted_devices():
+    try:
+        with open(trusted_devices_path(), "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+        devices = data.get("devices") if isinstance(data, dict) else None
+        if isinstance(devices, dict):
+            return {str(k): v for k, v in devices.items() if isinstance(v, dict)}
+    except FileNotFoundError:
+        pass
+    except Exception as exc:
+        print(f"[!] Could not read {trusted_devices_path()}: {exc!r}")
+    return {}
+
+
+def _save_trusted_devices(devices):
+    try:
+        payload = json.dumps({"devices": devices}, indent=2).encode("utf-8")
+        _atomic_write(trusted_devices_path(), payload)
+    except Exception as exc:
+        print(f"[!] Could not save {trusted_devices_path()}: {exc!r}")
+
+
+def issue_device_token():
+    """Create and persist a long-lived token for a phone that just paired."""
+    token = secrets.token_urlsafe(32)
+    now = datetime.now(timezone.utc).isoformat()
+    with _TRUSTED_LOCK:
+        devices = _load_trusted_devices()
+        devices[token] = {"created": now, "last_seen": now}
+        if len(devices) > MAX_TRUSTED_DEVICES:  # drop the oldest pairings
+            ordered = sorted(devices.items(), key=lambda kv: str(kv[1].get("created", "")))
+            for key, _entry in ordered[: len(devices) - MAX_TRUSTED_DEVICES]:
+                devices.pop(key, None)
+        _save_trusted_devices(devices)
+    return token
+
+
+def check_device_token(token):
+    """True when a phone's saved device token is still trusted."""
+    value = str(token or "").strip()
+    if not value:
+        return False
+    with _TRUSTED_LOCK:
+        devices = _load_trusted_devices()
+        entry = devices.get(value)
+        if not isinstance(entry, dict):
+            return False
+        entry["last_seen"] = datetime.now(timezone.utc).isoformat()
+        _save_trusted_devices(devices)
+    return True
+
+
+def revoke_trusted_devices():
+    """Forget every paired phone; they fall back to the PIN / QR screen."""
+    with _TRUSTED_LOCK:
+        _save_trusted_devices({})
+    print("[*] Trusted phones forgotten - they will need the PIN again")
 
 
 # ---------------------------------------------------------------- Native input
@@ -1274,12 +1418,24 @@ def _release_slot(slot):
 # If a phone sends nothing at all (not even its 1 s keep-alive ping) for this
 # long, the link is dead: release every held input so nothing can stay stuck.
 WATCHDOG_TIMEOUT = 5.0
+# Seconds the server waits for the first {"t":"auth"} message before hanging
+# up on an unauthenticated socket.
+WS_AUTH_TIMEOUT = 12.0
+
+
+async def _send_auth(ws, ok, reason=None, tok=None):
+    try:
+        payload = {"t": "auth", "ok": bool(ok)}
+        if reason:
+            payload["reason"] = reason
+        if tok:
+            payload["tok"] = tok
+        await ws.send_str(json.dumps(payload))
+    except Exception:
+        pass
 
 
 async def ws_handler(request):
-    pin = request.rel_url.query.get("pin")
-    if not secrets.compare_digest(str(pin or ""), str(PAIRING_PIN or "")):
-        return web.Response(status=403, text="Invalid pairing PIN")
     ws = web.WebSocketResponse(heartbeat=20)
     await ws.prepare(request)
     try:
@@ -1288,6 +1444,78 @@ async def ws_handler(request):
             sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
     except Exception:
         pass
+
+    # --- Authentication --------------------------------------------------
+    # A phone proves itself with the current pairing PIN (fresh pair: QR
+    # scan, ?pin= link, manual entry) or with the long-lived device token a
+    # previous PIN pairing handed it (permanent home-screen reconnect).
+    # Two transports exist so shells cached by the service worker keep
+    # working while they update:
+    #   * legacy: pin/token in the query string
+    #   * new: the first socket message {"t":"auth","pin"|"token"}, which
+    #     lets the phone tell an explicit rejection (close 4003 = bad PIN,
+    #     4001 = unknown token) apart from "PC unreachable", so its saved
+    #     token survives while the PC is simply offline.
+    fresh_pair = False
+    used_token = False
+    query_pin = str(request.rel_url.query.get("pin") or "")
+    query_token = str(request.rel_url.query.get("token") or "")
+    if query_pin and PAIRING_PIN and secrets.compare_digest(query_pin, str(PAIRING_PIN)):
+        fresh_pair = True
+    elif query_pin:
+        try:
+            await _send_auth(ws, False, "pin")
+            await ws.close(code=4003, message=b"Invalid pairing PIN")
+        except Exception:
+            pass
+        print("[!] Pairing rejected: wrong PIN")
+        return ws
+    elif query_token and check_device_token(query_token):
+        used_token = True
+    else:
+        pin = token = None
+        try:
+            msg = await ws.receive(timeout=WS_AUTH_TIMEOUT)
+        except Exception:
+            msg = None
+        if msg is not None and msg.type == web.WSMsgType.TEXT:
+            try:
+                data = json.loads(msg.data)
+            except Exception:
+                data = None
+            if isinstance(data, dict) and data.get("t") == "auth":
+                pin = str(data.get("pin") or "")
+                token = str(data.get("token") or "")
+        if pin and PAIRING_PIN and secrets.compare_digest(pin, str(PAIRING_PIN)):
+            fresh_pair = True
+        elif token and check_device_token(token):
+            used_token = True
+        else:
+            try:
+                if pin:
+                    await _send_auth(ws, False, "pin")
+                    await ws.close(code=4003, message=b"Invalid pairing PIN")
+                    print("[!] Pairing rejected: wrong PIN")
+                else:
+                    await _send_auth(ws, False, "token")
+                    await ws.close(code=4001, message=b"Unknown device token")
+                    print("[!] Reconnect rejected: unknown device token")
+            except Exception:
+                pass
+            return ws
+    if fresh_pair:
+        # This phone just proved it holds the current PIN: hand it a
+        # long-lived device token so it can reconnect from its home screen
+        # with zero rescanning, until revoked on the PC.
+        try:
+            await _send_auth(ws, True, tok=issue_device_token())
+            print("[+] Phone trusted with a permanent device token")
+        except Exception:
+            pass
+    elif used_token:
+        # Ack a returning trusted phone so it knows its token still works.
+        await _send_auth(ws, True)
+
     try:
         slot = _acquire_slot(ws, asyncio.get_running_loop())
     except Exception as exc:
@@ -1697,9 +1925,10 @@ def build_pairing(pairing_pin):
     ip = get_local_ip()
     local_ok = _usable_lan_ip(ip)
     hostname = get_local_hostname()
-    # Primary URL: https://<dashed-ip>.0009847.xyz:<port> with the wildcard
-    # cert, plain http://<local-ip>:<port> without it — matching the scheme
-    # the server actually serves.
+    # Primary URL: https://<device_id>.0009847.xyz:<port> with a certificate,
+    # plain http://<local-ip>:<port> without it — matching the scheme the
+    # server actually serves. The device hostname is permanent, so a QR saved
+    # on a phone keeps working across Wi-Fi / IP changes.
     url, fallback_url = lan_urls()
     pair_url = f"{url}/?pin={pairing_pin}"
     fallback_pair_url = f"{fallback_url}/?pin={pairing_pin}" if fallback_url else ""
@@ -1810,6 +2039,7 @@ async def _tls_swap_watcher(runner, site, bound):
     _TLS_SWAP["loop"] = loop
     _TLS_SWAP["event"] = event
     last_pass = 0.0
+    last_ip_check = 0.0
     while True:
         try:
             await asyncio.wait_for(event.wait(), timeout=10.0)
@@ -1820,7 +2050,14 @@ async def _tls_swap_watcher(runner, site, bound):
             last_pass = time.monotonic()
             try:
                 ensure_user_cert()
-                register_lan_ip()
+            except Exception:
+                pass
+        # Keep <device_id>.0009847.xyz pointed at this PC's current LAN IP:
+        # a cheap no-op unless the IP changed (or the last POST failed).
+        if time.monotonic() - last_ip_check > 30.0:
+            last_ip_check = time.monotonic()
+            try:
+                register_device(get_local_ip())
             except Exception:
                 pass
         pair = tls_cert_pair()
@@ -1878,7 +2115,7 @@ def start_background(pairing_pin=None):
     if ssl_ctx is None:
         print("[!] No TLS certificate yet - plain HTTP for now; a per-user "
               "HTTPS certificate is issued automatically in the background")
-    register_lan_ip()
+    register_device()
     ensure_user_cert()
 
     ready = threading.Event()
@@ -1933,7 +2170,7 @@ def main():
     if ssl_ctx is None:
         print("[!] No TLS certificate yet - plain HTTP for now; a per-user "
               "HTTPS certificate is issued automatically in the background")
-    register_lan_ip()
+    register_device()
     ensure_user_cert()
 
     PAIRING_PIN = new_pin()

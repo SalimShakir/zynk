@@ -934,7 +934,7 @@ body:not(.editing) #editMenu{display:none}
 const $ = id => document.getElementById(id);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const clone = o => JSON.parse(JSON.stringify(o));
-const K_SET = 'gp2_settings', K_LAY = 'gp2_layouts', K_MODE = 'gp2_mode', K_PROF = 'gp2_profiles';
+const K_SET = 'gp2_settings', K_LAY = 'gp2_layouts', K_MODE = 'gp2_mode', K_PROF = 'gp2_profiles', K_TOK = 'zynk_token';
 function loadJSON(k, d) { try { const r = localStorage.getItem(k); if (r) return JSON.parse(r); } catch (e) {} return d; }
 function saveJSON(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
 function merge(base, over) {
@@ -1218,6 +1218,10 @@ let ws = null, wsTimer = null, wsRetry = 0, rtt = null, pingTimer = null, wsStat
 let playerSlot = null, slotFull = false, fullWarned = false;
 let connectionMode = 'local'; // 'local' | 'remote'
 let remoteIp = null;
+// Long-lived reconnect token from a previous pairing: lets the home-screen
+// PWA skip the PIN entirely. Wiped only when the PC rejects it (close 4001).
+let deviceToken = null;
+try { deviceToken = localStorage.getItem(K_TOK) || null; } catch (e) {}
 function sanitizeRemoteHost(value) {
   // Accept "100.x.x.x", "https://100.x.x.x:8000/?pin=…", "host:8000", "[::1]:8000".
   let s = String(value || '').trim();
@@ -1252,6 +1256,13 @@ function renderStatus() {
   $('startDot').style.background = dotCol; $('startDot').style.color = dotCol; // color drives the glow (currentColor)
   $('startInfo').textContent = wsState === 'live' ? 'Ready' : wsState === 'connecting' ? 'Connecting to PC…' : 'Waiting for PC…';
 }
+function showPair(err) {
+  // PIN entry / QR-scanner fallback screen (also used after a revoked token).
+  if (err) { $('pairErr').textContent = err; $('pairErr').style.display = 'block'; }
+  else $('pairErr').style.display = 'none';
+  $('pair').style.display = 'flex';
+  $('start').classList.add('hidden');
+}
 function connectWS() {
   clearTimeout(wsTimer);
   if (ws && (ws.readyState === 0 || ws.readyState === 1)) return;
@@ -1261,8 +1272,7 @@ function connectWS() {
   // same-origin. Remote pairing opens that PC's address in the first place.
   // Match the page scheme: WSS on HTTPS, plain WS on HTTP (a secure page can
   // never open an insecure socket, so no cross-scheme fallback is possible).
-  const url = (location.protocol === 'https:' ? 'wss:' : 'ws:') + '//' + location.host + '/ws'
-    + (pairingPin ? '?pin=' + encodeURIComponent(pairingPin) : '');
+  const url = (location.protocol === 'https:' ? 'wss:' : 'ws:') + '//' + location.host + '/ws';
   let sock;
   try { sock = new WebSocket(url); } catch (e) {
     wsState = 'off'; renderStatus();
@@ -1270,14 +1280,26 @@ function connectWS() {
   }
   ws = sock;
   sock.onopen = () => {
-    // Handshake accepted (so the PIN was right). Stay "Connecting" until the
-    // server's hello arrives and confirms we own a pad slot.
-    wsRetry = 0; paired = true;
+    // Authenticate over the socket itself: the fresh pairing PIN (QR scan,
+    // ?pin= link, manual entry) or the saved long-lived device token for a
+    // permanent home-screen reconnect. The server replies {"t":"auth"} and
+    // closes with 4003 (bad PIN) / 4001 (unknown token) on rejection.
+    const msg = { t: 'auth' };
+    if (pairingPin) msg.pin = String(pairingPin);
+    else if (deviceToken) msg.token = String(deviceToken);
+    try { sock.send(JSON.stringify(msg)); } catch (e) {}
   };
   sock.onmessage = ev => {
     try {
       const m = JSON.parse(ev.data);
       if (m.t === 'pong') { rtt = Math.round(performance.now() - m.ts); renderStatus(); }
+      else if (m.t === 'auth') {
+        if (!m.ok) return;
+        // Handshake accepted: remember any fresh token the PC issued so the
+        // next launch reconnects with zero rescanning.
+        paired = true; wsRetry = 0;
+        if (m.tok) { deviceToken = m.tok; try { localStorage.setItem(K_TOK, m.tok); } catch (e) {} }
+      }
       else if (m.t === 'hello') {
         if (m.full) {
           slotFull = true;
@@ -1317,15 +1339,32 @@ function connectWS() {
       }
     } catch (e) {}
   };
-  sock.onclose = () => {
+  sock.onclose = ev => {
     if (ws !== sock) return;
     releaseOnLifecycle(); // release held buttons / turbo timers (socket already closed)
     stopPing(); wsState = 'off'; rtt = null; renderStatus();
+    if (ev.code === 4001) {
+      // The saved device token was rejected (revoked on the PC, or a fresh
+      // install): drop it and fall back to the PIN / QR pairing screen.
+      deviceToken = null; pairingPin = null;
+      try { localStorage.removeItem(K_TOK); sessionStorage.removeItem('zynkPin'); } catch (e) {}
+      showPair('This phone is no longer trusted - scan the QR or enter the PIN');
+      return;
+    }
+    if (ev.code === 4003) {
+      pairingPin = null;
+      try { sessionStorage.removeItem('zynkPin'); } catch (e) {}
+      showPair('Invalid PIN');
+      return;
+    }
     if (slotFull) { ws = null; wsTimer = setTimeout(connectWS, 6000); return; }
-    if (!paired) { try { sessionStorage.removeItem('zynkPin'); } catch (e) {} $('pairErr').style.display = 'block'; $('pair').style.display = 'flex'; $('start').classList.add('hidden'); }
-    else { wsRetry++; wsTimer = setTimeout(connectWS, Math.min(3500, 400 * wsRetry)); }
+    // Authenticated before, or holding a trusted token (the PC is probably
+    // just offline): keep retrying instead of asking for the PIN again.
+    if (paired || deviceToken) { wsRetry++; wsTimer = setTimeout(connectWS, Math.min(3500, 400 * wsRetry)); return; }
+    pairingPin = null;
+    try { sessionStorage.removeItem('zynkPin'); } catch (e) {}
+    showPair('Could not reach the PC - check Wi-Fi, then scan the QR or enter the PIN');
   };
-  sock.onerror = () => { try { sock.close(); } catch (e) {}; if (!paired) { try { sessionStorage.removeItem('zynkPin'); } catch (e) {} clearTimeout(wsTimer); wsState = 'off'; renderStatus(); ws = null; $('pairErr').style.display = 'block'; $('pair').style.display = 'flex'; $('start').classList.add('hidden'); } };
 }
 function startPing() { stopPing(); pingTimer = setInterval(() => send({ t: 'ping', ts: performance.now() }), 1500); send({ t: 'ping', ts: performance.now() }); }
 function stopPing() { clearInterval(pingTimer); }
@@ -3687,6 +3726,13 @@ if (savedPin) {
   pairingPin = savedPin;
   $('pair').style.display = 'none';
   $('start').classList.remove('hidden');
+} else if (deviceToken) {
+  // Permanent home-screen reconnect: the saved device token authenticates
+  // over wss:// with no PIN. Only an explicit rejection (close 4001) sends
+  // this phone back to the PIN / QR screen.
+  pairingPin = null;
+  $('pair').style.display = 'none';
+  $('start').classList.remove('hidden');
 } else {
   $('pair').style.display = 'flex';
   $('start').classList.add('hidden');
@@ -3709,9 +3755,10 @@ if (savedRemoteIp) {
   }
 }
 renderEls(); renderBar(); renderDesk(); renderCanvasTools(); renderStatus();
-// QR / saved-PIN launch: connect right away so the Start screen shows Ready (green)
-// without waiting for a tap on Start.
-if (savedPin) connectWS();
+// QR / saved-PIN launch, or a trusted home-screen PWA reconnect: connect
+// right away so the Start screen shows Ready (green) without waiting for a
+// tap on Start.
+if (savedPin || deviceToken) connectWS();
 if (mode === 'canvas') requestAnimationFrame(updateCanvasBox);
 if (!(window.navigator.standalone || window.matchMedia('(display-mode: standalone)').matches || window.matchMedia('(display-mode: fullscreen)').matches)) $('startTip').hidden = false;
 requestAnimationFrame(flush);

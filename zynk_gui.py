@@ -153,6 +153,10 @@ class ZynkApp(tk.Tk):
             side="left", expand=True, fill="x"
         )
         tk.Frame(secondary, bg=BG, width=8).pack(side="left")
+        self._button(secondary, "Forget phones", self.forget_phones, accent=False).pack(
+            side="left", expand=True, fill="x"
+        )
+        tk.Frame(secondary, bg=BG, width=8).pack(side="left")
         self._button(secondary, "Quit", self.quit_app, accent=False).pack(
             side="left", expand=True, fill="x"
         )
@@ -172,7 +176,7 @@ class ZynkApp(tk.Tk):
 
         tk.Label(
             outer,
-            text="Phone and PC must be on the same Wi-Fi.\nAccept the certificate warning, then enter the PIN.",
+            text="Phone and PC must be on the same Wi-Fi.\nPair once - the phone's home-screen app reconnects by itself.",
             bg=BG, fg=MUTED, font=(FONT, 8), justify="center",
         ).pack(side="bottom", pady=(8, 0))
 
@@ -346,6 +350,12 @@ class ZynkApp(tk.Tk):
         self.info = server.build_pairing(self.pin)
         self._refresh_pairing()
         self.status_label.configure(text="New PIN ready", fg=ACCENT)
+        self.after(1800, self._reset_status)
+
+    def forget_phones(self):
+        """Revoke every trusted phone; they fall back to the PIN / QR screen."""
+        server.revoke_trusted_devices()
+        self.status_label.configure(text="Trusted phones forgotten", fg=ACCENT)
         self.after(1800, self._reset_status)
 
     def quit_app(self):

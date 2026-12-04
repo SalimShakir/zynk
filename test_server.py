@@ -4,7 +4,8 @@ import json
 
 # Start the server background
 async def start():
-    server.start_background(pairing_pin=None)
+    pin = server.PAIRING_PIN or server.new_pin()
+    server.start_background(pairing_pin=pin)
     print('Server started')
     # Give it a moment
     await asyncio.sleep(2)
