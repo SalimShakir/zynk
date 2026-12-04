@@ -21,6 +21,8 @@ import tempfile
 import urllib.request
 import hashlib
 
+from version import __version__
+
 IS_WINDOWS = sys.platform == "win32"
 IS_LINUX = sys.platform.startswith("linux")
 
