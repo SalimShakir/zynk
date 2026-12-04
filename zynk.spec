@@ -1,31 +1,59 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""PyInstaller build definition for Zynk (folder build + installer payload)."""
+"""PyInstaller build definition for Zynk (folder build + installer payload).
 
-from PyInstaller.utils.hooks import collect_data_files
+Portable across Windows, Linux and macOS. On macOS the COLLECT output is
+wrapped in a .app bundle; on Windows it is the Inno Setup payload.
+"""
+
+import os
+import sys
+
+from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 
 datas = [
     ("index.html", "."),
     ("manifest.json", "."),
     ("jsqr.min.js", "."),
     ("icons", "icons"),
-    ("zynk.ico", "."),
 ]
 
-# vgamepad loads ViGEmClient.dll by path and ships the ViGEmBus driver MSI.
-datas += collect_data_files("vgamepad", includes=["**/*.dll", "**/*.msi"])
+hiddenimports = [
+    "server",
+    "zynk_gui",
+    "updater",
+    "version",
+    "qrcode.image.pil",
+]
+
+if sys.platform == "win32":
+    datas.append(("zynk.ico", "."))
+    # vgamepad loads ViGEmClient.dll by path and ships the ViGEmBus driver MSI.
+    # It is not installed on Windows ARM64 (no ViGEmBus ARM64 driver).
+    try:
+        datas += collect_data_files("vgamepad", includes=["**/*.dll", "**/*.msi"])
+    except Exception:
+        pass
+else:
+    # Native keyboard/mouse backend on Linux and macOS.
+    try:
+        hiddenimports += collect_submodules("pynput")
+    except Exception:
+        pass
+
+icon = None
+version = None
+if sys.platform == "win32":
+    icon = "zynk.ico"
+    version = "version_info.txt"
+elif sys.platform == "darwin" and os.path.exists("zynk.icns"):
+    icon = "zynk.icns"
 
 a = Analysis(
     ["zynk.py"],
     pathex=[],
     binaries=[],
     datas=datas,
-    hiddenimports=[
-        "server",
-        "zynk_gui",
-        "updater",
-        "version",
-        "qrcode.image.pil",
-    ],
+    hiddenimports=hiddenimports,
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
@@ -55,8 +83,8 @@ exe_gui = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
-    icon="zynk.ico",
-    version="version_info.txt",
+    icon=icon,
+    version=version,
 )
 
 # Troubleshooting build: shows the URL/PIN/QR in a console window.
@@ -78,8 +106,8 @@ exe_console = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
-    icon="zynk.ico",
-    version="version_info.txt",
+    icon=icon,
+    version=version,
 )
 
 coll = COLLECT(
@@ -92,3 +120,17 @@ coll = COLLECT(
     upx_exclude=[],
     name="Zynk",
 )
+
+if sys.platform == "darwin":
+    app = BUNDLE(
+        coll,
+        name="Zynk.app",
+        icon=icon,
+        bundle_identifier="com.zynk.receiver",
+        info_plist={
+            "CFBundleName": "Zynk",
+            "CFBundleDisplayName": "Zynk Receiver",
+            "NSHighResolutionCapable": True,
+            "LSMinimumSystemVersion": "11.0",
+        },
+    )

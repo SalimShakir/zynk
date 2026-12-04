@@ -8,7 +8,15 @@ venv/
 # PyInstaller / build output
 build/
 dist/
+dist-portable/
+build-portable/
 *.spec.bak
+Zynk.iconset/
+zynk.icns
+*.dmg
+*.deb
+Zynk-*.tar.gz
+Zynk-*.zip
 
 # Local TLS certificate and generated pairing images
 cert.pem

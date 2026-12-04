@@ -1,23 +1,45 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""PyInstaller definition for the portable single-file Zynk.exe (GUI)."""
+"""PyInstaller definition for the portable single-file Zynk (GUI)."""
 
-from PyInstaller.utils.hooks import collect_data_files
+import os
+import sys
+
+from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 
 datas = [
     ("index.html", "."),
     ("manifest.json", "."),
     ("jsqr.min.js", "."),
     ("icons", "icons"),
-    ("zynk.ico", "."),
 ]
-datas += collect_data_files("vgamepad", includes=["**/*.dll", "**/*.msi"])
+hiddenimports = ["server", "zynk_gui", "updater", "version", "qrcode.image.pil"]
+
+if sys.platform == "win32":
+    datas.append(("zynk.ico", "."))
+    try:
+        datas += collect_data_files("vgamepad", includes=["**/*.dll", "**/*.msi"])
+    except Exception:
+        pass
+else:
+    try:
+        hiddenimports += collect_submodules("pynput")
+    except Exception:
+        pass
+
+icon = None
+version = None
+if sys.platform == "win32":
+    icon = "zynk.ico"
+    version = "version_info.txt"
+elif sys.platform == "darwin" and os.path.exists("zynk.icns"):
+    icon = "zynk.icns"
 
 a = Analysis(
     ["zynk.py"],
     pathex=[],
     binaries=[],
     datas=datas,
-    hiddenimports=["server", "zynk_gui", "updater", "version", "qrcode.image.pil"],
+    hiddenimports=hiddenimports,
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
@@ -47,6 +69,20 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
-    icon="zynk.ico",
-    version="version_info.txt",
+    icon=icon,
+    version=version,
 )
+
+if sys.platform == "darwin":
+    app = BUNDLE(
+        exe,
+        name="Zynk.app",
+        icon=icon,
+        bundle_identifier="com.zynk.receiver",
+        info_plist={
+            "CFBundleName": "Zynk",
+            "CFBundleDisplayName": "Zynk Receiver",
+            "NSHighResolutionCapable": True,
+            "LSMinimumSystemVersion": "11.0",
+        },
+    )

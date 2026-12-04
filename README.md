@@ -4,7 +4,7 @@
 [![release](https://img.shields.io/github/v/release/SalimShakir/zynk)](https://github.com/SalimShakir/zynk/releases/latest)
 [![website](https://img.shields.io/badge/website-live-34d399)](https://salimshakir.github.io/zynk/)
 
-Use your phone as a wireless gamepad, gyro controller, mouse, pen tablet, or keyboard on Windows. Connect up to four phones for local co-op.
+Use your phone as a wireless gamepad, gyro controller, mouse, pen tablet, or keyboard on Windows, Linux, or macOS. Connect up to four phones for local co-op.
 
 Zynk runs a small HTTPS server on your PC. Open the pairing page on your phone, scan the QR code (or enter the PIN), and your phone becomes an input device over your local Wi-Fi. A bundled ViGEmBus driver exposes a virtual Xbox 360 controller to Windows.
 
@@ -20,6 +20,13 @@ Zynk runs a small HTTPS server on your PC. Open the pairing page on your phone, 
 Windows 10/11, 64-bit.
 
 > The current build is unsigned, so Windows SmartScreen may warn the first time. Click **More info → Run anyway**. See [SIGNING.md](SIGNING.md) if you want to sign your own builds.
+
+### Linux, Windows ARM64 and macOS
+
+The [build workflow](.github/workflows/build.yml) produces Linux (x64/ARM64), Windows ARM64, and macOS (Intel/Apple Silicon) artifacts. See [BUILDING.md](BUILDING.md) for the platform limits:
+
+- **Linux** has full gamepad support (`uinput`) plus keyboard/mouse.
+- **macOS** and **Windows ARM64** are keyboard/mouse only, because there is no virtual-gamepad driver for those platforms.
 
 ## How it works
 

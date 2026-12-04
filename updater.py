@@ -16,6 +16,7 @@ import hashlib
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import urllib.request
 
@@ -41,6 +42,9 @@ def _config_dir():
 
 
 def manifest_url():
+    # Updates are delivered as an Inno Setup .exe installer (Windows only).
+    if sys.platform != "win32":
+        return ""
     env = os.environ.get("ZYNK_UPDATE_URL", "").strip()
     if env:
         return env

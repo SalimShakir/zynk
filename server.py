@@ -14,9 +14,17 @@ import threading
 import time
 import qrcode
 from aiohttp import web
-import vgamepad as vg
 
-if sys.platform == "win32":
+try:
+    import vgamepad as vg
+except Exception:  # macOS has no vgamepad build; Linux may miss uinput
+    vg = None
+
+IS_WINDOWS = sys.platform == "win32"
+IS_MACOS = sys.platform == "darwin"
+HAS_VGAMEPAD = vg is not None
+
+if IS_WINDOWS:
     try:
         ctypes.windll.shcore.SetProcessDpiAwareness(2)  # PROCESS_PER_MONITOR_DPI_AWARE
     except Exception:
@@ -27,11 +35,23 @@ if sys.platform == "win32":
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
+
+def user_data_dir():
+    """Writable per-user folder for the TLS cert and generated QR images."""
+    if IS_WINDOWS:
+        base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
+    elif IS_MACOS:
+        base = os.path.join(os.path.expanduser("~"), "Library", "Application Support")
+    else:
+        base = os.environ.get("XDG_DATA_HOME") or os.path.join(os.path.expanduser("~"), ".local", "share")
+    return os.path.join(base, "Zynk")
+
+
 # When frozen into a single .exe, bundled files live in a read-only temp folder.
 # Keep generated files (TLS cert, QR images) in a writable per-user folder.
 if getattr(sys, "frozen", False):
     RESOURCE_DIR = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(sys.executable)))
-    DATA_DIR = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "Zynk")
+    DATA_DIR = user_data_dir()
 else:
     RESOURCE_DIR = BASE_DIR
     DATA_DIR = BASE_DIR
@@ -143,9 +163,33 @@ def ensure_ssl_cert(cert_file="cert.pem", key_file="key.pem", base_dir=None):
     return cert_file, key_file
 
 
-# ---------------------------------------------------------------- Win32 input
-user32 = ctypes.windll.user32
+# ---------------------------------------------------------------- Native input
+# Windows uses SendInput via ctypes; Linux/macOS use pynput (installed only on
+# those platforms, see requirements.txt). The pynput controller is created
+# lazily so importing the server never requires a display.
+user32 = ctypes.windll.user32 if IS_WINDOWS else None
 PUL = ctypes.POINTER(ctypes.c_ulong)
+
+_PYNPUT_MOUSE = None
+_PYNPUT_KEYBOARD = None
+_PYNPUT_TRIED = False
+
+
+def _pynput_controllers():
+    """Return (mouse, keyboard) pynput controllers, or (None, None)."""
+    global _PYNPUT_MOUSE, _PYNPUT_KEYBOARD, _PYNPUT_TRIED
+    if IS_WINDOWS:
+        return None, None
+    if not _PYNPUT_TRIED:
+        _PYNPUT_TRIED = True
+        try:
+            from pynput import keyboard, mouse
+
+            _PYNPUT_MOUSE = mouse.Controller()
+            _PYNPUT_KEYBOARD = keyboard.Controller()
+        except Exception as exc:
+            print(f"[!] Native keyboard/mouse backend unavailable: {exc!r}")
+    return _PYNPUT_MOUSE, _PYNPUT_KEYBOARD
 
 
 class MouseInput(ctypes.Structure):
@@ -186,19 +230,76 @@ def send_input(itype, ii):
     user32.SendInput(1, ctypes.pointer(x), ctypes.sizeof(x))
 
 
-_SCREEN_W = user32.GetSystemMetrics(0) or 1920
-_SCREEN_H = user32.GetSystemMetrics(1) or 1080
+def _non_windows_screen_size():
+    """Best-effort primary display size for Linux/macOS (no Tk threading)."""
+    if IS_MACOS:
+        try:
+            class CGPoint(ctypes.Structure):
+                _fields_ = [("x", ctypes.c_double), ("y", ctypes.c_double)]
+
+            class CGSize(ctypes.Structure):
+                _fields_ = [("width", ctypes.c_double), ("height", ctypes.c_double)]
+
+            class CGRect(ctypes.Structure):
+                _fields_ = [("origin", CGPoint), ("size", CGSize)]
+
+            framework = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics"
+            cg = ctypes.cdll.LoadLibrary(framework)
+            cg.CGMainDisplayID.restype = ctypes.c_uint32
+            cg.CGDisplayBounds.argtypes = [ctypes.c_uint32]
+            cg.CGDisplayBounds.restype = CGRect
+            bounds = cg.CGDisplayBounds(cg.CGMainDisplayID())
+            # CGDisplayBounds is in points, matching Quartz mouse coordinates.
+            return int(bounds.size.width), int(bounds.size.height)
+        except Exception:
+            return 1920, 1080
+
+    # Linux: xrandr covers X11 (including XWayland).
+    try:
+        import re
+
+        out = subprocess.run(
+            ["xrandr", "--current"], capture_output=True, text=True, timeout=3
+        )
+        for line in out.stdout.splitlines():
+            if " connected" not in line:
+                continue
+            for part in line.split():
+                match = re.match(r"^(\d+)x(\d+)\+", part)
+                if match:
+                    return int(match.group(1)), int(match.group(2))
+    except Exception:
+        pass
+    return 1920, 1080
+
+
+if IS_WINDOWS:
+    _SCREEN_W = user32.GetSystemMetrics(0) or 1920
+    _SCREEN_H = user32.GetSystemMetrics(1) or 1080
+else:
+    _SCREEN_W, _SCREEN_H = 1920, 1080
 
 
 def refresh_screen_size():
     global _SCREEN_W, _SCREEN_H
-    _SCREEN_W = user32.GetSystemMetrics(0) or 1920
-    _SCREEN_H = user32.GetSystemMetrics(1) or 1080
+    if IS_WINDOWS:
+        _SCREEN_W = user32.GetSystemMetrics(0) or 1920
+        _SCREEN_H = user32.GetSystemMetrics(1) or 1080
+    else:
+        _SCREEN_W, _SCREEN_H = _non_windows_screen_size()
     return _SCREEN_W, _SCREEN_H
 
 
 def move_mouse_raw(dx: int, dy: int):
     if dx == 0 and dy == 0:
+        return
+    if not IS_WINDOWS:
+        mouse, _ = _pynput_controllers()
+        if mouse is not None:
+            try:
+                mouse.move(int(dx), int(dy))
+            except Exception:
+                pass
         return
     extra = ctypes.c_ulong(0)
     ii_ = Input_I()
@@ -208,6 +309,20 @@ def move_mouse_raw(dx: int, dy: int):
 
 def move_mouse_abs(nx: float, ny: float):
     """Move cursor to normalized primary-screen coordinates (0..1, 0..1)."""
+    if not IS_WINDOWS:
+        mouse, _ = _pynput_controllers()
+        if mouse is not None:
+            try:
+                # Cached by refresh_screen_size() on connect; avoid running
+                # xrandr on every pen/mouse event.
+                width, height = _SCREEN_W, _SCREEN_H
+                mouse.position = (
+                    int(max(0.0, min(1.0, float(nx))) * max(1, width - 1)),
+                    int(max(0.0, min(1.0, float(ny))) * max(1, height - 1)),
+                )
+            except Exception:
+                pass
+        return
     ax = int(max(0.0, min(1.0, float(nx))) * 65535)
     ay = int(max(0.0, min(1.0, float(ny))) * 65535)
     extra = ctypes.c_ulong(0)
@@ -296,6 +411,8 @@ class PenInjector:
         self.handle = None
         self.in_contact = False
         self.available = False
+        if not IS_WINDOWS:
+            return
         try:
             create_fn = user32.CreateSyntheticPointerDevice
             create_fn.argtypes = [ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32]
@@ -378,6 +495,22 @@ MOUSEEVENTF_HWHEEL = 0x1000
 
 
 def mouse_button(btn: str, down: bool):
+    if not IS_WINDOWS:
+        mouse, _ = _pynput_controllers()
+        if mouse is not None:
+            try:
+                from pynput.mouse import Button
+
+                button = {
+                    "left": Button.left,
+                    "right": Button.right,
+                    "middle": Button.middle,
+                }.get(btn)
+                if button is not None:
+                    (mouse.press if down else mouse.release)(button)
+            except Exception:
+                pass
+        return
     flags = MOUSE_FLAGS.get((btn, down))
     if flags is None:
         return
@@ -390,6 +523,16 @@ def mouse_button(btn: str, down: bool):
 def mouse_wheel(amount: int, horizontal: bool = False):
     """amount is in 1/120 notch units; positive = up / right."""
     if amount == 0:
+        return
+    if not IS_WINDOWS:
+        mouse, _ = _pynput_controllers()
+        if mouse is not None:
+            try:
+                clicks = int(round(amount / 120.0))
+                if clicks:
+                    mouse.scroll(clicks if horizontal else 0, 0 if horizontal else clicks)
+            except Exception:
+                pass
         return
     extra = ctypes.c_ulong(0)
     ii_ = Input_I()
@@ -411,8 +554,59 @@ EXTENDED_KEYS = {
 }
 
 
+_SPECIAL_VK = {
+    0x08: "backspace", 0x09: "tab", 0x0D: "enter",
+    0x10: "shift", 0xA0: "shift", 0xA1: "shift",
+    0x11: "ctrl", 0xA2: "ctrl", 0xA3: "ctrl",
+    0x12: "alt", 0xA4: "alt", 0xA5: "alt",
+    0x13: "pause", 0x14: "caps_lock", 0x1B: "esc", 0x20: "space",
+    0x21: "page_up", 0x22: "page_down", 0x23: "end", 0x24: "home",
+    0x25: "left", 0x26: "up", 0x27: "right", 0x28: "down",
+    0x2C: "print_screen", 0x2D: "insert", 0x2E: "delete",
+    0x5B: "cmd", 0x5C: "cmd", 0x5D: "menu",
+    0x90: "num_lock", 0x91: "scroll_lock",
+    0xAD: "media_volume_mute", 0xAE: "media_volume_down", 0xAF: "media_volume_up",
+    0xB0: "media_next", 0xB1: "media_previous", 0xB3: "media_play_pause",
+}
+_SPECIAL_VK.update({0x70 + i: f"f{i + 1}" for i in range(12)})
+
+_VK_CHARS = {
+    0xBA: ";", 0xBB: "=", 0xBC: ",", 0xBD: "-", 0xBE: ".", 0xBF: "/",
+    0xC0: "`", 0xDB: "[", 0xDC: "\\", 0xDD: "]", 0xDE: "'", 0xE2: "\\",
+    0x6A: "*", 0x6B: "+", 0x6D: "-", 0x6E: ".", 0x6F: "/",
+}
+
+
+def _pynput_key_for_vk(vk):
+    """Translate a Windows virtual-key code to a pynput key (Linux/macOS)."""
+    from pynput.keyboard import Key, KeyCode
+
+    name = _SPECIAL_VK.get(vk)
+    if name:
+        key = getattr(Key, name, None)
+        if key is not None:
+            return key
+    if 0x41 <= vk <= 0x5A:  # A-Z
+        return KeyCode.from_char(chr(vk).lower())
+    if 0x30 <= vk <= 0x39:  # 0-9
+        return KeyCode.from_char(chr(vk))
+    if vk in _VK_CHARS:
+        return KeyCode.from_char(_VK_CHARS[vk])
+    return None
+
+
 def press_key(vk: int, down: bool):
     vk = int(vk) & 0xFF
+    if not IS_WINDOWS:
+        _, keyboard = _pynput_controllers()
+        if keyboard is not None:
+            try:
+                key = _pynput_key_for_vk(vk)
+                if key is not None:
+                    (keyboard.press if down else keyboard.release)(key)
+            except Exception:
+                pass
+        return
     scan = user32.MapVirtualKeyW(vk, 0)  # real scan code -> works in games that ignore VK-only input
     flags = 0
     if vk in EXTENDED_KEYS:
@@ -424,6 +618,14 @@ def press_key(vk: int, down: bool):
 
 def type_text(text: str):
     """Type arbitrary unicode text (works for normal apps; games usually ignore it)."""
+    if not IS_WINDOWS:
+        _, keyboard = _pynput_controllers()
+        if keyboard is not None:
+            try:
+                keyboard.type(text)
+            except Exception:
+                pass
+        return
     for ch in text:
         if ch == "\n":
             press_key(0x0D, True)
@@ -440,9 +642,20 @@ def type_text(text: str):
 
 
 # ------------------------------------------------------------------- Gamepad
-B = vg.XUSB_BUTTON
+B = vg.XUSB_BUTTON if HAS_VGAMEPAD else None
 
 MAX_PLAYERS = 4
+
+
+class _NullPad:
+    """Stand-in when no virtual-pad backend exists (macOS, or missing driver).
+
+    Every gamepad method becomes a no-op so keyboard/mouse/pen input still
+    works and phones can still connect.
+    """
+
+    def __getattr__(self, _name):
+        return lambda *args, **kwargs: None
 
 
 class _PadSlot:
@@ -459,7 +672,18 @@ class _PadSlot:
         """Create the virtual pad lazily, and route rumble to its phone."""
         if self.pad is not None:
             return self.pad
-        pad = vg.VX360Gamepad()
+        if not HAS_VGAMEPAD:
+            print("[!] vgamepad is not available on this platform; gamepad input disabled")
+            self.pad = _NullPad()
+            return self.pad
+        try:
+            pad = vg.VX360Gamepad()
+        except Exception:
+            if IS_WINDOWS:
+                raise
+            print("[!] Could not create a uinput gamepad (check /dev/uinput permissions); gamepad input disabled")
+            self.pad = _NullPad()
+            return self.pad
 
         def on_rumble(client, target, large_motor, small_motor, led_number, user_data, _slot=self):
             ws = _slot.ws
@@ -498,7 +722,7 @@ class _PadSlot:
 
 _SLOTS = [_PadSlot(i) for i in range(MAX_PLAYERS)]
 
-BUTTON_MAP = {
+BUTTON_MAP = {} if B is None else {
     "A": B.XUSB_GAMEPAD_A,
     "B": B.XUSB_GAMEPAD_B,
     "X": B.XUSB_GAMEPAD_X,
@@ -791,7 +1015,7 @@ async def ws_handler(request):
     try:
         slot = _acquire_slot(ws, asyncio.get_running_loop())
     except Exception as exc:
-        print(f"[!] Could not create the virtual gamepad (is ViGEmBus installed?): {exc!r}")
+        print(f"[!] Could not create the virtual gamepad: {exc!r}")
         await ws.close()
         return ws
     if slot is None:

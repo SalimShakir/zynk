@@ -1,16 +1,21 @@
 """Zynk launcher.
 
-Used as the entry point for the packaged Zynk.exe. It makes sure the
+Used as the entry point for the packaged app. On Windows it makes sure the
 ViGEmBus virtual-controller driver is present (bundled MSI, installed with
 UAC) before importing the server, because importing vgamepad connects to
-the driver immediately.
+the driver immediately. On Linux/macOS it starts the server/GUI directly.
 """
 
 import ctypes
 import importlib.util
 import os
+import platform
 import subprocess
 import sys
+
+IS_WINDOWS = sys.platform == "win32"
+# ViGEmBus (the virtual-controller driver) has no ARM64 build.
+IS_WINDOWS_ARM = IS_WINDOWS and platform.machine().lower() in ("arm64", "aarch64")
 
 APP_TITLE = "Zynk Receiver"
 DRIVER_SYS = os.path.join(
@@ -258,6 +263,8 @@ def ensure_driver():
 
 def _attach_console():
     """Give the windowed exe a console for --console troubleshooting mode."""
+    if not IS_WINDOWS:
+        return
     try:
         if sys.stdout is None or sys.stderr is None:
             ctypes.windll.kernel32.AllocConsole()
@@ -281,18 +288,19 @@ def main():
     if console_mode:
         _attach_console()
 
-    if "--install-driver" in sys.argv[1:]:
-        sys.exit(install_driver())
+    if IS_WINDOWS and not IS_WINDOWS_ARM:
+        if "--install-driver" in sys.argv[1:]:
+            sys.exit(install_driver())
 
-    if not ensure_driver():
-        _show_error(
-            APP_TITLE,
-            "\n".join(MESSAGES) + f"\n\nYou can also install the driver manually from:\n{VIGEM_URL}",
-            console_mode,
-        )
-        sys.exit(1)
+        if not ensure_driver():
+            _show_error(
+                APP_TITLE,
+                "\n".join(MESSAGES) + f"\n\nYou can also install the driver manually from:\n{VIGEM_URL}",
+                console_mode,
+            )
+            sys.exit(1)
 
-    ensure_firewall_rule()
+        ensure_firewall_rule()
 
     try:
         if console_mode:
