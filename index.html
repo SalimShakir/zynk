@@ -1200,12 +1200,16 @@ function haptic() {
   try { if (navigator.vibrate) { navigator.vibrate(8); return; } hapLabel.click(); } catch (e) {}
 }
 let wakeLock = null;
-async function setWake() {
+async function setWake(force) {
+  // force = first touch or return to foreground: ask even before Start.
   try {
-    if (!S.keepAwake || !started || !('wakeLock' in navigator)) { if (wakeLock) { await wakeLock.release(); wakeLock = null; } return; }
+    if (!S.keepAwake || (!started && !force) || !('wakeLock' in navigator)) { if (wakeLock) { await wakeLock.release(); wakeLock = null; } return; }
     if (!wakeLock) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; }); }
   } catch (e) {}
 }
+// Ask for the screen wake lock on the very first touch (some phones only
+// grant it from a user gesture); it is re-acquired on visibilitychange.
+document.addEventListener('touchstart', () => setWake(true), { once: true, passive: true });
 
 /* ================================================================
    WebSocket
@@ -1255,81 +1259,73 @@ function connectWS() {
   wsState = 'connecting'; renderStatus();
   // The app is always served by the PC that runs Zynk, so the socket is
   // same-origin. Remote pairing opens that PC's address in the first place.
-  const host = location.host;
-  // Try WSS first (if served over HTTPS), then fall back to WS (unencrypted) if needed.
-  // This handles cases where the self-signed SSL cert is not trusted by the phone browser.
-  const isSecure = location.protocol === 'https:';
-  let firstProto = isSecure ? 'wss:' : 'ws:';
-  let altProto = isSecure ? 'ws:' : 'wss:';
-  let triedFirst = false;
-
-  function attemptConnect(proto, isFirstTry) {
-    if (!isFirstTry && triedFirst) return; // already tried both
-    triedFirst = true;
-    let url = proto + '//' + host + '/ws';
-    if (pairingPin) url += '?pin=' + encodeURIComponent(pairingPin);
-    let sock;
-    try { sock = new WebSocket(url); } catch (e) {
-      if (isFirstTry) attemptConnect(altProto, false); // fallback
-      else wsState = 'off'; renderStatus();
-      return;
-    }
-    ws = sock;
-    sock.onopen = () => {
-      // Handshake accepted (so the PIN was right). Stay "Connecting" until the
-      // server's hello arrives and confirms we own a pad slot.
-      wsRetry = 0; paired = true;
-    };
-    sock.onmessage = ev => {
-      try {
-        const m = JSON.parse(ev.data);
-        if (m.t === 'pong') { rtt = Math.round(performance.now() - m.ts); renderStatus(); }
-        else if (m.t === 'hello') {
-          if (m.full) {
-            slotFull = true;
-            if (!fullWarned) {
-              fullWarned = true;
-              toast('All 4 controller slots are in use — retrying…', 4200);
+  // Match the page scheme: WSS on HTTPS, plain WS on HTTP (a secure page can
+  // never open an insecure socket, so no cross-scheme fallback is possible).
+  const url = (location.protocol === 'https:' ? 'wss:' : 'ws:') + '//' + location.host + '/ws'
+    + (pairingPin ? '?pin=' + encodeURIComponent(pairingPin) : '');
+  let sock;
+  try { sock = new WebSocket(url); } catch (e) {
+    wsState = 'off'; renderStatus();
+    return;
+  }
+  ws = sock;
+  sock.onopen = () => {
+    // Handshake accepted (so the PIN was right). Stay "Connecting" until the
+    // server's hello arrives and confirms we own a pad slot.
+    wsRetry = 0; paired = true;
+  };
+  sock.onmessage = ev => {
+    try {
+      const m = JSON.parse(ev.data);
+      if (m.t === 'pong') { rtt = Math.round(performance.now() - m.ts); renderStatus(); }
+      else if (m.t === 'hello') {
+        if (m.full) {
+          slotFull = true;
+          if (!fullWarned) {
+            fullWarned = true;
+            toast('All 4 controller slots are in use — retrying…', 4200);
+          }
+          try { sock.close(); } catch (e) {}
+        } else {
+          fullWarned = false;
+          wsState = 'live'; renderStatus(); startPing();
+          send({ t: 'cfg', coop: !!S.coop });
+          if (paused) send({ t: 'p', p: true });
+          if (m.ar) { pcAspect = m.ar; if (typeof updateCanvasBox === 'function') updateCanvasBox(); }
+          if (typeof m.slot === 'number') {
+            playerSlot = m.slot;
+            if (m.slot > 0 && !S.coop) {
+              // Extra phones are controllers by default so they never fight
+              // over the shared mouse cursor.
+              S.coop = true;
+              saveS();
+              applyCoop();
+              toast('Connected as P' + (m.slot + 1) + ' — Co-op pad on', 3800);
             }
-            try { sock.close(); } catch (e) {}
-          } else {
-            fullWarned = false;
-            wsState = 'live'; renderStatus(); startPing();
-            send({ t: 'cfg', coop: !!S.coop });
-            if (paused) send({ t: 'p', p: true });
-            if (m.ar) { pcAspect = m.ar; if (typeof updateCanvasBox === 'function') updateCanvasBox(); }
-            if (typeof m.slot === 'number') {
-              playerSlot = m.slot;
-              if (m.slot > 0 && !S.coop) {
-                // Extra phones are controllers by default so they never fight
-                // over the shared mouse cursor.
-                S.coop = true;
-                saveS();
-                applyCoop();
-                toast('Connected as P' + (m.slot + 1) + ' — Co-op pad on', 3800);
-              }
-              updatePlayerTag();
-            }
+            updatePlayerTag();
           }
         }
-        else if (m.t === 'rumble' && S.haptics && navigator.vibrate) {
-          const amp = Math.max(m.l || 0, m.s || 0);
-          if (amp > 10) navigator.vibrate(Math.round(12 + (amp / 255) * 45));
-        }
-      } catch (e) {}
-    };
-    sock.onclose = () => {
-      if (ws !== sock) return;
-      releaseOnLifecycle(); // release held buttons / turbo timers (socket already closed)
-      stopPing(); wsState = 'off'; rtt = null; renderStatus();
-      if (slotFull) { ws = null; wsTimer = setTimeout(connectWS, 6000); return; }
-      if (!paired) { try { sessionStorage.removeItem('zynkPin'); } catch (e) {} $('pairErr').style.display = 'block'; $('pair').style.display = 'flex'; $('start').classList.add('hidden'); }
-      else { wsRetry++; wsTimer = setTimeout(connectWS, Math.min(3500, 400 * wsRetry)); }
-    };
-    sock.onerror = () => { try { sock.close(); } catch (e) {}; if (!paired) { try { sessionStorage.removeItem('zynkPin'); } catch (e) {} clearTimeout(wsTimer); wsState = 'off'; renderStatus(); ws = null; $('pairErr').style.display = 'block'; $('pair').style.display = 'flex'; $('start').classList.add('hidden'); } };
-  }
-
-  attemptConnect(firstProto, true);
+      }
+      else if (m.t === 'rumble' && S.haptics) {
+        // Guarded: iOS Safari has no navigator.vibrate and must not error.
+        try {
+          if (navigator.vibrate) {
+            const amp = Math.max(m.l || 0, m.s || 0);
+            if (amp > 10) navigator.vibrate(Math.round(12 + (amp / 255) * 45));
+          }
+        } catch (e) {}
+      }
+    } catch (e) {}
+  };
+  sock.onclose = () => {
+    if (ws !== sock) return;
+    releaseOnLifecycle(); // release held buttons / turbo timers (socket already closed)
+    stopPing(); wsState = 'off'; rtt = null; renderStatus();
+    if (slotFull) { ws = null; wsTimer = setTimeout(connectWS, 6000); return; }
+    if (!paired) { try { sessionStorage.removeItem('zynkPin'); } catch (e) {} $('pairErr').style.display = 'block'; $('pair').style.display = 'flex'; $('start').classList.add('hidden'); }
+    else { wsRetry++; wsTimer = setTimeout(connectWS, Math.min(3500, 400 * wsRetry)); }
+  };
+  sock.onerror = () => { try { sock.close(); } catch (e) {}; if (!paired) { try { sessionStorage.removeItem('zynkPin'); } catch (e) {} clearTimeout(wsTimer); wsState = 'off'; renderStatus(); ws = null; $('pairErr').style.display = 'block'; $('pair').style.display = 'flex'; $('start').classList.add('hidden'); } };
 }
 function startPing() { stopPing(); pingTimer = setInterval(() => send({ t: 'ping', ts: performance.now() }), 1500); send({ t: 'ping', ts: performance.now() }); }
 function stopPing() { clearInterval(pingTimer); }
@@ -3296,7 +3292,7 @@ if (window.visualViewport) {
 window.addEventListener('resize', syncZoomReset);
 setTimeout(syncZoomReset, 250);
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) { releaseAll(); } else { setWake(); if (started) connectWS(); }
+  if (document.hidden) { releaseAll(); } else { setWake(true); if (started) connectWS(); }
 });
 window.addEventListener('pagehide', releaseAll);
 function onResize() {
@@ -3509,12 +3505,12 @@ function parseQr(raw) {
   if (!raw) return null;
   const s = String(raw);
   const pin = extractPin(s);
-  let host = null;
+  let host = null, scheme = null, port = '';
   try {
     const u = new URL(s);
-    if (u.hostname) host = u.hostname;
+    if (u.hostname) { host = u.hostname; scheme = u.protocol; port = u.port; }
   } catch (e) {}
-  return { pin, host };
+  return { pin, host, scheme, port };
 }
 function applyQrMode(host) {
   const clean = sanitizeRemoteHost(host);
@@ -3598,12 +3594,14 @@ async function startQrScan() {
         haptic();
         const clean = sanitizeRemoteHost(parsed.host);
         if (clean && clean !== location.hostname) {
-          // Load the app straight from that PC. Opening a self-signed wss://
-          // socket from another origin is blocked by most phones; a normal
-          // top-level navigation works after accepting the certificate.
+          // Load the app straight from that PC, keeping the QR's scheme
+          // (https with the wildcard cert, http for the no-cert fallback)
+          // and port so the redirect always matches what that PC serves.
           toast('Opening ' + clean + '…', 1600);
           setTimeout(() => {
-            location.href = 'https://' + clean + ':8000/?pin=' + encodeURIComponent(parsed.pin);
+            const proto = parsed.scheme === 'http:' ? 'http:' : 'https:';
+            const portSuffix = parsed.port ? ':' + parsed.port : '';
+            location.href = proto + '//' + clean + portSuffix + '/?pin=' + encodeURIComponent(parsed.pin);
           }, 250);
         } else {
           applyQrMode(null);
@@ -3715,7 +3713,7 @@ renderEls(); renderBar(); renderDesk(); renderCanvasTools(); renderStatus();
 // without waiting for a tap on Start.
 if (savedPin) connectWS();
 if (mode === 'canvas') requestAnimationFrame(updateCanvasBox);
-if (!(window.navigator.standalone || window.matchMedia('(display-mode: standalone)').matches)) $('startTip').hidden = false;
+if (!(window.navigator.standalone || window.matchMedia('(display-mode: standalone)').matches || window.matchMedia('(display-mode: fullscreen)').matches)) $('startTip').hidden = false;
 requestAnimationFrame(flush);
 // HUD: collapsible action row (portrait phones). State is remembered.
 (function () {
@@ -3740,6 +3738,18 @@ requestAnimationFrame(flush);
   $('editReset').addEventListener('click', closeMenu);
   document.addEventListener('pointerdown', e => { if (!e.target.closest('#editMenu, #editMoreBtn')) closeMenu(); }, true);
 })();
+
+/* ================================================================
+   Offline PWA: register the service worker that caches the controller
+   shell (HTML/CSS/JS + manifest + icons) so it opens with no Wi-Fi.
+   Secure contexts only (https / localhost); the plain-HTTP fallback
+   just skips it — the page still works normally online.
+================================================================ */
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  });
+}
 </script>
 </body>
 </html>

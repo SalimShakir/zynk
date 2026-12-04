@@ -18,9 +18,13 @@ zynk.icns
 Zynk-*.tar.gz
 Zynk-*.zip
 
-# Local TLS certificate and generated pairing images
+# Local TLS certificates and generated pairing images — never commit key material
 cert.pem
 key.pem
+certs/
+*.crt
+*.key
+*.pem
 qr.png
 qr_remote.png
 qr.png.tmp

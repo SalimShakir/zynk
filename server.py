@@ -1,6 +1,5 @@
 import asyncio
 import ctypes
-import datetime
 import ipaddress
 import json
 import os
@@ -13,12 +12,32 @@ import sys
 import threading
 import time
 import qrcode
+import urllib.request
+from datetime import datetime, timedelta, timezone
 from aiohttp import web
 
 try:
     import vgamepad as vg
 except Exception:  # macOS has no vgamepad build; Linux may miss uinput
     vg = None
+
+# Optional: per-user Let's Encrypt issuance (pure Python, no certbot, no admin
+# rights). Without these packages the dev wildcard cert still works and the
+# server simply falls back to plain HTTP.
+try:
+    import josepy as jose
+    from acme import challenges as acme_challenges
+    from acme import client as acme_client
+    from acme import crypto_util as acme_crypto_util
+    from acme import errors as acme_errors
+    from acme import messages as acme_messages
+    from cryptography import x509 as crypto_x509
+    from cryptography.hazmat.primitives import serialization as crypto_serialization
+    from cryptography.hazmat.primitives.asymmetric import ec as crypto_ec
+    from cryptography.hazmat.primitives.asymmetric import rsa as crypto_rsa
+    HAS_ACME = True
+except Exception:
+    HAS_ACME = False
 
 IS_WINDOWS = sys.platform == "win32"
 IS_MACOS = sys.platform == "darwin"
@@ -37,7 +56,7 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
 
 def user_data_dir():
-    """Writable per-user folder for the TLS cert and generated QR images."""
+    """Writable per-user folder for the generated QR images."""
     if IS_WINDOWS:
         base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
     elif IS_MACOS:
@@ -48,7 +67,7 @@ def user_data_dir():
 
 
 # When frozen into a single .exe, bundled files live in a read-only temp folder.
-# Keep generated files (TLS cert, QR images) in a writable per-user folder.
+# Keep generated files (QR images) in a writable per-user folder.
 if getattr(sys, "frozen", False):
     RESOURCE_DIR = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(sys.executable)))
     DATA_DIR = user_data_dir()
@@ -66,101 +85,353 @@ def get_local_hostname():
     return host if host.endswith(".local") else f"{host}.local"
 
 
-def _cert_has_required_names(cert):
-    """Check expiry and that the SAN covers the current LAN/Tailscale addresses."""
-    from cryptography import x509
+# ------------------------------------------------------------------- TLS
+# Zynk serves real local HTTPS/WSS on the LAN. Certificates come from two
+# places, in this order:
+#   1. ./certs/certificates/_.0009847.xyz.crt/.key — the dev wildcard pair
+#      dropped in manually (find_domain_cert below).
+#   2. A per-user Let's Encrypt certificate for <dashed-ip>.0009847.xyz that
+#      Zynk issues by itself, stored in %LOCALAPPDATA%/Zynk/certs/. Nothing
+#      private ships with the download: the Zynk DNS worker at
+#      https://api.0009847.xyz does the two DNS touches this needs —
+#      POST /register-ip {"ip": ...} keeps <dashed-ip>.0009847.xyz pointed at
+#      the LAN IP, and POST /acme-txt {"sub","token","action"} sets/clears
+#      the DNS-01 TXT record during issuance.
+# Phones then open https://<dashed-ip>.0009847.xyz:<port> with no browser
+# warnings. Without any certificate the server falls back cleanly to plain
+# http://<local-ip>:<port> and upgrades itself once one is issued.
+CERT_DOMAIN = "0009847.xyz"
+PORT = 8000
+API_BASE = "https://api.0009847.xyz"
+ACME_DIRECTORY = "https://acme-v02.api.letsencrypt.org/directory"
+CERT_RENEW_DAYS = 25  # (re)issue once less than this many days remain
+ACME_DNS_WAIT = 5.0   # seconds for the worker's TXT record to propagate
 
-    def utc(value):
-        return value if value.tzinfo else value.replace(tzinfo=datetime.timezone.utc)
-
-    now = datetime.datetime.now(datetime.timezone.utc)
-    not_before = getattr(cert, "not_valid_before_utc", None) or utc(cert.not_valid_before)
-    not_after = getattr(cert, "not_valid_after_utc", None) or utc(cert.not_valid_after)
-    if not (not_before <= now <= not_after):
-        return False
-    try:
-        san = cert.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
-    except x509.ExtensionNotFound:
-        return False
-    have_ips = {str(addr) for addr in san.get_values_for_type(x509.IPAddress)}
-    have_dns = {name.lower() for name in san.get_values_for_type(x509.DNSName)}
-    required_dns = {"mc-gyro.local", "localhost", get_local_hostname()}
-    if not (required_dns <= have_dns and "127.0.0.1" in have_ips):
-        return False
-    # The LAN/Tailscale IPs are deliberately NOT required here: a changed IP must
-    # not regenerate the cert (that would re-trigger the browser warning on every
-    # phone). Phones that use the stable .local name keep working.
-    return True
+_CERT_CACHE = {"at": 0.0, "pair": (None, None)}
 
 
-def ensure_ssl_cert(cert_file="cert.pem", key_file="key.pem", base_dir=None):
-    """Return a usable HTTPS cert/key pair, regenerating it if missing or broken."""
-    base_dir = base_dir or DATA_DIR
-    cert_file = os.path.join(base_dir, cert_file)
-    key_file = os.path.join(base_dir, key_file)
-    if os.path.exists(cert_file) and os.path.exists(key_file):
+def _cert_search_dirs():
+    """Folders that may hold ./certs: the script dir, frozen bundle, exe dir."""
+    dirs = [BASE_DIR, RESOURCE_DIR]
+    if getattr(sys, "frozen", False):
+        dirs.insert(0, os.path.dirname(os.path.abspath(sys.executable)))
+    return list(dict.fromkeys(dirs))
+
+
+def find_domain_cert():
+    """Return (cert_file, key_file) for ./certs/certificates/_.0009847.xyz.*, or (None, None).
+
+    The pair must actually load via the ssl module; a stale or mismatched pair
+    is reported and ignored so the server still comes up on plain HTTP.
+    """
+    now = time.monotonic()
+    if now - _CERT_CACHE["at"] < 2.0:  # same short memo as the Tailscale probe
+        return _CERT_CACHE["pair"]
+    pair = (None, None)
+    for base in _cert_search_dirs():
+        cert_file = os.path.join(base, "certs", "certificates", f"_.{CERT_DOMAIN}.crt")
+        key_file = os.path.join(base, "certs", "certificates", f"_.{CERT_DOMAIN}.key")
+        if not (os.path.isfile(cert_file) and os.path.isfile(key_file)):
+            continue
         try:
             probe = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
             probe.load_cert_chain(cert_file, key_file)
-            from cryptography import x509
+            pair = (cert_file, key_file)
+            break
+        except Exception as exc:
+            print(f"[!] Ignoring unusable TLS cert pair {cert_file}: {exc!r}")
+    _CERT_CACHE["at"] = now
+    _CERT_CACHE["pair"] = pair
+    return pair
 
-            with open(cert_file, "rb") as f:
-                cert = x509.load_pem_x509_certificate(f.read())
-            if _cert_has_required_names(cert):
-                return cert_file, key_file
-        except Exception:
-            pass  # stale, mismatched, expired or corrupt: replace it below
 
-    from cryptography import x509
-    from cryptography.x509.oid import NameOID
-    from cryptography.hazmat.primitives import hashes, serialization
-    from cryptography.hazmat.primitives.asymmetric import rsa
+def make_ssl_context():
+    """TLS context from the best available cert (dev wildcard or per-user),
+    or None when neither exists (plain HTTP)."""
+    cert_file, key_file = tls_cert_pair()
+    if cert_file is None:
+        return None
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.load_cert_chain(cert_file, key_file)
+    return ctx
 
-    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    host = (socket.gethostname() or "pc").strip()
-    local_host = get_local_hostname()
-    dns_names = ["mc-gyro.local", "localhost", local_host, host]
-    names = []
-    seen = set()
-    for name in dns_names:
-        if name and name.lower() not in seen:
-            seen.add(name.lower())
-            names.append(x509.DNSName(name))
-    names.append(x509.IPAddress(ipaddress.ip_address("127.0.0.1")))
-    for ip in (get_local_ip(), get_tailscale_ip()):
-        if not ip:
-            continue
-        try:
-            addr = ipaddress.ip_address(ip)
-        except ValueError:
-            continue
-        if str(addr) not in seen:
-            seen.add(str(addr))
-            names.append(x509.IPAddress(addr))
-    subject = issuer = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "mc-gyro.local")])
-    now = datetime.datetime.now(datetime.timezone.utc)
-    cert = (
-        x509.CertificateBuilder()
-        .subject_name(subject)
-        .issuer_name(issuer)
-        .public_key(key.public_key())
-        .serial_number(x509.random_serial_number())
-        .not_valid_before(now - datetime.timedelta(days=1))
-        .not_valid_after(now + datetime.timedelta(days=3650))
-        .add_extension(x509.SubjectAlternativeName(names), critical=False)
-        .sign(key, hashes.SHA256())
+
+def dashed_lan_host(ip):
+    """192.168.1.4 -> 192-168-1-4 (wildcard-DNS host that maps back to the LAN IP)."""
+    return str(ip).replace(".", "-")
+
+
+def lan_urls():
+    """(primary, fallback) phone URLs matching the scheme this server serves.
+
+    With a certificate: https://<dashed-ip>.0009847.xyz:<port> (the QR URL).
+    Without one: plain http://<local-ip>:<port>, and no separate fallback URL.
+    """
+    ip = get_local_ip()
+    if tls_cert_pair()[0] is not None:
+        host = f"{dashed_lan_host(ip)}.{CERT_DOMAIN}" if _usable_lan_ip(ip) else str(ip)
+        return f"https://{host}:{PORT}", f"https://{ip}:{PORT}"
+    return f"http://{ip}:{PORT}", ""
+
+
+# --------------------------------------------- Zynk DNS worker + per-user ACME
+_USER_CERT_CACHE = {"at": 0.0, "host": None, "status": (None, None, None)}
+_IP_REG_LOCK = threading.Lock()
+_IP_REG_DONE = set()
+_ISSUE_LOCK = threading.Lock()
+_ISSUE_THREAD = None
+_TLS_SWAP = {"loop": None, "event": None}
+
+
+def user_cert_dir():
+    """Per-user certificate store, outside the app folder and every build."""
+    return os.path.join(user_data_dir(), "certs")
+
+
+def _worker_post(path, payload, timeout=10.0):
+    """POST JSON to the Zynk DNS worker; True only on a 2xx reply.
+
+    The named User-Agent matters: Cloudflare's edge answers 403 to the
+    default Python-urllib agent.
+    """
+    req = urllib.request.Request(
+        API_BASE + path,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json", "User-Agent": "Zynk/1.0"},
+        method="POST",
     )
-    with open(key_file, "wb") as f:
-        f.write(
-            key.private_bytes(
-                serialization.Encoding.PEM,
-                serialization.PrivateFormat.TraditionalOpenSSL,
-                serialization.NoEncryption(),
-            )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return 200 <= resp.status < 300
+    except Exception:
+        return False
+
+
+def register_lan_ip(ip=None):
+    """Tell the worker to point <dashed-ip>.0009847.xyz at this LAN IP.
+
+    Fire-and-forget: the POST runs on a daemon thread so startup never
+    blocks. Each IP is announced at most once per run, and a failed POST is
+    retried on a later pass.
+    """
+    if ip is None:
+        ip = get_local_ip()
+    if not _usable_lan_ip(ip):
+        return
+    with _IP_REG_LOCK:
+        if ip in _IP_REG_DONE:
+            return
+        _IP_REG_DONE.add(ip)
+
+    def run():
+        if _worker_post("/register-ip", {"ip": ip}):
+            print(f"[+] {dashed_lan_host(ip)}.{CERT_DOMAIN} -> {ip} (Zynk DNS worker)")
+        else:
+            with _IP_REG_LOCK:
+                _IP_REG_DONE.discard(ip)
+            print("[!] Zynk DNS worker unreachable - will retry later")
+
+    threading.Thread(target=run, daemon=True, name="zynk-dns-reg").start()
+
+
+def _user_cert_status(host):
+    """(days_left, cert_file, key_file) for the stored per-user cert of host.
+
+    (None, None, None) when there is no usable pair: missing files, an
+    unreadable certificate, or one that has already expired.
+    """
+    if not HAS_ACME:
+        return (None, None, None)
+    now = time.monotonic()
+    if _USER_CERT_CACHE["host"] == host and now - _USER_CERT_CACHE["at"] < 2.0:
+        return _USER_CERT_CACHE["status"]
+    status = (None, None, None)
+    cert_file = os.path.join(user_cert_dir(), f"{host}.crt")
+    key_file = os.path.join(user_cert_dir(), f"{host}.key")
+    if os.path.isfile(cert_file) and os.path.isfile(key_file):
+        try:
+            with open(cert_file, "rb") as fh:
+                cert = crypto_x509.load_pem_x509_certificate(fh.read())
+            not_after = cert.not_valid_after_utc
+            if not_after > datetime.now(timezone.utc):
+                try:
+                    sans = cert.extensions.get_extension_for_class(
+                        crypto_x509.SubjectAlternativeName)
+                    names = sans.value.get_values_for_type(crypto_x509.DNSName)
+                except Exception:
+                    names = [host]
+                if host in names:
+                    days = (not_after - datetime.now(timezone.utc)).total_seconds() / 86400.0
+                    status = (days, cert_file, key_file)
+        except Exception as exc:
+            print(f"[!] Ignoring unreadable per-user TLS cert {cert_file}: {exc!r}")
+    _USER_CERT_CACHE.update(at=now, host=host, status=status)
+    return status
+
+
+def find_user_cert(host=None):
+    """(cert_file, key_file) for this LAN host's per-user cert, or (None, None).
+
+    A still-valid cert is returned even when a renewal is due, so the server
+    keeps serving HTTPS while the renewal runs in the background.
+    """
+    if host is None:
+        ip = get_local_ip()
+        host = f"{dashed_lan_host(ip)}.{CERT_DOMAIN}" if _usable_lan_ip(ip) else None
+    if not host:
+        return (None, None)
+    _days, cert_file, key_file = _user_cert_status(host)
+    return (cert_file, key_file)
+
+
+def tls_cert_pair():
+    """Best available cert pair: the dev wildcard first, then the per-user cert."""
+    pair = find_domain_cert()
+    if pair[0] is not None:
+        return pair
+    return find_user_cert()
+
+
+def _atomic_write(path, data):
+    """Write bytes so a reader never sees a half-written cert or key."""
+    tmp = path + ".tmp"
+    with open(tmp, "wb") as fh:
+        fh.write(data)
+    try:
+        os.chmod(tmp, 0o600)  # keys stay user-only where the platform allows
+    except Exception:
+        pass
+    os.replace(tmp, path)
+
+
+def _load_or_create_acme_account_key():
+    """(jose.JWK, pem) for the persistent per-user Let's Encrypt account key."""
+    path = os.path.join(user_cert_dir(), "acme-account.key")
+    os.makedirs(user_cert_dir(), exist_ok=True)
+    if os.path.isfile(path):
+        try:
+            with open(path, "rb") as fh:
+                pem = fh.read()
+            return jose.JWK.load(pem), pem
+        except Exception:
+            print("[!] Stored ACME account key unreadable - creating a new one")
+    key = crypto_rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    pem = key.private_bytes(
+        crypto_serialization.Encoding.PEM,
+        crypto_serialization.PrivateFormat.PKCS8,
+        crypto_serialization.NoEncryption(),
+    )
+    _atomic_write(path, pem)
+    return jose.JWK.load(pem), pem
+
+
+def issue_user_cert(host, dashed):
+    """Issue one Let's Encrypt cert for host via a pure-Python ACME DNS-01 flow.
+
+    Blocking (network + DNS waits) — run from a worker thread, never from the
+    event loop. The Zynk worker sets and clears the DNS-01 TXT record, so no
+    Cloudflare credentials ever touch this machine. Returns
+    (cert_file, key_file), or (None, None) on failure.
+    """
+    os.makedirs(user_cert_dir(), exist_ok=True)
+    txt_set = False
+    try:
+        # 1) Account: created on the very first run, reused afterwards.
+        account_key, _pem = _load_or_create_acme_account_key()
+        net = acme_client.ClientNetwork(account_key, user_agent="Zynk")
+        directory = acme_client.ClientV2.get_directory(ACME_DIRECTORY, net)
+        client = acme_client.ClientV2(directory, net=net)
+        try:
+            client.new_account(acme_messages.NewRegistration.from_data(
+                terms_of_service_agreed=True))
+        except acme_errors.ConflictError as exc:
+            net.account = acme_messages.RegistrationResource(
+                uri=exc.location, body=acme_messages.Registration())
+
+        # 2) A fresh ECDSA key + CSR, for this host only.
+        cert_key = crypto_ec.generate_private_key(crypto_ec.SECP256R1())
+        key_pem = cert_key.private_bytes(
+            crypto_serialization.Encoding.PEM,
+            crypto_serialization.PrivateFormat.PKCS8,
+            crypto_serialization.NoEncryption(),
         )
-    with open(cert_file, "wb") as f:
-        f.write(cert.public_bytes(serialization.Encoding.PEM))
-    return cert_file, key_file
+        order = client.new_order(acme_crypto_util.make_csr(key_pem, [host]))
+
+        # 3) DNS-01: the worker publishes the validation digest as a TXT record.
+        challb = response = validation = None
+        for authzr in order.authorizations:
+            for ch in authzr.body.challenges:
+                if isinstance(ch.chall, acme_challenges.DNS01):
+                    challb = ch
+                    response, validation = ch.chall.response_and_validation(account_key)
+        if challb is None or validation is None:
+            raise RuntimeError("the ACME server offered no dns-01 challenge")
+        if not _worker_post("/acme-txt", {"sub": dashed, "token": validation, "action": "set"}):
+            raise RuntimeError("Zynk DNS worker could not set the ACME TXT record")
+        txt_set = True
+        time.sleep(ACME_DNS_WAIT)  # let the TXT record propagate
+
+        # 4) Answer, wait for validation, finalize, fetch the issued chain.
+        client.answer_challenge(challb, response)
+        finalized = client.poll_and_finalize(order, datetime.now() + timedelta(seconds=120))
+        if not finalized.fullchain_pem:
+            raise RuntimeError("empty certificate returned by the ACME server")
+
+        # 5) Store the pair where find_user_cert() expects it.
+        cert_file = os.path.join(user_cert_dir(), f"{host}.crt")
+        key_file = os.path.join(user_cert_dir(), f"{host}.key")
+        _atomic_write(cert_file, finalized.fullchain_pem.encode("utf-8"))
+        _atomic_write(key_file, key_pem)
+        print(f"[+] Let's Encrypt certificate issued for {host}")
+        return cert_file, key_file
+    except Exception as exc:
+        print(f"[!] Could not issue a per-user HTTPS certificate for {host}: {exc!r}")
+        return (None, None)
+    finally:
+        if txt_set:
+            _worker_post("/acme-txt", {"sub": dashed, "action": "clear"})
+
+
+def _issue_and_publish(host, dashed):
+    """Worker thread: issue/renew, then wake the server to swap onto the new cert."""
+    if issue_user_cert(host, dashed)[0] is None:
+        return
+    _USER_CERT_CACHE.update(at=0.0, host=None, status=(None, None, None))
+    register_lan_ip()  # make sure <dashed-ip>.0009847.xyz resolves for phones
+    loop, event = _TLS_SWAP["loop"], _TLS_SWAP["event"]
+    if loop is not None and event is not None:
+        try:
+            loop.call_soon_threadsafe(event.set)
+        except Exception:
+            pass
+
+
+def ensure_user_cert():
+    """Make sure a fresh per-user cert exists; (re)issue in the background.
+
+    Returns the pair usable right now — possibly (None, None) while the very
+    first certificate is still being issued.
+    """
+    global _ISSUE_THREAD
+    if not HAS_ACME or find_domain_cert()[0] is not None:
+        return (None, None)  # no acme/cryptography, or dev wildcard present
+    ip = get_local_ip()
+    if not _usable_lan_ip(ip):
+        return (None, None)
+    host = f"{dashed_lan_host(ip)}.{CERT_DOMAIN}"
+    days, cert_file, key_file = _user_cert_status(host)
+    if cert_file is not None and days > CERT_RENEW_DAYS:
+        return (cert_file, key_file)
+    with _ISSUE_LOCK:
+        if _ISSUE_THREAD is not None and _ISSUE_THREAD.is_alive():
+            return (cert_file, key_file)
+        reason = "renewing (expiring soon)" if cert_file is not None else "issuing a new one"
+        print(f"[*] Per-user HTTPS certificate for {host}: {reason}")
+        _ISSUE_THREAD = threading.Thread(
+            target=_issue_and_publish, args=(host, dashed_lan_host(ip)),
+            daemon=True, name="zynk-acme")
+        _ISSUE_THREAD.start()
+    return (cert_file, key_file)
 
 
 # ---------------------------------------------------------------- Native input
@@ -906,9 +1177,14 @@ async def jsqr_handler(request):
     return web.FileResponse(os.path.join(RESOURCE_DIR, "jsqr.min.js"))
 
 
+async def sw_handler(request):
+    # Served with no-store so the browser re-checks it and picks up updates.
+    return web.FileResponse(os.path.join(RESOURCE_DIR, "sw.js"), headers=NO_CACHE)
+
+
 async def qr_page_handler(request):
-    ip = get_local_ip()
-    hostname = get_local_hostname()
+    url, fallback_url = lan_urls()
+    fallback_html = f"<div class='fallback'>Fallback: {fallback_url}</div>" if fallback_url else ""
     html = (
         "<!DOCTYPE html><html><head><meta charset='utf-8'><title>Zynk — Pair</title>"
         "<link rel='icon' type='image/png' href='/icons/icon-192.png'>"
@@ -930,8 +1206,8 @@ async def qr_page_handler(request):
         "<div class='brand'><img src='/icons/icon-192.png' alt='Zynk'><span>Zynk</span></div>"
         "<img class='qr' src='/qr.png' alt='QR'>"
         f"<div class='pin'>{PAIRING_PIN}</div>"
-        f"<div class='url'>https://{hostname}:8000</div>"
-        f"<div class='fallback'>Fallback IP: https://{ip}:8000</div>"
+        f"<div class='url'>{url}</div>"
+        f"{fallback_html}"
         "</div></body></html>"
     )
     return web.Response(text=html, content_type="text/html", headers=NO_CACHE)
@@ -1402,6 +1678,7 @@ def make_app():
     app.router.add_get("/qr.png", qr_handler)
     app.router.add_get("/qr", qr_page_handler)
     app.router.add_get("/jsqr.min.js", jsqr_handler)
+    app.router.add_get("/sw.js", sw_handler)
     icons = os.path.join(RESOURCE_DIR, "icons")
     if os.path.isdir(icons):
         app.router.add_static("/icons/", icons)
@@ -1420,14 +1697,17 @@ def build_pairing(pairing_pin):
     ip = get_local_ip()
     local_ok = _usable_lan_ip(ip)
     hostname = get_local_hostname()
-    url = f"https://{hostname}:8000"
+    # Primary URL: https://<dashed-ip>.0009847.xyz:<port> with the wildcard
+    # cert, plain http://<local-ip>:<port> without it — matching the scheme
+    # the server actually serves.
+    url, fallback_url = lan_urls()
     pair_url = f"{url}/?pin={pairing_pin}"
-    fallback_url = f"https://{ip}:8000"
-    fallback_pair_url = f"{fallback_url}/?pin={pairing_pin}"
+    fallback_pair_url = f"{fallback_url}/?pin={pairing_pin}" if fallback_url else ""
 
     # Optional remote (Tailscale) address, works outside the local network
+    scheme = "https" if tls_cert_pair()[0] is not None else "http"
     ts_ip = get_tailscale_ip()
-    remote_url = f"https://{ts_ip}:8000" if ts_ip else None
+    remote_url = f"{scheme}://{ts_ip}:{PORT}" if ts_ip else None
     remote_pair_url = f"{remote_url}/?pin={pairing_pin}" if remote_url else None
     remote_status = "online" if ts_ip else ("offline" if _tailscale_exe() else "missing")
 
@@ -1518,32 +1798,88 @@ _SERVER_STOP_EVENT = None
 _SERVER_ERROR = None
 
 
-async def _serve_forever(ssl_ctx, ready):
+async def _tls_swap_watcher(runner, site, bound):
+    """Move the listener onto a better certificate whenever one appears.
+
+    Covers the first run (plain HTTP until the per-user cert is issued), plus
+    renewals and a wildcard pair dropped into ./certs while Zynk stays open.
+    Existing phone connections are untouched: only the listener is rebound.
+    """
+    loop = asyncio.get_running_loop()
+    event = asyncio.Event()
+    _TLS_SWAP["loop"] = loop
+    _TLS_SWAP["event"] = event
+    last_pass = 0.0
+    while True:
+        try:
+            await asyncio.wait_for(event.wait(), timeout=10.0)
+        except asyncio.TimeoutError:
+            pass
+        event.clear()
+        if time.monotonic() - last_pass > 3600.0:  # hourly housekeeping pass
+            last_pass = time.monotonic()
+            try:
+                ensure_user_cert()
+                register_lan_ip()
+            except Exception:
+                pass
+        pair = tls_cert_pair()
+        if pair[0] is None or pair == bound:
+            continue
+        try:
+            ssl_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            ssl_ctx.load_cert_chain(*pair)
+            await site.stop()
+            site = web.TCPSite(runner, "0.0.0.0", PORT, ssl_context=ssl_ctx)
+            await site.start()
+            bound = pair
+            url, _fallback = lan_urls()
+            print(f"[+] HTTPS active: {url}" + (f"/?pin={PAIRING_PIN}" if PAIRING_PIN else ""))
+            if PAIRING_PIN:
+                build_pairing(PAIRING_PIN)  # regenerate the QR with the https URL
+        except Exception as exc:
+            print(f"[!] Could not switch the listener to HTTPS: {exc!r}")
+
+
+async def _serve_forever(ssl_ctx, ready, bound_pair):
     global _SERVER_STOP_EVENT
     app = make_app()
     runner = web.AppRunner(app)
     await runner.setup()
-    site = web.TCPSite(runner, "0.0.0.0", 8000, ssl_context=ssl_ctx)
+    site = web.TCPSite(runner, "0.0.0.0", PORT, ssl_context=ssl_ctx)
     _SERVER_STOP_EVENT = asyncio.Event()
     await site.start()
     ready.set()
+    watcher = asyncio.create_task(_tls_swap_watcher(runner, site, bound_pair))
     try:
         await _SERVER_STOP_EVENT.wait()
     finally:
+        watcher.cancel()
+        try:
+            await watcher
+        except (asyncio.CancelledError, Exception):
+            pass
         await runner.cleanup()
 
 
 def start_background(pairing_pin=None):
-    """Start the HTTPS server on a background thread. Returns after it is listening."""
+    """Start the web server on a background thread (HTTPS when a certificate
+    is available, plain HTTP otherwise — the per-user cert is issued in the
+    background and the listener upgrades itself once it lands). Returns after
+    it is listening."""
     global _SERVER_THREAD, _SERVER_LOOP, _SERVER_ERROR
     if _SERVER_THREAD is not None and _SERVER_THREAD.is_alive():
         return True
     if pairing_pin is not None:
         set_pairing_pin(pairing_pin)
 
-    cert_file, key_file = ensure_ssl_cert()
-    ssl_ctx = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
-    ssl_ctx.load_cert_chain(cert_file, key_file)
+    ssl_ctx = make_ssl_context()
+    bound_pair = tls_cert_pair()
+    if ssl_ctx is None:
+        print("[!] No TLS certificate yet - plain HTTP for now; a per-user "
+              "HTTPS certificate is issued automatically in the background")
+    register_lan_ip()
+    ensure_user_cert()
 
     ready = threading.Event()
     _SERVER_ERROR = None
@@ -1554,7 +1890,7 @@ def start_background(pairing_pin=None):
         asyncio.set_event_loop(loop)
         _SERVER_LOOP = loop
         try:
-            loop.run_until_complete(_serve_forever(ssl_ctx, ready))
+            loop.run_until_complete(_serve_forever(ssl_ctx, ready, bound_pair))
         except Exception as exc:
             _SERVER_ERROR = exc
             ready.set()
@@ -1592,13 +1928,23 @@ def stop_background():
 
 def main():
     global PAIRING_PIN
-    cert_file, key_file = ensure_ssl_cert()
-    ssl_ctx = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
-    ssl_ctx.load_cert_chain(cert_file, key_file)
+    ssl_ctx = make_ssl_context()
+    bound_pair = tls_cert_pair()
+    if ssl_ctx is None:
+        print("[!] No TLS certificate yet - plain HTTP for now; a per-user "
+              "HTTPS certificate is issued automatically in the background")
+    register_lan_ip()
+    ensure_user_cert()
 
     PAIRING_PIN = new_pin()
     print_pairing_info(PAIRING_PIN)
-    web.run_app(make_app(), host="0.0.0.0", port=8000, ssl_context=ssl_ctx, print=None)
+    # Same serving loop as the GUI path so the listener can upgrade itself to
+    # HTTPS once the per-user certificate lands.
+    ready = threading.Event()
+    try:
+        asyncio.run(_serve_forever(ssl_ctx, ready, bound_pair))
+    except KeyboardInterrupt:
+        pass
 
 
 if __name__ == "__main__":

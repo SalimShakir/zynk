@@ -11,9 +11,12 @@ import sys
 from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 
 datas = [
+    # NOTE: ./certs/ is deliberately NOT bundled — per-user Let's Encrypt
+    # certificates are issued at runtime into %LOCALAPPDATA%/Zynk/certs.
     ("index.html", "."),
     ("manifest.json", "."),
     ("jsqr.min.js", "."),
+    ("sw.js", "."),
     ("icons", "icons"),
 ]
 
@@ -23,6 +26,20 @@ hiddenimports = [
     "updater",
     "version",
     "qrcode.image.pil",
+    # Per-user Let's Encrypt issuance in server.py (acme + cryptography).
+    "acme",
+    "acme.challenges",
+    "acme.client",
+    "acme.crypto_util",
+    "acme.errors",
+    "acme.jws",
+    "acme.messages",
+    "cryptography",
+    "cryptography.hazmat.primitives.asymmetric.ec",
+    "cryptography.hazmat.primitives.asymmetric.rsa",
+    "cryptography.hazmat.primitives.serialization",
+    "cryptography.x509",
+    "josepy",
 ]
 
 if sys.platform == "win32":
