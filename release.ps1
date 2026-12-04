@@ -108,12 +108,19 @@ if ($LASTEXITCODE -ne 0) {
 $tag = "v$Version"
 Write-Host "Creating GitHub release $tag..."
 
-$noteArgs = if ($Notes) { @("--notes", $Notes) } else { @("--generate-notes") }
-& $gh release create $tag $setup $portable $portableZip $manifestPath `
-    --repo $Repo `
-    --title "Zynk $Version" `
-    @noteArgs `
-    --latest
+if ($Notes) {
+    & $gh release create $tag $setup $portable $portableZip $manifestPath `
+        --repo $Repo `
+        --title "Zynk $Version" `
+        --notes $Notes `
+        --latest
+} else {
+    & $gh release create $tag $setup $portable $portableZip $manifestPath `
+        --repo $Repo `
+        --title "Zynk $Version" `
+        --generate-notes `
+        --latest
+}
 if ($LASTEXITCODE -ne 0) {
     throw "gh release create failed. The git commit was pushed, but the release was not created."
 }
