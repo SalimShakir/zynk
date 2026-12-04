@@ -58,7 +58,6 @@ def _cert_has_required_names(cert):
     not_after = getattr(cert, "not_valid_after_utc", None) or utc(cert.not_valid_after)
     if not (not_before <= now <= not_after):
         return False
-    wanted = {ip for ip in (get_local_ip(), get_tailscale_ip()) if ip and _usable_lan_ip(ip)}
     try:
         san = cert.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
     except x509.ExtensionNotFound:
@@ -68,7 +67,10 @@ def _cert_has_required_names(cert):
     required_dns = {"mc-gyro.local", "localhost", get_local_hostname()}
     if not (required_dns <= have_dns and "127.0.0.1" in have_ips):
         return False
-    return wanted <= have_ips
+    # The LAN/Tailscale IPs are deliberately NOT required here: a changed IP must
+    # not regenerate the cert (that would re-trigger the browser warning on every
+    # phone). Phones that use the stable .local name keep working.
+    return True
 
 
 def ensure_ssl_cert(cert_file="cert.pem", key_file="key.pem", base_dir=None):
@@ -124,7 +126,7 @@ def ensure_ssl_cert(cert_file="cert.pem", key_file="key.pem", base_dir=None):
         .public_key(key.public_key())
         .serial_number(x509.random_serial_number())
         .not_valid_before(now - datetime.timedelta(days=1))
-        .not_valid_after(now + datetime.timedelta(days=365))
+        .not_valid_after(now + datetime.timedelta(days=3650))
         .add_extension(x509.SubjectAlternativeName(names), critical=False)
         .sign(key, hashes.SHA256())
     )
@@ -749,12 +751,16 @@ def _notify_status():
 
 
 def _acquire_slot(ws, loop):
-    """Give this connection the first free virtual pad, or None if all 4 are used."""
+    """Give this connection the first free virtual pad, or None if all 4 are used.
+
+    Raises if the virtual pad cannot be created (e.g. ViGEmBus missing); the
+    slot is left free in that case so it can never leak.
+    """
     for slot in _SLOTS:
         if slot.ws is None:
+            slot.ensure()          # may raise -> slot stays free
             slot.ws = ws
             slot.loop = loop
-            slot.ensure()
             return slot
     return None
 
@@ -765,9 +771,14 @@ def _release_slot(slot):
     slot.reset()
 
 
+# If a phone sends nothing at all (not even its 1 s keep-alive ping) for this
+# long, the link is dead: release every held input so nothing can stay stuck.
+WATCHDOG_TIMEOUT = 5.0
+
+
 async def ws_handler(request):
     pin = request.rel_url.query.get("pin")
-    if pin != PAIRING_PIN:
+    if not secrets.compare_digest(str(pin or ""), str(PAIRING_PIN or "")):
         return web.Response(status=403, text="Invalid pairing PIN")
     ws = web.WebSocketResponse(heartbeat=20)
     await ws.prepare(request)
@@ -777,7 +788,12 @@ async def ws_handler(request):
             sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
     except Exception:
         pass
-    slot = _acquire_slot(ws, asyncio.get_running_loop())
+    try:
+        slot = _acquire_slot(ws, asyncio.get_running_loop())
+    except Exception as exc:
+        print(f"[!] Could not create the virtual gamepad (is ViGEmBus installed?): {exc!r}")
+        await ws.close()
+        return ws
     if slot is None:
         try:
             await ws.send_str(json.dumps({"t": "hello", "full": True}))
@@ -787,20 +803,7 @@ async def ws_handler(request):
         print("[!] Connection rejected: all 4 player slots are in use")
         return ws
 
-    pad = slot.ensure()
-    _notify_status()
-    sw, sh = refresh_screen_size()
-    try:
-        await ws.send_str(json.dumps({
-            "t": "hello",
-            "ar": round(sw / max(1, sh), 4),
-            "slot": slot.index,
-            "slots": MAX_PLAYERS,
-        }))
-    except Exception:
-        pass
-    print(f"[+] Phone connected (player {slot.index + 1}).")
-
+    pad = slot.pad
     rem_x = rem_y = 0.0
     rem_wy = rem_wx = 0.0
     paused = False
@@ -810,30 +813,29 @@ async def ws_handler(request):
     last_pen_x = 0.5
     last_pen_y = 0.5
     macro_task = None
-
+    wd_task = None
     last_activity = time.monotonic()
 
-    # Watchdog: release all held inputs if phone stops sending for 300ms
-    _wd_task = asyncio.create_task(_watchdog_wd())
-
-    async def _watchdog_wd():
-        """If no client input for 300ms, release all held keys/mouse/gamepad."""
-        while True:
-            await asyncio.sleep(0.05)
-            if time.monotonic() - last_activity > 0.3:
-                print("[!] Watchdog: input timeout (300ms), releasing all held inputs")
-                release_everything()
-                await ws.close()
-                return
-
+    # NOTE: every helper below must be defined BEFORE it is used (the old code
+    # started the watchdog task before `_watchdog_wd` existed -> UnboundLocalError,
+    # which killed every connection and leaked the pad slot).
     def release_everything():
         for vk in list(held_keys):
-            press_key(vk, False)
+            try:
+                press_key(vk, False)
+            except Exception:
+                pass
         for b in list(held_mouse):
-            mouse_button(b, False)
+            try:
+                mouse_button(b, False)
+            except Exception:
+                pass
         held_keys.clear()
         held_mouse.clear()
-        pen_injector.release(last_pen_x, last_pen_y)
+        try:
+            pen_injector.release(last_pen_x, last_pen_y)
+        except Exception:
+            pass
         slot.reset()
 
     async def cancel_macro():
@@ -847,7 +849,27 @@ async def ws_handler(request):
             except (asyncio.CancelledError, Exception):
                 pass
 
+    async def _watchdog_wd():
+        """Dead-link detector: no frame (incl. keep-alive ping) for WATCHDOG_TIMEOUT s."""
+        while True:
+            await asyncio.sleep(1.0)
+            if time.monotonic() - last_activity > WATCHDOG_TIMEOUT:
+                print(f"[!] Watchdog: no data for {WATCHDOG_TIMEOUT:.0f}s, releasing held inputs")
+                release_everything()
+                await ws.close()
+                return
+
     try:
+        _notify_status()
+        sw, sh = refresh_screen_size()
+        await ws.send_str(json.dumps({
+            "t": "hello",
+            "ar": round(sw / max(1, sh), 4),
+            "slot": slot.index,
+            "slots": MAX_PLAYERS,
+        }))
+        print(f"[+] Phone connected (player {slot.index + 1}).")
+        wd_task = asyncio.create_task(_watchdog_wd())
         async for msg in ws:
             if msg.type != web.WSMsgType.TEXT:
                 continue
@@ -1014,7 +1036,8 @@ async def ws_handler(request):
                         press_key(vk, False)
 
                 elif t == "txt":
-                    type_text(str(data.get("s", ""))[:2000])
+                    await asyncio.get_running_loop().run_in_executor(
+                        None, type_text, str(data.get("s", ""))[:2000])
 
                 elif t == "k":  # legacy
                     if data.get("k") == "ESC":
@@ -1024,8 +1047,8 @@ async def ws_handler(request):
             except Exception as e:  # never let one bad message drop the connection
                 print(f"[!] bad message ignored: {e!r}")
     finally:
-        if _wd_task and not _wd_task.done():
-            _wd_task.cancel()
+        if wd_task is not None and not wd_task.done():
+            wd_task.cancel()
         await cancel_macro()
         release_everything()
         _release_slot(slot)

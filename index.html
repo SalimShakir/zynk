@@ -372,8 +372,8 @@ body.kb-open #scrim{display:none}
 
 /* ---------- Radial action wheel ---------- */
 #radialOverlay{position:fixed;inset:0;z-index:95;display:none;pointer-events:none;background:rgba(6,8,13,.32);-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px)}
-#radialOverlay.show{display:block}
-#radialWheel{position:absolute;width:272px;height:272px;transform:translate(-50%,-50%) scale(.88);opacity:0;transition:transform .14s cubic-bezier(.2,1.2,.4,1),opacity .12s}
+#radialOverlay.show{display:block;pointer-events:auto;touch-action:none}
+#radialWheel{position:absolute;left:50%;top:50%;width:272px;height:272px;transform:translate(-50%,-50%) scale(.88);opacity:0;transition:transform .14s cubic-bezier(.2,1.2,.4,1),opacity .12s}
 #radialOverlay.show #radialWheel{transform:translate(-50%,-50%) scale(1);opacity:1}
 #radialWheel svg{width:100%;height:100%;overflow:visible;filter:drop-shadow(0 16px 36px rgba(0,0,0,.6))}
 .radial-slice{fill:rgba(20,25,36,.88);stroke:rgba(255,255,255,.14);stroke-width:1.4;transition:fill .08s,stroke .08s,transform .08s}
@@ -395,6 +395,323 @@ body.kb-open #scrim{display:none}
 .wheel-slice-macro{min-height:66px;font-size:13px}
 .wheel-slice-hint{font-size:11px;color:var(--muted)}
 .wheel-slice-hint.bad{color:var(--danger)}
+
+/* =====================================================================
+   MOBILE UX PASS — overrides only; no IDs/classes/JS hooks changed
+   ===================================================================== */
+:root{
+  --pad:14px;                          /* base screen inset */
+  --ix:max(var(--sal),12px);           /* min horizontal insets (rounded corners) */
+  --iy:max(var(--sab),10px);
+  --hud-h:52px;                        /* HUD bar footprint under the stage top */
+}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+*{-webkit-user-drag:none;-webkit-touch-callout:none}
+svg,img,video{-webkit-user-drag:none}
+body{overscroll-behavior:none;-webkit-overflow-scrolling:auto}
+#app,#stage,#els,#bg,.padsurf,#look{touch-action:none}
+#stage{left:calc(var(--ix) + 6px);right:calc(max(var(--sar),12px) + 6px);top:calc(var(--sat) + 8px);bottom:calc(var(--iy) + 4px)}
+
+/* ---------- Touch + GPU: compositor-friendly transforms ---------- */
+.el,.slide,.btn,.stick,.dpad,.dp-arm,.key,.sw,.ctool,.chip,.ibtn,.seg button,.cta,.ghost{touch-action:none}
+.keys .key{touch-action:pan-y}
+.el,.slide{transform:translate3d(-50%,-50%,0);will-change:transform;backface-visibility:hidden;contain:layout style}
+.btn.on{transform:translate3d(-50%,-50%,0) scale(.92)}
+.stick .base,.slide .tr{transform:translate3d(-50%,-50%,0)}
+.stick .nub{will-change:transform}
+.btn,.stick .base,.dpad,.dp-arm{backface-visibility:hidden}
+#canvasDot{transform:translate3d(-50%,-50%,0);will-change:transform,opacity}
+#canvasDot.down{transform:translate3d(-50%,-50%,0) scale(.78)}
+#toast{transform:translate3d(-50%,20px,0)}
+#toast.show{transform:translate3d(-50%,0,0)}
+#radialWheel{transform:translate3d(-50%,-50%,0) scale(.88);will-change:transform,opacity}
+#radialOverlay.show #radialWheel{transform:translate3d(-50%,-50%,0) scale(1)}
+/* lighter blur on always-visible HUD = steadier frame rate during play */
+#bar,#editBar,#macroRecBar{-webkit-backdrop-filter:blur(12px) saturate(150%);backdrop-filter:blur(12px) saturate(150%)}
+
+/* ---------- Top HUD: one compact, never-wrapping row ---------- */
+#bar{top:calc(var(--sat) + 6px);flex-wrap:nowrap;gap:4px;padding:4px;border-radius:20px;
+  transform:translate3d(-50%,0,0);
+  max-width:calc(100% - var(--ix) - max(var(--sar),12px) - 8px);
+  overflow-x:auto;overflow-y:hidden;touch-action:pan-x;scrollbar-width:none;overscroll-behavior:contain}
+#bar::-webkit-scrollbar{display:none}
+#bar>*{flex:none}
+.pill{height:38px;padding:0 11px;gap:6px;border-radius:15px;min-width:0}
+.pill .ping-label{overflow:hidden;text-overflow:ellipsis;max-width:92px}
+.seg{border-radius:15px;padding:3px;gap:2px}
+.seg button{height:32px;padding:0 12px;border-radius:12px;font-size:12.5px;min-width:36px}
+.seg button::before{inset:-6px -1px}
+.ibtn{width:38px;height:38px;border-radius:15px}
+.ibtn::before{inset:-4px -2px}
+.ibtn .ic{width:20px;height:20px}
+.ibtn.live::after{top:7px;right:7px}
+#bar .ibtn{flex:0 1 38px;min-width:32px}
+@media (orientation:portrait){
+  .seg button:not(.on) span{display:none}
+  .seg button:not(.on){padding:0 9px}
+}
+@media (max-width:400px){
+  #bar{gap:3px;padding:3px}
+  .pill{padding:0 8px;height:36px}
+  .pill .player-tag{display:none}
+  .seg button{padding:0 8px;height:30px;min-width:32px}
+  .seg button.on span{display:none}      /* icon-only: saves ~50px on 360px phones */
+  #bar .ibtn{height:36px;flex-basis:36px;min-width:30px}
+}
+@media (max-height:440px) and (orientation:landscape){
+  :root{--hud-h:46px}
+  #bar{top:calc(var(--sat) + 4px)}
+  .pill{height:34px}.seg button{height:28px}
+  .ibtn,#bar .ibtn{width:34px;height:34px;flex-basis:34px}
+}
+/* surfaces start below the HUD */
+.padsurf,#desk,#canvas{top:var(--hud-h)}
+#driveHud{top:calc(var(--sat) + var(--hud-h) + 10px)}
+
+/* ---------- Desk / Canvas mode ergonomics ---------- */
+#desk{gap:10px}
+.desk-side{gap:10px}
+.kbbtn{height:44px;padding:0 16px;border-radius:15px;font-size:13px}
+.keys{gap:10px;max-height:calc(4*54px + 3*10px);padding:2px 2px 4px}
+.key{height:54px;border-radius:16px;font-size:14px}
+.key:active{background:var(--accent-a)}
+@media (orientation:landscape){.key{height:48px}.keys{max-height:none}}
+#canvasTools{gap:8px;padding:2px 2px 4px}
+.ctool{height:42px;padding:0 14px;border-radius:14px;font-size:12.5px}
+.csep{height:24px}
+.padsurf{border-radius:24px}
+.pad-hint .legend{font-size:12px}
+
+/* ---------- Floating controls: bigger, clearer feedback ---------- */
+.btn{border-width:2px}
+.btn.on{box-shadow:0 0 28px var(--c55),inset 0 0 20px var(--c28)}
+.dpad .dp-arm{min-width:44px;min-height:44px}
+.slide .kn{border-width:2px}
+body.editing .el,body.editing .slide{outline-offset:6px}
+
+/* ---------- Edit / macro-record bars ---------- */
+#editBar,#macroRecBar{top:calc(var(--sat) + 8px);transform:translate3d(-50%,0,0);gap:6px;flex-wrap:nowrap;
+  max-width:calc(100% - var(--ix) - max(var(--sar),12px) - 8px);overflow-x:auto;scrollbar-width:none;touch-action:pan-x}
+#editBar::-webkit-scrollbar,#macroRecBar::-webkit-scrollbar{display:none}
+#editBar>*,#macroRecBar>*{flex:none}
+.chip{height:40px;padding:0 14px;border-radius:14px;font-size:13px;position:relative}
+.chip::before{content:"";position:absolute;inset:-2px -1px}
+.chip:active{filter:brightness(1.25)}
+
+/* ---------- Drawers (Settings / Editor / Macro / Layer / Typing) ---------- */
+.sheet{border-radius:26px;will-change:transform,opacity}
+.sheet-h{padding:18px 16px 8px 20px;min-height:60px}
+.sheet-h h2{font-size:19px;line-height:1.2}
+.sheet-h .ibtn{width:40px;height:40px;background:rgba(255,255,255,.1)}
+.sheet-h .ibtn::before{inset:-4px}
+.sheet-tabs{padding:4px 14px 10px}
+.sheet-tabs .seg button{height:38px;font-size:13px}
+.scroll{flex:1 1 auto;min-height:0;padding:2px 14px calc(18px + var(--iy));scrollbar-width:none;overscroll-behavior:contain}
+.scroll::-webkit-scrollbar{display:none}
+.group-h{padding:16px 8px 8px;font-size:11px;letter-spacing:1px}
+.group{border-radius:18px}
+.row{padding:12px 16px;min-height:56px;gap:14px}
+.row .l{font-size:15px;line-height:1.3}
+.row .s{font-size:12px;line-height:1.4}
+.row .v{font-size:14px}
+.row .seg button{height:34px;padding:0 13px;font-size:12.5px}
+.row.btnrow{min-height:56px}
+.row.btnrow:active{background:rgba(255,255,255,.08)}
+.sw{width:52px;height:32px;border-radius:16px;position:relative}
+.sw::before{content:"";position:absolute;inset:-8px -4px}
+.sw::after{width:28px;height:28px}
+.sw.on::after{transform:translateX(20px)}
+input[type=range]{height:44px;margin:0;touch-action:pan-y}
+input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:3px}
+input[type=range]::-webkit-slider-thumb{width:30px;height:30px;margin-top:-12px}
+.swatches{gap:10px;max-width:230px}
+.sw-c{width:34px;height:34px;position:relative}
+.sw-c::before{content:"";position:absolute;inset:-5px}
+.txt,select.txt{height:46px;border-radius:13px}
+textarea.txt{font-size:16px;min-height:104px}
+.edit-actions{gap:10px;padding:14px 4px 4px}
+.edit-actions button{height:48px;border-radius:15px;font-size:14.5px}
+.edit-actions button:active{filter:brightness(1.3)}
+#editor .row.stack{padding-top:12px;padding-bottom:12px}
+
+/* macro recorder */
+.macro-actions{gap:10px;margin-top:10px}
+.macro-actions .chip{height:44px;font-size:13.5px}
+.macro-steps{gap:6px;max-height:190px;scrollbar-width:none;overscroll-behavior:contain}
+.macro-step{padding:6px 8px 6px 10px;border-radius:12px;gap:8px;min-height:40px}
+.macro-step input.macro-ms{width:70px;height:32px;border-radius:9px;font-size:16px}
+.macro-step .ms-btn{min-width:36px;height:32px;padding:0 9px;border-radius:9px;font-size:12px}
+#macroRecBar{padding:6px 8px 6px 14px;gap:10px}
+
+/* modifier layer + wheel editor rows */
+.wheel-slice{padding:14px 16px;gap:10px}
+.wheel-slice-idx{width:26px;height:26px;border-radius:8px;font-size:12px}
+.wheel-slice-del{height:40px;padding:0 14px;border-radius:12px;font-size:12.5px}
+.wheel-slice-macro{min-height:72px;font-size:16px}
+.wheel-slice-hint{font-size:11.5px;line-height:1.4}
+#edAltActionRow,#edAltLabelRow,#edAltMacroRow{background:rgba(52,211,153,.05)}
+
+/* typing sheet */
+#kb{padding:16px;gap:12px}
+#kb .quick{gap:8px}
+#kb .quick button{height:44px;min-width:48px;border-radius:13px}
+
+/* sheet placement: honour safe areas + grab handle in portrait */
+@media (orientation:portrait){
+  #settings,#editor{left:max(var(--sal),8px);right:max(var(--sar),8px);bottom:calc(var(--iy) + 4px);transform:translate3d(0,40px,0)}
+  #settings{max-height:82%}
+  #editor{max-height:62%}
+  #editor.top{bottom:auto;top:calc(var(--sat) + var(--hud-h) + 12px);transform:translate3d(0,-40px,0);max-height:calc(100% - var(--sat) - var(--iy) - var(--hud-h) - 24px)}
+  #settings::before,#editor::before{content:"";position:absolute;top:7px;left:50%;width:38px;height:4px;margin-left:-19px;border-radius:3px;background:rgba(255,255,255,.22);pointer-events:none}
+  .sheet-h{padding-top:20px}
+  #kb{left:max(var(--sal),8px);right:max(var(--sar),8px);top:calc(var(--sat) + var(--hud-h) + 6px)}
+}
+@media (orientation:landscape){
+  #settings{top:calc(var(--sat) + 8px);bottom:calc(var(--iy) + 2px);right:calc(max(var(--sar),12px) + 4px);width:min(420px,52vw);transform:translate3d(40px,0,0)}
+  #editor{top:calc(var(--sat) + var(--hud-h) + 10px);bottom:calc(var(--iy) + 2px);right:calc(max(var(--sar),12px) + 4px);width:min(340px,46vw);transform:translate3d(40px,0,0)}
+  #editor.left{right:auto;left:calc(var(--ix) + 4px);transform:translate3d(-40px,0,0)}
+  #kb{left:calc(var(--ix) + 4px);right:calc(max(var(--sar),12px) + 4px);top:calc(var(--sat) + 6px)}
+  .sheet-h{min-height:52px;padding-top:12px}
+}
+#settings.open,#editor.open,#kb.open{transform:none !important}
+
+/* ---------- Radial action wheel ---------- */
+#radialOverlay{background:rgba(6,8,13,.45);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
+#radialWheel{width:min(340px,88vmin);height:min(340px,88vmin);margin:0}
+#radialWheel svg{filter:drop-shadow(0 14px 30px rgba(0,0,0,.55))}
+.radial-slice{fill:rgba(22,27,39,.94);stroke:rgba(255,255,255,.16);stroke-width:1.5}
+.radial-slice.on{fill:rgba(52,211,153,.30);stroke:var(--accent);stroke-width:2.4}
+.radial-lbl{font-size:13px;font-weight:800;paint-order:stroke;stroke:rgba(0,0,0,.45);stroke-width:2.5px;stroke-linejoin:round}
+.radial-hub{fill:rgba(12,15,22,.96)}
+.radial-hub-txt{font-size:11px}
+
+/* ---------- Pairing / PIN ---------- */
+#pair{padding:calc(var(--sat) + 20px) max(var(--sar),22px) calc(var(--iy) + 20px) max(var(--sal),22px);-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+.pair-inner{width:min(360px,100%);gap:12px}
+#pair h2{font-size:26px}
+#pairInfo{font-size:14px;line-height:1.45;max-width:300px}
+.pin-wrap{gap:8px;margin:12px 0 4px}
+.pin-box{height:62px;border-radius:15px;font-size:26px}
+.pin-box.active{box-shadow:0 0 0 3px var(--accent-a),0 0 18px var(--accent-a)}
+#pairPin{font-size:16px}
+#pairErr{font-size:13px;padding:8px 12px;border-radius:10px;background:rgba(251,113,133,.1)}
+.pair-mode{gap:8px;margin:10px 0 4px;padding:4px;border-radius:14px;background:rgba(255,255,255,.04)}
+.mode-btn{height:44px;border-radius:11px;font-size:13px;border-color:transparent}
+#pairRemoteIp{height:50px;border-radius:13px;font-size:17px}
+.pair-cta{height:54px;font-size:17px}
+.pair-scan{height:52px}
+.pair-remote-hint{font-size:12px;line-height:1.4}
+.setup-card{padding:24px 18px 18px;margin-top:20px}
+.setup-card ol{font-size:13px;line-height:1.8}
+#qrCancelBtn{min-height:44px}
+@media (orientation:landscape) and (max-height:520px){
+  #pair{justify-content:flex-start}
+  .pair-inner{width:min(440px,100%);gap:8px}
+  .pair-logo{width:52px;height:52px;border-radius:16px}
+  #pair h2{font-size:21px;margin:2px 0 0}
+  .pin-box{height:50px;font-size:22px}
+  .pair-cta{height:48px}.pair-scan{height:46px}
+  .setup-card{margin-top:14px;padding:20px 16px 14px}
+}
+
+/* ---------- Start / Pause / Toast ---------- */
+#start{padding:calc(var(--sat) + 20px) max(var(--sar),24px) calc(var(--iy) + 20px) max(var(--sal),24px)}
+#start .cta{height:56px}
+#start .ghost{height:48px}
+.cta{min-height:48px}
+#pause{padding:calc(var(--sat) + 16px) var(--ix) var(--iy)}
+#pause .cta{min-width:200px;height:58px}
+#toast{bottom:calc(var(--iy) + 18px);max-width:min(86%,420px);font-size:13.5px}
+@media (orientation:landscape) and (max-height:480px){
+  .logo{width:60px;height:60px;border-radius:18px}.logo .ic{width:32px;height:32px}
+  #start{gap:8px}#start h1{font-size:24px;margin-top:4px}
+  #start .cta{height:50px;margin-top:6px}#start .ghost{height:44px}
+}
+@media (prefers-reduced-motion:reduce){*{transition-duration:.01ms !important;animation-duration:.01ms !important}}
+
+/* =====================================================================
+   HUD LAYOUT v2 — portrait phones: two tidy rows (status + modes / actions)
+   landscape: one compact row. Horizontal scroll stays only as a last resort.
+   ===================================================================== */
+@media (orientation:portrait) and (max-width:560px){
+  :root{--hud-h:104px}
+  #bar{width:calc(100% - var(--ix) - max(var(--sar),12px) - 8px);flex-wrap:wrap;row-gap:0;gap:4px;padding:5px;overflow:visible;border-radius:22px}
+  #bar>*{flex:none}
+  #bar::after{content:"";order:1;flex:0 0 100%;height:0}          /* forced line break */
+  #bar .pill{order:0;height:40px;padding:0 12px}
+  #bar .pill .player-tag{display:inline}
+  #bar .pill .ping-label{display:inline;max-width:none}
+  #bar .seg{order:0;flex:1 1 0;min-width:0;height:40px;align-items:stretch}
+  #bar .seg button{flex:1 1 0;height:auto;min-width:0;padding:0 8px;font-size:13px}
+  #bar .seg button.on span{display:inline}
+  #bar .ibtn{order:2;flex:1 1 0;width:auto;min-width:44px;height:46px;margin-top:4px;border-radius:15px}
+  #bar .ibtn .ic{width:22px;height:22px}
+  #bar .ibtn::before{inset:-2px}
+}
+/* landscape: keep everything on one row, drop idle mode labels on small phones */
+@media (orientation:landscape) and (max-width:760px){
+  .seg button:not(.on) span{display:none}
+  .seg button:not(.on){padding:0 9px}
+}
+@media (orientation:landscape) and (max-height:440px){
+  #bar .pill .player-tag{padding:1px 5px}
+}
+
+/* ---------- Edit bar v2: icon row + "sticks" menu (always fits, Done never lost) ---------- */
+#editBar{overflow:visible;gap:6px;padding:5px;touch-action:none}
+#editBar .chip{min-width:46px;height:46px;padding:0 13px;border-radius:15px;justify-content:center;gap:7px}
+#editBar .chip .ic{width:22px;height:22px}
+#editBar .chip .lbl{display:none}
+#editBar .chip.pri{min-width:52px}
+#editBar #editMoreBtn[aria-expanded="true"]{background:var(--accent-a);color:var(--accent)}
+#editMenu{position:absolute;top:calc(100% + 8px);left:50%;transform:translate3d(-50%,-6px,0);display:none;flex-direction:column;gap:6px;padding:6px;min-width:170px;
+  background:var(--sheet);-webkit-backdrop-filter:blur(22px);backdrop-filter:blur(22px);border:1px solid var(--stroke);border-radius:18px;box-shadow:0 14px 34px rgba(0,0,0,.5)}
+#editMenu.show{display:flex;transform:translate3d(-50%,0,0)}
+body:not(.editing) #editMenu{display:none}
+#editMenu .chip{width:100%;height:48px;justify-content:flex-start;padding:0 16px;font-size:14px;background:rgba(255,255,255,.07)}
+@media (orientation:landscape) and (min-width:761px){
+  #editBar .chip .lbl{display:inline}
+  #editBar .chip{padding:0 15px}
+}
+
+/* ---------- HUD v3: compact status + collapsible action row (portrait phones) ---------- */
+#bar #barToggle{display:none}
+@media (orientation:portrait) and (max-width:560px){
+  :root{--hud-h:108px}
+  body.hud-collapsed{--hud-h:54px}
+  /* status = just the light (+ ping number when live); no "Connecting/Offline" text, no P1 tag */
+  #bar .pill{padding:0 12px;gap:7px;min-width:40px;justify-content:center}
+  #bar .pill .player-tag{display:none}
+  #bar .pill .ping-label{display:none}
+  #bar .pill.live .ping-label{display:inline}
+  #bar #barToggle{display:flex;order:0;flex:none;width:40px;height:40px;min-width:40px;margin-top:0;border-radius:14px}
+  #bar #barToggle .ic{transition:transform .2s}
+  body.hud-collapsed #bar #barToggle .ic{transform:rotate(180deg)}
+  body.hud-collapsed #bar .ibtn:not(#barToggle){display:none}
+  body.hud-collapsed #bar::after{display:none}
+}
+
+/* ---------- Canvas toolbar v2: one scrollable row + pinned buttons + options panel ---------- */
+#canvasTools{display:flex;align-items:center;gap:8px;position:relative;overflow:visible;touch-action:none;padding:2px 0 4px;z-index:30}
+.ct-scroll{flex:1 1 auto;min-width:0;display:flex;align-items:center;gap:8px;overflow-x:auto;overflow-y:hidden;touch-action:pan-x;
+  scrollbar-width:none;overscroll-behavior-x:contain;padding:2px}
+.ct-scroll::-webkit-scrollbar{display:none}
+.ct-scroll>*{flex:none}
+.ct-scroll.can-r{-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 26px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 26px),transparent)}
+.ct-scroll.can-l{-webkit-mask-image:linear-gradient(270deg,#000 calc(100% - 26px),transparent);mask-image:linear-gradient(270deg,#000 calc(100% - 26px),transparent)}
+.ct-scroll.can-l.can-r{-webkit-mask-image:linear-gradient(90deg,transparent,#000 26px,#000 calc(100% - 26px),transparent);mask-image:linear-gradient(90deg,transparent,#000 26px,#000 calc(100% - 26px),transparent)}
+.ct-pin{flex:none;display:flex;gap:8px;align-items:center}
+.ct-pin .ctool{min-width:44px;justify-content:center}
+.ct-seg{display:flex;padding:3px;gap:2px;background:rgba(255,255,255,.06);border:1px solid var(--stroke);border-radius:15px}
+.ct-seg button{height:36px;padding:0 13px;border-radius:12px;color:var(--muted);font-size:12.5px;font-weight:700;touch-action:none;transition:background .15s,color .15s}
+.ct-seg button.on{background:var(--accent-a);color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+#canvasTools .ctool{height:44px;padding:0 15px;border-radius:15px;touch-action:none}
+.ct-pop{position:absolute;top:calc(100% + 4px);right:0;z-index:40;width:min(300px,100%);display:flex;flex-direction:column;gap:2px;padding:6px;
+  background:var(--sheet);-webkit-backdrop-filter:blur(24px);backdrop-filter:blur(24px);border:1px solid var(--stroke);border-radius:20px;box-shadow:0 18px 44px rgba(0,0,0,.55)}
+.ct-opt{display:flex;align-items:center;justify-content:space-between;gap:12px;height:50px;padding:0 14px;border-radius:14px;font-size:14px;font-weight:650;text-align:left;touch-action:none}
+.ct-opt:active{background:rgba(255,255,255,.08)}
+.ct-opt .v{font-size:12.5px;font-weight:800;color:var(--muted);white-space:nowrap}
+.ct-opt.on .v{color:var(--accent)}
 </style>
 </head>
 <body data-mode="game">
@@ -414,6 +731,8 @@ body.kb-open #scrim{display:none}
   <symbol id="i-touch" viewBox="0 0 24 24"><path d="M9 11V6.5a1.8 1.8 0 0 1 3.6 0V11m0-1.2a1.7 1.7 0 0 1 3.4.2v1.3m0-.8a1.6 1.6 0 0 1 3.2.3v4.2a6 6 0 0 1-6 6h-1.4a5 5 0 0 1-4-2L4.7 14.6a1.6 1.6 0 0 1 2.5-2L9 14.6"/></symbol>
   <symbol id="i-wheel" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.4"/><circle cx="12" cy="12" r="2.4"/><path d="M12 3.6v6M4.4 16.4l5.5-2.6M19.6 16.4l-5.5-2.6"/></symbol>
   <symbol id="i-pen" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" stroke-width="2.6"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
   <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20.5 12a8.5 8.5 0 1 1-2.6-6.1"/><path d="M20.5 3.5v6h-6"/></symbol>
   <symbol id="i-qr" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.2"/><rect x="14" y="3" width="7" height="7" rx="1.2"/><rect x="3" y="14" width="7" height="7" rx="1.2"/><path d="M6.5 6.5h.01M17.5 6.5h.01M6.5 17.5h.01M14 14h3v3h-3zM19 14v2M14 20h3M20 18v3h-2"/></symbol>
   <symbol id="i-radial" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/><path d="M12 3v6M12 15v6M4.2 7.5l5.2 3M14.6 13.5l5.2 3M19.8 7.5l-5.2 3M9.4 13.5l-5.2 3"/></symbol>
@@ -470,6 +789,7 @@ body.kb-open #scrim{display:none}
       <button data-mode="pad"><svg class="ic"><use href="#i-pad"/></svg><span>Pad</span></button>
       <button data-mode="desk"><svg class="ic"><use href="#i-desk"/></svg><span>Desk</span></button>
     </div>
+    <button class="ibtn" id="barToggle" type="button" aria-label="Hide controls" aria-expanded="true"><svg class="ic"><use href="#i-chev"/></svg></button>
     <button class="ibtn" id="driveBtn" aria-label="Drive mode"><svg class="ic"><use href="#i-wheel"/></svg></button>
     <button class="ibtn" id="canvasBtn" aria-label="Canvas mode"><svg class="ic"><use href="#i-pen"/></svg></button>
     <button class="ibtn" id="radialBtn" aria-label="Radial wheel"><svg class="ic"><use href="#i-radial"/></svg></button>
@@ -480,12 +800,15 @@ body.kb-open #scrim{display:none}
 
   <div id="editBar">
     <div class="t"><b>Editing layout</b><span id="editInfo"></span></div>
-    <button class="chip" id="editAdd"><svg class="ic" style="width:16px;height:16px"><use href="#i-plus"/></svg>Button</button>
-    <button class="chip" id="editAddStick">Stick</button>
-    <button class="chip" id="editAddRStick">R-Stick</button>
-    <button class="chip" id="editAddDpad">D-Pad</button>
-    <button class="chip" id="editReset">Reset</button>
-    <button class="chip pri" id="editDone">Done</button>
+    <button class="chip" id="editAdd" aria-label="Add button" title="Add button"><svg class="ic"><use href="#i-plus"/></svg><span class="lbl">Button</span></button>
+    <button class="chip" id="editMoreBtn" aria-label="Add stick or D-Pad" title="Add stick or D-Pad" aria-expanded="false" aria-haspopup="true"><svg class="ic"><use href="#i-game"/></svg><span class="lbl">Sticks</span></button>
+    <button class="chip" id="editReset" aria-label="Reset layout" title="Reset layout"><svg class="ic"><use href="#i-refresh"/></svg><span class="lbl">Reset</span></button>
+    <button class="chip pri" id="editDone" aria-label="Done" title="Done"><svg class="ic"><use href="#i-check"/></svg><span class="lbl">Done</span></button>
+    <div id="editMenu" role="menu">
+      <button class="chip" id="editAddStick">Stick</button>
+      <button class="chip" id="editAddRStick">R-Stick</button>
+      <button class="chip" id="editAddDpad">D-Pad</button>
+    </div>
   </div>
 
   <div id="macroRecBar">
@@ -921,8 +1244,9 @@ function renderStatus() {
   const p = $('status'); p.classList.toggle('live', wsState === 'live'); p.classList.toggle('off', wsState === 'off');
   let txt = wsState === 'live' ? (S.showPing && rtt != null ? rtt + ' ms' : 'Live') : wsState === 'connecting' ? 'Connecting' : 'Offline';
   $('statusTxt').textContent = txt;
-  $('startDot').style.background = wsState === 'live' ? 'var(--accent)' : 'var(--warn)';
-  $('startInfo').textContent = wsState === 'live' ? 'Connected to PC' : wsState === 'connecting' ? 'Connecting to PC…' : 'Waiting for PC…';
+  const dotCol = wsState === 'live' ? 'var(--accent)' : wsState === 'off' ? 'var(--danger)' : 'var(--warn)';
+  $('startDot').style.background = dotCol; $('startDot').style.color = dotCol; // color drives the glow (currentColor)
+  $('startInfo').textContent = wsState === 'live' ? 'Ready' : wsState === 'connecting' ? 'Connecting to PC…' : 'Waiting for PC…';
 }
 function connectWS() {
   clearTimeout(wsTimer);
@@ -932,61 +1256,80 @@ function connectWS() {
   // The app is always served by the PC that runs Zynk, so the socket is
   // same-origin. Remote pairing opens that PC's address in the first place.
   const host = location.host;
-  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-  let url = proto + '//' + host + '/ws';
-  if (pairingPin) url += '?pin=' + encodeURIComponent(pairingPin);
-  let sock;
-  try { sock = new WebSocket(url); } catch (e) { wsState = 'off'; renderStatus(); return; }
-  ws = sock;
-  sock.onopen = () => {
-    wsRetry = 0; paired = true; wsState = 'live'; renderStatus(); startPing();
-    send({ t: 'cfg', coop: !!S.coop });
-    if (paused) send({ t: 'p', p: true });
-  };
-  sock.onmessage = ev => {
-    try {
-      const m = JSON.parse(ev.data);
-      if (m.t === 'pong') { rtt = Math.round(performance.now() - m.ts); renderStatus(); }
-      else if (m.t === 'hello') {
-        if (m.full) {
-          slotFull = true;
-          if (!fullWarned) {
-            fullWarned = true;
-            toast('All 4 controller slots are in use — retrying…', 4200);
-          }
-          try { sock.close(); } catch (e) {}
-        } else {
-          fullWarned = false;
-          if (m.ar) { pcAspect = m.ar; if (typeof updateCanvasBox === 'function') updateCanvasBox(); }
-          if (typeof m.slot === 'number') {
-            playerSlot = m.slot;
-            if (m.slot > 0 && !S.coop) {
-              // Extra phones are controllers by default so they never fight
-              // over the shared mouse cursor.
-              S.coop = true;
-              saveS();
-              applyCoop();
-              toast('Connected as P' + (m.slot + 1) + ' — Co-op pad on', 3800);
+  // Try WSS first (if served over HTTPS), then fall back to WS (unencrypted) if needed.
+  // This handles cases where the self-signed SSL cert is not trusted by the phone browser.
+  const isSecure = location.protocol === 'https:';
+  let firstProto = isSecure ? 'wss:' : 'ws:';
+  let altProto = isSecure ? 'ws:' : 'wss:';
+  let triedFirst = false;
+
+  function attemptConnect(proto, isFirstTry) {
+    if (!isFirstTry && triedFirst) return; // already tried both
+    triedFirst = true;
+    let url = proto + '//' + host + '/ws';
+    if (pairingPin) url += '?pin=' + encodeURIComponent(pairingPin);
+    let sock;
+    try { sock = new WebSocket(url); } catch (e) {
+      if (isFirstTry) attemptConnect(altProto, false); // fallback
+      else wsState = 'off'; renderStatus();
+      return;
+    }
+    ws = sock;
+    sock.onopen = () => {
+      // Handshake accepted (so the PIN was right). Stay "Connecting" until the
+      // server's hello arrives and confirms we own a pad slot.
+      wsRetry = 0; paired = true;
+    };
+    sock.onmessage = ev => {
+      try {
+        const m = JSON.parse(ev.data);
+        if (m.t === 'pong') { rtt = Math.round(performance.now() - m.ts); renderStatus(); }
+        else if (m.t === 'hello') {
+          if (m.full) {
+            slotFull = true;
+            if (!fullWarned) {
+              fullWarned = true;
+              toast('All 4 controller slots are in use — retrying…', 4200);
             }
-            updatePlayerTag();
+            try { sock.close(); } catch (e) {}
+          } else {
+            fullWarned = false;
+            wsState = 'live'; renderStatus(); startPing();
+            send({ t: 'cfg', coop: !!S.coop });
+            if (paused) send({ t: 'p', p: true });
+            if (m.ar) { pcAspect = m.ar; if (typeof updateCanvasBox === 'function') updateCanvasBox(); }
+            if (typeof m.slot === 'number') {
+              playerSlot = m.slot;
+              if (m.slot > 0 && !S.coop) {
+                // Extra phones are controllers by default so they never fight
+                // over the shared mouse cursor.
+                S.coop = true;
+                saveS();
+                applyCoop();
+                toast('Connected as P' + (m.slot + 1) + ' — Co-op pad on', 3800);
+              }
+              updatePlayerTag();
+            }
           }
         }
-      }
-      else if (m.t === 'rumble' && S.haptics && navigator.vibrate) {
-        const amp = Math.max(m.l || 0, m.s || 0);
-        if (amp > 10) navigator.vibrate(Math.round(12 + (amp / 255) * 45));
-      }
-    } catch (e) {}
-  };
-  sock.onclose = () => {
-    if (ws !== sock) return;
-    releaseOnLifecycle(); // releases held buttons, clears turbo intervals, stops all timers
-    stopPing(); wsState = 'off'; rtt = null; renderStatus();
-    if (slotFull) { ws = null; wsTimer = setTimeout(connectWS, 6000); return; }
-    if (!paired) { try { sessionStorage.removeItem('zynkPin'); } catch (e) {} $('pairErr').style.display = 'block'; $('pair').style.display = 'flex'; $('start').classList.add('hidden'); }
-    else { wsRetry++; wsTimer = setTimeout(connectWS, Math.min(3500, 400 * wsRetry)); }
-  };
-  sock.onerror = () => { try { sock.close(); } catch (e) {}; if (!paired) { try { sessionStorage.removeItem('zynkPin'); } catch (e) {} clearTimeout(wsTimer); wsState = 'off'; renderStatus(); ws = null; $('pairErr').style.display = 'block'; $('pair').style.display = 'flex'; $('start').classList.add('hidden'); } };
+        else if (m.t === 'rumble' && S.haptics && navigator.vibrate) {
+          const amp = Math.max(m.l || 0, m.s || 0);
+          if (amp > 10) navigator.vibrate(Math.round(12 + (amp / 255) * 45));
+        }
+      } catch (e) {}
+    };
+    sock.onclose = () => {
+      if (ws !== sock) return;
+      releaseOnLifecycle(); // release held buttons / turbo timers (socket already closed)
+      stopPing(); wsState = 'off'; rtt = null; renderStatus();
+      if (slotFull) { ws = null; wsTimer = setTimeout(connectWS, 6000); return; }
+      if (!paired) { try { sessionStorage.removeItem('zynkPin'); } catch (e) {} $('pairErr').style.display = 'block'; $('pair').style.display = 'flex'; $('start').classList.add('hidden'); }
+      else { wsRetry++; wsTimer = setTimeout(connectWS, Math.min(3500, 400 * wsRetry)); }
+    };
+    sock.onerror = () => { try { sock.close(); } catch (e) {}; if (!paired) { try { sessionStorage.removeItem('zynkPin'); } catch (e) {} clearTimeout(wsTimer); wsState = 'off'; renderStatus(); ws = null; $('pairErr').style.display = 'block'; $('pair').style.display = 'flex'; $('start').classList.add('hidden'); } };
+  }
+
+  attemptConnect(firstProto, true);
 }
 function startPing() { stopPing(); pingTimer = setInterval(() => send({ t: 'ping', ts: performance.now() }), 1500); send({ t: 'ping', ts: performance.now() }); }
 function stopPing() { clearInterval(pingTimer); }
@@ -1061,7 +1404,14 @@ function onMotion(e) {
     // Player-space: yaw = rotation around gravity, so it works at any tilt / orientation.
     yaw = (b * grav[0] + g * grav[1] + a * grav[2]) / gm;
     const ang = screenAngle();
-    pitch = ang === 0 ? b : ang === 90 ? -g : ang === 180 ? -b : g;
+    const pitchScr = ang === 0 ? b : ang === 90 ? -g : ang === 180 ? -b : g;   // old: trusts the browser's screen angle
+    // Orientation-free pitch: rotation about the horizontal axis perpendicular to where the screen faces,
+    // derived from gravity only. Holding the phone portrait or landscape gives the same result as the old
+    // mapping when upright, but can't be fooled by a wrong/stale screen-angle reading.
+    const hxy = Math.hypot(grav[0], grav[1]);
+    const w = clamp((hxy / gm - 0.25) / 0.35, 0, 1);   // 1 = screen upright, 0 = screen facing up/down
+    const pitchG = hxy > 1e-3 ? -(b * grav[1] - g * grav[0]) / hxy : 0;
+    pitch = w * pitchG + (1 - w) * pitchScr;
   } else { yaw = -a; pitch = b; }
   const dz = S.gyroDz;
   if (Math.abs(yaw) < dz) yaw = 0;
@@ -1329,17 +1679,16 @@ function releaseAll() {
 
 // Instantly release ALL inputs when the user switches apps, locks the phone,
 // or cancels a touch — nothing should ever get stuck held down.
+// NOTE: this must only release inputs. It must NEVER touch `ws`/timers: the old
+// version set ws = null here, which orphaned the live socket (status -> Offline,
+// no further input reached the PC) on every blur / pointercancel / tab switch.
 function releaseOnLifecycle() {
-  releaseAll();
-  ws = null; wsState = 'off'; rtt = null; renderStatus();
-  clearTimeout(wsTimer); clearInterval(pingTimer);
+  try { releaseAll(); } catch (e) { console.error('releaseAll failed', e); }
 }
 
-// Attach lifecycle release so nothing ever gets stuck held down.
-window.addEventListener('visibilitychange', releaseOnLifecycle);
+// Window lost focus -> let go of everything. (Tab hide / pagehide are handled
+// further down; every control already handles its own pointercancel.)
 window.addEventListener('blur', releaseOnLifecycle);
-window.addEventListener('touchcancel', releaseOnLifecycle);
-window.addEventListener('pointercancel', releaseOnLifecycle);
 
 /* ================================================================
    Render free-layout elements
@@ -1695,69 +2044,113 @@ function setCanvasPan(on) {
   const app = S.canvas.app || 'art';
   if (app === 'art') send({ t: 'key', vk: 0x20, d: on });
 }
+let canvasMoreOpen = false;
 function renderCanvasTools() {
   const box = $('canvasTools');
   if (!box) return;
+  const old = box.querySelector('.ct-scroll'), keepL = old ? old.scrollLeft : 0;   // keep scroll position across re-renders
   box.innerHTML = '';
   const c = S.canvas;
   if (!CANVAS_APPS[c.app]) c.app = 'art';
-  const addBtn = (label, cls, fn) => {
-    const b = document.createElement('button');
-    b.className = 'ctool' + (cls ? ' ' + cls : '');
-    b.textContent = label;
+  const mk = (cls, text, fn) => {
+    const b = document.createElement('button'); b.type = 'button'; b.className = cls; b.textContent = text;
     b.addEventListener('click', () => { fn(); haptic(); });
-    box.appendChild(b);
+    return b;
   };
-  const sep = () => { const d = document.createElement('div'); d.className = 'csep'; box.appendChild(d); };
+  const scroll = document.createElement('div'); scroll.className = 'ct-scroll';
+  const pin = document.createElement('div'); pin.className = 'ct-pin';
+  box.appendChild(scroll); box.appendChild(pin);
+  const sep = () => { const d = document.createElement('div'); d.className = 'csep'; scroll.appendChild(d); };
+  const seg = items => {
+    const g = document.createElement('div'); g.className = 'ct-seg';
+    items.forEach(([label, on, fn]) => g.appendChild(mk(on ? 'on' : '', label, fn)));
+    scroll.appendChild(g);
+  };
+  const tool = (label, on, fn) => scroll.appendChild(mk('ctool' + (on ? ' on' : ''), label, fn));
 
-  addBtn(CANVAS_APPS[c.app].name, 'on', () => {
+  tool('App · ' + CANVAS_APPS[c.app].name, true, () => {
     setCanvasPan(false);
     const order = ['art', 'paint', 'web'];
     c.app = order[(order.indexOf(c.app) + 1) % order.length];
     saveS(); renderCanvasTools();
     toast({ art: 'Art shortcuts (PS / Krita / Photopea)', paint: 'MS Paint shortcuts', web: 'Web shortcuts (Notion / Figma / Excalidraw)' }[c.app]);
   });
-  addBtn(c.drawMode === 'draw' ? 'Draw' : 'Hover', c.drawMode === 'draw' ? 'on' : '', () => {
-    c.drawMode = c.drawMode === 'draw' ? 'hover' : 'draw'; saveS(); renderCanvasTools();
-    toast(c.drawMode === 'draw' ? 'Draw mode — touch draws' : 'Hover mode — touch moves cursor');
-  });
-  addBtn(c.coordMode === 'abs' ? 'Abs' : 'Rel', c.coordMode === 'abs' ? 'on' : '', () => {
-    c.coordMode = c.coordMode === 'abs' ? 'rel' : 'abs'; saveS(); renderCanvasTools();
-    toast(c.coordMode === 'abs' ? 'Absolute tablet (1:1 screen)' : 'Relative draw pad');
-  });
-  if (c.coordMode === 'abs') {
-    addBtn('Ink', c.ink ? 'on' : '', () => {
-      c.ink = !c.ink; saveS(); renderCanvasTools();
-      toast(c.ink ? 'Windows Ink pressure on (stylus)' : 'Standard mouse mode');
-    });
-    addBtn('1:1', c.aspect ? 'on' : '', () => {
-      c.aspect = !c.aspect; saveS(); renderCanvasTools(); updateCanvasBox();
-      toast(c.aspect ? '1:1 PC aspect ratio locked' : 'Full pad stretched to screen');
-    });
-  }
-  addBtn('Pen only', c.penOnly ? 'on' : '', () => {
-    c.penOnly = !c.penOnly; saveS(); renderCanvasTools();
-    toast(c.penOnly ? 'Palm rejection — stylus only' : 'Hand & stylus enabled');
-  });
-  const penBtnLabels = { right: 'Pen: Right', pan: 'Pen: Pan', alt: 'Pen: Alt' };
-  addBtn(penBtnLabels[c.penBtn || 'right'], '', () => {
-    const order = ['right', 'pan', 'alt'];
-    c.penBtn = order[(order.indexOf(c.penBtn || 'right') + 1) % order.length];
-    saveS(); renderCanvasTools();
-    toast({ right: 'Stylus button: Right-click', pan: 'Stylus button: Hold to Pan', alt: 'Stylus button: Alt / Eyedropper' }[c.penBtn]);
-  });
+  seg([
+    ['Draw', c.drawMode === 'draw', () => { c.drawMode = 'draw'; saveS(); renderCanvasTools(); toast('Draw mode — touch draws'); }],
+    ['Hover', c.drawMode !== 'draw', () => { c.drawMode = 'hover'; saveS(); renderCanvasTools(); toast('Hover mode — touch moves cursor'); }],
+  ]);
+  seg([
+    ['Abs', c.coordMode === 'abs', () => { c.coordMode = 'abs'; saveS(); renderCanvasTools(); updateCanvasBox(); toast('Absolute tablet (1:1 screen)'); }],
+    ['Rel', c.coordMode !== 'abs', () => { c.coordMode = 'rel'; saveS(); renderCanvasTools(); updateCanvasBox(); toast('Relative draw pad'); }],
+  ]);
   sep();
-  addBtn('Undo', '', () => combo([0x11, 0x5A]));
-  addBtn('Redo', '', () => combo([0x11, 0x59]));
-  addBtn('Pan', canvasSpacePan ? 'on' : '', () => {
+  tool('Undo', false, () => combo([0x11, 0x5A]));
+  tool('Redo', false, () => combo([0x11, 0x59]));
+  tool('Pan', canvasSpacePan, () => {
     setCanvasPan(!canvasSpacePan);
     renderCanvasTools();
     toast(canvasSpacePan ? 'Pan active — drag with 1 finger' : 'Pan off');
   });
   sep();
-  CANVAS_APPS[c.app].tools.forEach(([lbl, vks]) => addBtn(lbl, '', () => combo(vks)));
-  addBtn('Type', 'pri', openKb);
+  CANVAS_APPS[c.app].tools.forEach(([lbl, vks]) => tool(lbl, false, () => combo(vks)));
+
+  // Always-visible pinned buttons
+  const more = mk('ctool' + (canvasMoreOpen ? ' on' : ''), '', () => { canvasMoreOpen = !canvasMoreOpen; renderCanvasTools(); });
+  more.id = 'ctMore'; more.setAttribute('aria-label', 'Canvas options');
+  more.innerHTML = '<svg class="ic" style="width:18px;height:18px"><use href="#i-sliders"/></svg>';
+  pin.appendChild(more);
+  pin.appendChild(mk('ctool pri', 'Type', openKb));
+
+  if (canvasMoreOpen) {
+    const pop = document.createElement('div'); pop.className = 'ct-pop';
+    const opt = (label, val, on, fn) => {
+      const b = mk('ct-opt' + (on ? ' on' : ''), '', fn);
+      b.innerHTML = '<span></span><span class="v"></span>';
+      b.firstChild.textContent = label; b.lastChild.textContent = val;
+      pop.appendChild(b);
+    };
+    if (c.coordMode === 'abs') {
+      opt('Stylus ink (pressure)', c.ink ? 'On' : 'Off', c.ink, () => {
+        c.ink = !c.ink; saveS(); renderCanvasTools();
+        toast(c.ink ? 'Windows Ink pressure on (stylus)' : 'Standard mouse mode');
+      });
+      opt('Lock 1:1 PC aspect', c.aspect ? 'On' : 'Off', c.aspect, () => {
+        c.aspect = !c.aspect; saveS(); renderCanvasTools(); updateCanvasBox();
+        toast(c.aspect ? '1:1 PC aspect ratio locked' : 'Full pad stretched to screen');
+      });
+    }
+    opt('Pen only (palm rejection)', c.penOnly ? 'On' : 'Off', c.penOnly, () => {
+      c.penOnly = !c.penOnly; saveS(); renderCanvasTools();
+      toast(c.penOnly ? 'Palm rejection — stylus only' : 'Hand & stylus enabled');
+    });
+    const penLbl = { right: 'Right-click', pan: 'Hold to pan', alt: 'Alt / eyedropper' };
+    opt('Stylus side button', penLbl[c.penBtn || 'right'], false, () => {
+      const order = ['right', 'pan', 'alt'];
+      c.penBtn = order[(order.indexOf(c.penBtn || 'right') + 1) % order.length];
+      saveS(); renderCanvasTools();
+      toast({ right: 'Stylus button: Right-click', pan: 'Stylus button: Hold to Pan', alt: 'Stylus button: Alt / Eyedropper' }[c.penBtn]);
+    });
+    box.appendChild(pop);
+  }
+
+  // restore scroll + edge fades that hint at hidden tools
+  scroll.scrollLeft = keepL;
+  const upd = () => {
+    const m = scroll.scrollWidth - scroll.clientWidth;
+    scroll.classList.toggle('can-l', scroll.scrollLeft > 2);
+    scroll.classList.toggle('can-r', scroll.scrollLeft < m - 2);
+  };
+  scroll.addEventListener('scroll', upd, { passive: true });
+  if (window.ResizeObserver) new ResizeObserver(upd).observe(scroll);
+  requestAnimationFrame(upd);
 }
+// Tap anywhere outside the options panel closes it (no re-render, so the tapped button still gets its click)
+document.addEventListener('pointerdown', e => {
+  if (!canvasMoreOpen || e.target.closest('.ct-pop, #ctMore')) return;
+  canvasMoreOpen = false;
+  const pop = document.querySelector('#canvasTools .ct-pop'); if (pop) pop.remove();
+  const m = $('ctMore'); if (m) m.classList.remove('on');
+}, true);
 
 let updateCanvasBox = () => {};
 function attachCanvas(surf, hintEl) {
@@ -1795,6 +2188,8 @@ function attachCanvas(surf, hintEl) {
     box.style.height = Math.round(h) + 'px';
     boxRect = { left: r.left + lx, top: r.top + ty, width: w, height: h };
   };
+
+  if (window.ResizeObserver) new ResizeObserver(() => updateCanvasBox()).observe(surf);   // HUD collapse / toolbar / sheets change the pad size
 
   const showDot = (clientX, clientY, isDown) => {
     const r = surf.getBoundingClientRect();
@@ -1839,6 +2234,7 @@ function attachCanvas(surf, hintEl) {
   surf.addEventListener('pointerdown', e => {
     if (editMode || paused || mode !== 'canvas') return;
     e.preventDefault();
+    updateCanvasBox();   // never map against a stale 1:1 box
     if (hintEl) hintEl.classList.add('gone');
 
     if (e.pointerType === 'pen') {
@@ -1906,6 +2302,7 @@ function attachCanvas(surf, hintEl) {
   const move = e => {
     if (mode !== 'canvas' || paused) return;
     if (e.pointerType === 'pen') {
+      if (penId === null && !surf.contains(e.target)) { hideDot(); return; }   // hovering outside the pad
       penActiveUntil = performance.now() + 350;
       const samples = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
       const last = samples[samples.length - 1] || e;
@@ -2005,8 +2402,8 @@ function attachCanvas(surf, hintEl) {
         if (S.canvas.coordMode === 'abs') { sendPenSample(e, true, false, false); sendPenSample(e, false, false, false); }
         else { send({ t: 'mb', b: 'left', d: true }); send({ t: 'mb', b: 'left', d: false }); }
         haptic();
-      } else if (maxN === 2) { combo([0x11, 0x5A]); haptic(); toast('Undo', 900); }
-      else if (maxN >= 3) { combo([0x11, 0x59]); haptic(); toast('Redo', 900); }
+      } else if (maxN === 2 && !S.canvas.penOnly) { combo([0x11, 0x5A]); haptic(); toast('Undo', 900); }
+      else if (maxN >= 3 && !S.canvas.penOnly) { combo([0x11, 0x59]); haptic(); toast('Redo', 900); }
     }
     maxN = 0; gMode = null;
   };
@@ -2018,6 +2415,7 @@ function attachCanvas(surf, hintEl) {
     releaseTouchDraw();
     ptrs.clear(); surf.classList.remove('active'); hideDot();
     maxN = 0; gMode = null;
+    canvasMoreOpen = false; { const pop = document.querySelector('#canvasTools .ct-pop'); if (pop) pop.remove(); }
     if (canvasSpacePan) { setCanvasPan(false); renderCanvasTools(); }
   };
   padResets.push(resetCanvas);
@@ -2595,47 +2993,73 @@ const SCHEMA = {
     ] },
   ],
 };
+let wheelEditMode = null;
 const TABS = [['aim', 'Aim'], ['game', 'Game'], ['wheels', 'Wheels'], ['ctrl', 'Controls'], ['sys', 'System']];
 function renderSettings() {
   const tabs = $('setTabs'); tabs.innerHTML = '';
   TABS.forEach(([k, n]) => { const b = document.createElement('button'); b.textContent = n; b.className = k === setTab ? 'on' : ''; b.onclick = () => { setTab = k; renderSettings(); $('setBody').scrollTop = 0; }; tabs.appendChild(b); });
   const body = $('setBody'); const keep = body.scrollTop; body.innerHTML = '';
   if (setTab === 'wheels') {
-    // Radial wheel per-mode configuration
-    const modeNames = { game: 'Game', desk: 'Desk', drive: 'Drive' };
-    const modeKeys = ['game', 'desk', 'drive'];
-    modeKeys.forEach(mk => {
-      const h = document.createElement('div'); h.className = 'group-h'; h.textContent = ` ${modeNames[mk]} `; body.appendChild(h);
-      const grp = document.createElement('div'); grp.className = 'group'; body.appendChild(grp);
-      const mode = mk;
-      // number of slices
-      const num = Math.max(2, Math.min(12, +get(`wheelSlices.${mode}`) || 6));
-      // slice action selectors
-      const sliceH = document.createElement('div'); sliceH.className = 'group-h'; sliceH.textContent = ` Slices (${num} )`; body.appendChild(sliceH);
-      const sliceGrp = document.createElement('div'); sliceGrp.className = 'group'; body.appendChild(sliceGrp);
-      // build slice rows
-      for (let i = 0; i < num; i++) {
-        const row = document.createElement('div'); row.className = 'row';
-        const label = `<div><div class="l">Slice ${i + 1}</div></div>`;
-        row.innerHTML = label + '<select class="txt" style="margin-top:6px"></select>';
-        const sel = row.querySelector('select');
-        // populate actions
-        const actionKeys = Object.keys(ACTIONS);
-        actionKeys.forEach(k => {
-          const o = document.createElement('option');
-          o.value = k; o.textContent = ACTIONS[k].short || k; if (k === S.wheelSlices[mode][i]?.action) o.selected = true; sel.appendChild(o);
-        });
-        // also add 'none'
-        const oNone = document.createElement('option'); oNone.value = ''; oNone.textContent = 'None'; if (!S.wheelSlices[mode][i]?.action) oNone.selected = true; sel.appendChild(oNone);
-        sel.addEventListener('change', () => { put(`wheelSlices.${mode}[${i}].action`, sel.value); renderRadialWheel(); });
-        sliceGrp.appendChild(row);
-      }
-      // save button
-      const saveRow = document.createElement('div'); saveRow.className = 'row btnrow'; saveRow.innerHTML = `<div><div class="l">Save layout</div></div>`, saveRow.onclick = () => { saveS(); toast('Wheel layout saved'); };
-      body.appendChild(saveRow);
+    // Radial wheel: pick a mode, then edit that mode's wheel
+    const modeNames = { game: 'Game', pad: 'Pad', desk: 'Desk', drive: 'Drive' };
+    const modeKeys = Object.keys(modeNames);
+    if (!S.wheelSlices || typeof S.wheelSlices !== 'object') S.wheelSlices = {};
+    modeKeys.forEach(k => { if (!Array.isArray(S.wheelSlices[k])) S.wheelSlices[k] = []; });
+    if (!modeKeys.includes(wheelEditMode)) wheelEditMode = modeKeys.includes(mode) ? mode : 'game';
+    const mk = wheelEditMode;
+    const arr = S.wheelSlices[mk];
+    if (!arr.length) {
+      // Pad starts as a copy of the current Game wheel so nothing changes until you edit it.
+      const src = (mk === 'pad' && S.wheelSlices.game.length)
+        ? S.wheelSlices.game.map(x => Object.assign({}, x))
+        : (RADIAL_DEFAULTS[mk] || RADIAL_DEFAULTS.game).map(action => ({ action }));
+      src.forEach(x => arr.push(x));
+    }
+    const pickH = document.createElement('div'); pickH.className = 'group-h'; pickH.textContent = 'Wheel for mode'; body.appendChild(pickH);
+    const pickG = document.createElement('div'); pickG.className = 'group'; body.appendChild(pickG);
+    const pickRow = document.createElement('div'); pickRow.className = 'row';
+    pickRow.innerHTML = '<div class="seg" style="width:100%"></div>';
+    const pickSeg = pickRow.querySelector('.seg');
+    modeKeys.forEach(k => {
+      const b = document.createElement('button'); b.textContent = modeNames[k]; b.style.flex = '1'; b.className = k === mk ? 'on' : '';
+      b.onclick = () => { wheelEditMode = k; renderSettings(); };
+      pickSeg.appendChild(b);
     });
-    // instruction
-    const instr = document.createElement('div'); instr.className = 'foot'; instr.innerHTML = 'Each mode (Game/Desk/Drive) has its own saved radial wheel configuration. Adjust slice actions above, then tap "Save layout".';
+    pickG.appendChild(pickRow);
+    const h = document.createElement('div'); h.className = 'group-h'; h.textContent = modeNames[mk] + ' wheel' + (mk === mode ? ' (current mode)' : ''); body.appendChild(h);
+    const grp = document.createElement('div'); grp.className = 'group'; body.appendChild(grp);
+    const cntRow = document.createElement('div'); cntRow.className = 'row';
+    cntRow.innerHTML = '<div><div class="l">Number of slices</div><div class="s">Evenly distributed around the wheel</div></div><select class="txt" style="width:90px"></select>';
+    const cntSel = cntRow.querySelector('select');
+    for (let n = 2; n <= 12; n++) { const o = document.createElement('option'); o.value = n; o.textContent = n; if (n === arr.length) o.selected = true; cntSel.appendChild(o); }
+    cntSel.addEventListener('change', () => {
+      const n = +cntSel.value;
+      while (arr.length < n) arr.push({ action: '' });
+      arr.length = n;
+      saveS(); renderRadialWheel(); renderSettings();
+    });
+    grp.appendChild(cntRow);
+    for (let i = 0; i < arr.length; i++) {
+      const row = document.createElement('div'); row.className = 'row';
+      row.innerHTML = `<div><div class="l">Slice ${i + 1}</div></div><select class="txt" style="width:62%"></select>`;
+      const sel = row.querySelector('select');
+      const oNone = document.createElement('option'); oNone.value = ''; oNone.textContent = 'None'; sel.appendChild(oNone);
+      Object.keys(ACTIONS).forEach(k => {
+        const o = document.createElement('option');
+        o.value = k; o.textContent = ACTIONS[k].short || k; sel.appendChild(o);
+      });
+      sel.value = (arr[i] && arr[i].action) || '';
+      sel.addEventListener('change', () => { arr[i] = Object.assign({}, arr[i], { action: sel.value }); saveS(); renderRadialWheel(); });
+      grp.appendChild(row);
+    }
+    const rst = document.createElement('div'); rst.className = 'row btnrow danger';
+    rst.innerHTML = '<div class="l">Reset ' + modeNames[mk] + ' wheel to default</div>';
+    rst.onclick = () => {
+      S.wheelSlices[mk] = (RADIAL_DEFAULTS[mk] || RADIAL_DEFAULTS.game).map(action => ({ action }));
+      saveS(); renderRadialWheel(); renderSettings(); toast(modeNames[mk] + ' wheel reset');
+    };
+    grp.appendChild(rst);
+    const instr = document.createElement('div'); instr.className = 'foot'; instr.innerHTML = 'Each mode has its own wheel. Hold the wheel button, slide to a slice and release. Changes save automatically.';
     body.appendChild(instr);
     body.scrollTop = keep;
     return;
@@ -2803,7 +3227,7 @@ setInterval(renderBar, 400);
 /* ================================================================
    Global behaviour
 ================================================================ */
-document.addEventListener('touchmove', e => { if (!e.target.closest('.scroll, .keys')) e.preventDefault(); }, { passive: false });
+document.addEventListener('touchmove', e => { if (!e.target.closest('.scroll, .keys, #bar, #editBar, #macroRecBar, #canvasTools, .macro-steps, #pair')) e.preventDefault(); }, { passive: false });
 // A fresh primary touch means every older touch has ended. Self-heal any
 // control whose pointer up/cancel event was missed, so it cannot stay stuck.
 window.addEventListener('pointerdown', e => {
@@ -2883,174 +3307,160 @@ function onResize() {
 window.addEventListener('resize', onResize); window.addEventListener('orientationchange', () => setTimeout(onResize, 120));
 
 /* ================================================================
-   Radial action wheel (Feature 2 + Feature 6: contextual per-mode)
+   Radial action wheel (per-mode, press-drag-release or tap-then-tap)
+   Slice 0 is centred straight up; slices run clockwise.
 ================================================================ */
+const RADIAL_R = 136, RADIAL_HUB = 34;
+const RADIAL_DEFAULTS = {
+  game:  ['Y', 'X', 'A', 'B', 'LB', 'RB'],
+  desk:  ['MOUSE_LEFT', 'MOUSE_RIGHT', 'MOUSE_MIDDLE', 'WHEEL_UP', 'WHEEL_DOWN', 'MOUSE_DBL_LEFT'],
+  pad:   ['Y', 'X', 'A', 'B', 'LB', 'RB'],
+  drive: ['A', 'Y', 'X', 'LB', 'RB', 'LS'],
+};
+function radialMode() { return document.body.dataset.mode || mode || 'game'; }
+// Slices for the current mode (falls back to Game, then to built-in defaults when empty).
+function radialSlices() {
+  const w = S.wheelSlices || {}, m = radialMode();
+  const has = x => Array.isArray(x) && x.length;
+  if (has(w[m])) return w[m];
+  // Pad (and modes without their own wheel, e.g. Canvas) inherit the Game wheel until customised.
+  if ((m === 'pad' || !RADIAL_DEFAULTS[m]) && has(w.game)) return w.game;
+  return (RADIAL_DEFAULTS[m] || RADIAL_DEFAULTS.game).map(action => ({ action }));
+}
 function radialAngle(px, py) {
   let a = Math.atan2(py, px) * 180 / Math.PI;
   if (a < 0) a += 360;
   return a;
 }
-function radialSliceIndex(angle, slices) {
-  if (!slices || slices.length === 0) return -1;
-  for (let i = 0; i < slices.length; i++) {
-    const s = slices[i];
-    let start = s.angleStart % 360;
-    let end = s.angleEnd % 360;
-    if (start < end) {
-      if (angle >= start && angle < end) return i;
-    } else {
-      if (angle >= start || angle < end) return i;
-    }
-  }
-  return -1;
+function radialBounds(i, n) {
+  const step = 360 / n, start = -90 - step / 2 + i * step;
+  return [start, start + step];
 }
-function radialSlicePath(cx, cy, r, startDeg, endDeg) {
-  const startRad = startDeg * Math.PI / 180;
-  const endRad = endDeg * Math.PI / 180;
-  const x1 = cx + r * Math.cos(startRad);
-  const y1 = cy + r * Math.sin(startRad);
-  const x2 = cx + r * Math.cos(endRad);
-  const y2 = cy + r * Math.sin(endRad);
-  const largeArc = Math.abs(endDeg - startDeg) % 360 > 180 ? 1 : 0;
-  const sweep = 1;
-  return `M${cx}${cy}L${x1}${y1}A${r}${r}0${largeArc}${sweep}${x2}${y2}Z`;
+// dist is in wheel units (0..RADIAL_R); inside the hub = no selection (cancel zone).
+function radialSliceIndex(angle, slices, dist) {
+  const n = slices ? slices.length : 0;
+  if (!n) return -1;
+  if (dist != null && dist < RADIAL_HUB) return -1;
+  const step = 360 / n;
+  const rel = (((angle + 90 + step / 2) % 360) + 360) % 360;
+  return Math.min(n - 1, Math.floor(rel / step));
+}
+function radialPt(r, deg) { const t = deg * Math.PI / 180; return [r * Math.cos(t), r * Math.sin(t)]; }
+function radialSlicePath(r0, r1, a0, a1) {
+  // NB: SVG path numbers must be separated (the old template glued them together).
+  const f = v => v.toFixed(2);
+  const [x0, y0] = radialPt(r1, a0), [x1, y1] = radialPt(r1, a1), [x2, y2] = radialPt(r0, a1), [x3, y3] = radialPt(r0, a0);
+  const large = (a1 - a0) > 180 ? 1 : 0;
+  return `M ${f(x0)} ${f(y0)} A ${r1} ${r1} 0 ${large} 1 ${f(x1)} ${f(y1)} L ${f(x2)} ${f(y2)} A ${r0} ${r0} 0 ${large} 0 ${f(x3)} ${f(y3)} Z`;
 }
 function radialUpdateSvg(svgEl, slices) {
-  svgEl.innerHTML = '';
-  const r = 136;
-  const cx = 0, cy = 0;
+  const NS = 'http://www.w3.org/2000/svg';
+  svgEl.textContent = '';
+  const n = slices.length;
   slices.forEach((s, i) => {
-    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    const [a0, a1] = radialBounds(i, n);
+    const path = document.createElementNS(NS, 'path');
     path.setAttribute('class', 'radial-slice');
     path.setAttribute('data-index', i);
-    let start = (s.angleStart || (i * (360 / slices.length))) % 360;
-    let end = (s.angleEnd || (start + 360 / slices.length)) % 360;
-    if (end <= start) end = start + 360 / slices.length;
-    path.setAttribute('d', radialSlicePath(cx, cy, r, start, end));
-    path._action = s.action;
-    path._label = s.label || ACTIONS[s.action] ? ACTIONS[s.action].short : '';
+    path.setAttribute('d', radialSlicePath(RADIAL_HUB, RADIAL_R, a0 + 0.6, Math.min(a1 - 0.6, a0 + 359)));
     svgEl.appendChild(path);
-    const lbl = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+    const act = s && ACTIONS[s.action];
+    const lbl = document.createElementNS(NS, 'text');
+    const [lx, ly] = radialPt((RADIAL_R + RADIAL_HUB) / 2 + 6, (a0 + a1) / 2);
     lbl.setAttribute('class', 'radial-lbl');
-    lbl.setAttribute('data-index', i);
-    const midDeg = (start + end) / 2;
-    lbl.setAttribute('text-anchor', 'middle');
-    lbl.setAttribute('dominant-baseline', 'central');
-    lbl.style.transform = `rotate(${midDeg}deg) translate(${r * 0.6}px)`;
-    lbl.style.transformOrigin = 'center center';
-    if (s.color) path.style.fill = s.color;
-    else path.style.fill = 'rgba(20,25,36,.88)';
-    if (s.stroke) path.style.stroke = s.stroke;
-    else path.style.stroke = 'rgba(255,255,255,.14)';
-    path.style.strokeWidth = s.strokeWidth || '1.4';
+    lbl.setAttribute('x', lx.toFixed(1)); lbl.setAttribute('y', ly.toFixed(1));
+    lbl.textContent = (s && s.label) || (act ? act.short : '');
     svgEl.appendChild(lbl);
   });
-  // hub
-  const hub = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-  hub.setAttribute('class', 'radial-hub');
-  hub.setAttribute('cx', '0'); hub.setAttribute('cy', '0'); hub.setAttribute('r', '28');
-  hub.style.fill = 'rgba(14,17,24,.94)';
-  hub.style.stroke = 'rgba(255,255,255,.18)';
-  hub.style.strokeWidth = '1.5';
+  const hub = document.createElementNS(NS, 'circle');
+  hub.setAttribute('class', 'radial-hub'); hub.setAttribute('r', RADIAL_HUB - 4);
   svgEl.appendChild(hub);
-  const hubTxt = document.createElementNS('http://www.w3.org/2000/svg', 'text');
-  hubTxt.setAttribute('class', 'radial-hub-txt');
-  hubTxt.setAttribute('x', '0'); hubTxt.setAttribute('y', '0');
-  hubTxt.setAttribute('text-anchor', 'middle');
-  hubTxt.setAttribute('dominant-baseline', 'central');
-  hubTxt.style.fill = 'var(--muted)';
-  hubTxt.fontSize = '10.5';
-  hubTxt.fontWeight = '800';
-  hubTxt.letterSpacing = '.6';
-  hubTxt.textTransform = 'uppercase';
+  const hubTxt = document.createElementNS(NS, 'text');
+  hubTxt.setAttribute('class', 'radial-hub-txt'); hubTxt.setAttribute('x', '0'); hubTxt.setAttribute('y', '0');
   hubTxt.textContent = 'WHEEL';
   svgEl.appendChild(hubTxt);
 }
-function radialSetSlice(index, slices, overlayEl) {
-  document.querySelectorAll('#radialSvg .radial-slice').forEach(el => el.classList.remove('on'));
-  if (index >= 0 && index < slices.length) {
-    const el = document.querySelector(`#radialSvg .radial-slice[data-index="${index}"]`);
-    if (el) { el.classList.add('on'); overlayEl.dataset.selectedIndex = index; }
-  } else { overlayEl.dataset.selectedIndex = '-1'; }
+function radialSetSlice(index, overlayEl) {
+  document.querySelectorAll('#radialSvg .radial-slice').forEach(el => el.classList.toggle('on', +el.dataset.index === index));
+  overlayEl.dataset.selectedIndex = String(index);
 }
 function radialTrigger(index, slices) {
-  if (index < 0 || index >= slices.length) return;
   const s = slices[index];
+  hideRadialWheel();
   if (!s || !s.action) return;
   const a = ACTIONS[s.action];
   if (!a) { toast('Unknown action: ' + s.action, 2200); return; }
-  if (a.kind === 'macro') {
-    const txt = s.macro || '';
-    const parsed = parseMacro(txt);
-    if (parsed.error) { toast(parsed.error, 2400); return; }
-    send({ t: 'macro', steps: parsed.steps });
-  } else if (a.kind === 'mouse') {
-    send({ t: 'mouse_down', b: a.btn });
-    if (a.btn === 'left') send({ t: 'mouse_up', b: 'left' });
-    else if (a.btn === 'right') send({ t: 'mouse_up', b: 'right' });
-    else if (a.btn === 'middle') send({ t: 'mouse_up', b: 'middle' });
-  } else if (a.kind === 'key') {
-    send({ t: 'key', vk: a.vk, d: true }); send({ t: 'key', vk: a.vk, d: false });
-  } else if (a.kind === 'wheel') {
-    send({ t: 'w', dy: a.dir });
-  } else if (a.kind === 'pad') {
-    sendB(a.code, true); sendB(a.code, false);
-  } else {
-    sendB(a.code, true); sendB(a.code, false);
+  haptic();
+  // Releases are delayed a few ms so games that poll input actually see the press.
+  switch (a.kind) {
+    case 'macro': {
+      const parsed = parseMacro(s.macro || '');
+      if (parsed.error) { toast(parsed.error, 2400); return; }
+      send({ t: 'macro', steps: parsed.steps });
+      break;
+    }
+    case 'mouse': send({ t: 'mouse_down', b: a.btn }); setTimeout(() => send({ t: 'mouse_up', b: a.btn }), 45); break;
+    case 'double_click': send({ t: 'double_click', b: a.btn }); break;
+    case 'key': send({ t: 'key', vk: a.vk, d: true }); setTimeout(() => send({ t: 'key', vk: a.vk, d: false }), 45); break;
+    case 'wheel': send({ t: 'w', dy: a.dir }); break;
+    case 'pad': sendB(a.code, true); setTimeout(() => sendB(a.code, false), 70); break;
+    case 'gyro_toggle': toggleGyro(); break;
+    default: break; // hold-style gyro / layer actions make no sense as a one-shot
   }
-  hideRadialWheel();
 }
+let radialOpener = null;
 function showRadialWheel() {
-  $('radialOverlay').classList.add('show');
+  const ov = $('radialOverlay');
+  if (ov.classList.contains('show')) return;   // idempotent: never leak uiOpen
+  ov.classList.add('show');
   uiOpen++;
   renderRadialWheel();
 }
 function hideRadialWheel() {
   const ov = $('radialOverlay');
-  if (!ov) return;
+  if (!ov || !ov.classList.contains('show')) return;
   ov.classList.remove('show');
   uiOpen = Math.max(0, uiOpen - 1);
+  radialOpener = null;
   document.querySelectorAll('#radialSvg .radial-slice').forEach(el => el.classList.remove('on'));
   ov.dataset.selectedIndex = '-1';
 }
-function renderRadialWheel() {
-  const mode = document.body.dataset.mode || 'game';
-  const slices = (S.wheelSlices && S.wheelSlices[mode]) ? S.wheelSlices[mode] : S.wheelSlices.game;
-  radialUpdateSvg($('radialSvg'), slices);
+function renderRadialWheel() { radialUpdateSvg($('radialSvg'), radialSlices()); }
+function radialPick(e) {
+  const r = $('radialWheel').getBoundingClientRect();
+  const sc = (r.width / (RADIAL_R * 2)) || 1;
+  const px = e.clientX - (r.left + r.width / 2), py = e.clientY - (r.top + r.height / 2);
+  return radialSliceIndex(radialAngle(px, py), radialSlices(), Math.hypot(px, py) / sc);
 }
-// wire the radial button
+const rOv = $('radialOverlay');
 $('radialBtn').addEventListener('pointerdown', e => {
   e.preventDefault();
   showRadialWheel();
+  radialOpener = { id: e.pointerId, t: performance.now(), x: e.clientX, y: e.clientY, moved: false };
 });
-// wheel interaction: highlight on drag, trigger on release
-const rOv = $('radialOverlay');
-rOv.addEventListener('pointermove', e => {
+// Listen on window: with touch input the pointer stays captured by the button
+// that opened the wheel, so the overlay itself never sees the drag.
+window.addEventListener('pointermove', e => {
   if (!rOv.classList.contains('show')) return;
-  const rect = rOv.getBoundingClientRect();
-  const cx = rect.width / 2 + rect.left - window.pageXOffset;
-  const cy = rect.height / 2 + rect.top - window.pageYOffset;
-  const px = e.clientX - cx;
-  const py = e.clientY - cy;
-  const a = radialAngle(px, py);
-  const mode = document.body.dataset.mode || 'game';
-  radialSetSlice(radialSliceIndex(a, S.wheelSlices[mode]), S.wheelSlices[mode], rOv);
+  const op = radialOpener;
+  if (op && e.pointerId === op.id && !op.moved && Math.hypot(e.clientX - op.x, e.clientY - op.y) > 12) op.moved = true;
+  radialSetSlice(radialPick(e), rOv);
 });
-rOv.addEventListener('pointerup', e => {
+window.addEventListener('pointerup', e => {
   if (!rOv.classList.contains('show')) return;
-  const rect = rOv.getBoundingClientRect();
-  const cx = rect.width / 2 + rect.left - window.pageXOffset;
-  const cy = rect.height / 2 + rect.top - window.pageYOffset;
-  const px = e.clientX - cx;
-  const py = e.clientY - cy;
-  const a = radialAngle(px, py);
-  const mode = document.body.dataset.mode || 'game';
-  const idx = radialSliceIndex(a, S.wheelSlices[mode]);
-  radialTrigger(idx, S.wheelSlices[mode]);
+  const op = radialOpener;
+  if (op && e.pointerId === op.id) {
+    radialOpener = null;
+    if (!op.moved) {   // released without dragging
+      if (performance.now() - op.t > 400) hideRadialWheel();   // long press, no pick = cancel
+      return;                                                   // quick tap = keep open, tap a slice
+    }
+  }
+  const idx = radialPick(e);
+  if (idx >= 0) radialTrigger(idx, radialSlices()); else hideRadialWheel();
 });
-rOv.addEventListener('pointercancel', () => { if ($('radialOverlay').classList.contains('show')) hideRadialWheel(); });
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('radialOverlay').classList.contains('show')) { hideRadialWheel(); } });
-</script>
+window.addEventListener('pointercancel', () => hideRadialWheel());
+document.addEventListener('keydown', e => { if (e.key === 'Escape') hideRadialWheel(); });
 async function start(withGyro) {
   if (!withGyro) { S.gyroOn = { game: false, pad: false, desk: false, drive: false }; saveS(); }
   else if (!S.coop && Object.values(S.gyroOn).some(Boolean)) await ensureMotion();
@@ -3301,9 +3711,35 @@ if (savedRemoteIp) {
   }
 }
 renderEls(); renderBar(); renderDesk(); renderCanvasTools(); renderStatus();
+// QR / saved-PIN launch: connect right away so the Start screen shows Ready (green)
+// without waiting for a tap on Start.
+if (savedPin) connectWS();
 if (mode === 'canvas') requestAnimationFrame(updateCanvasBox);
 if (!(window.navigator.standalone || window.matchMedia('(display-mode: standalone)').matches)) $('startTip').hidden = false;
 requestAnimationFrame(flush);
+// HUD: collapsible action row (portrait phones). State is remembered.
+(function () {
+  const t = $('barToggle'); let c = false;
+  try { c = localStorage.getItem('zynkHudCollapsed') === '1'; } catch (e) {}
+  function apply() {
+    document.body.classList.toggle('hud-collapsed', c);
+    t.setAttribute('aria-expanded', String(!c));
+    t.setAttribute('aria-label', c ? 'Show controls' : 'Hide controls');
+  }
+  t.addEventListener('click', () => { c = !c; try { localStorage.setItem('zynkHudCollapsed', c ? '1' : '0'); } catch (e) {} apply(); });
+  apply();
+})();
+// Edit bar: "sticks" menu (existing add-handlers stay bound to their buttons)
+(function () {
+  const mb = $('editMoreBtn'), em = $('editMenu');
+  function closeMenu() { em.classList.remove('show'); mb.setAttribute('aria-expanded', 'false'); }
+  mb.addEventListener('click', e => { e.stopPropagation(); const o = em.classList.toggle('show'); mb.setAttribute('aria-expanded', String(o)); });
+  em.addEventListener('click', closeMenu);
+  $('editDone').addEventListener('click', closeMenu);
+  $('editAdd').addEventListener('click', closeMenu);
+  $('editReset').addEventListener('click', closeMenu);
+  document.addEventListener('pointerdown', e => { if (!e.target.closest('#editMenu, #editMoreBtn')) closeMenu(); }, true);
+})();
 </script>
 </body>
 </html>
