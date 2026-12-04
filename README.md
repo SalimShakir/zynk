@@ -14,8 +14,8 @@ Zynk runs a small HTTPS server on your PC. Open the pairing page on your phone, 
 
 | File | Use it for |
 |---|---|
-| `Zynk-Setup.exe` | Recommended. Installs the app, driver (if missing), firewall rule, and shortcuts. |
-| `Zynk-Portable.zip` | No install. Unzip and run `Zynk.exe`. |
+| `Zynk-Setup.exe` | Windows x64. Recommended. Installs the app, driver (if missing), firewall rule, and shortcuts. |
+| `Zynk-Portable.zip` | Windows x64. No install. Unzip and run `Zynk.exe`. |
 
 Windows 10/11, 64-bit.
 
@@ -23,7 +23,13 @@ Windows 10/11, 64-bit.
 
 ### Linux, Windows ARM64 and macOS
 
-The [build workflow](.github/workflows/build.yml) produces Linux (x64/ARM64), Windows ARM64, and macOS (Intel/Apple Silicon) artifacts. See [BUILDING.md](BUILDING.md) for the platform limits:
+The same release includes builds for Linux (x64/ARM64), Windows ARM64, and macOS (Intel/Apple Silicon):
+
+- **Linux**: `.deb` (installs to `/opt/zynk` with the uinput udev rule) or `.tar.gz`.
+- **Windows ARM64**: `.zip` or portable `.zip`.
+- **macOS**: `.dmg` or `.zip`.
+
+See [BUILDING.md](BUILDING.md) for install notes and platform limits:
 
 - **Linux** has full gamepad support (`uinput`) plus keyboard/mouse.
 - **macOS** and **Windows ARM64** are keyboard/mouse only, because there is no virtual-gamepad driver for those platforms.
