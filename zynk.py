@@ -170,6 +170,84 @@ def _run_elevated(args):
         ctypes.windll.kernel32.CloseHandle(sei.hProcess)
 
 
+MESSAGES = []
+
+
+def _say(message=""):
+    MESSAGES.append(message)
+    try:
+        print(message)
+    except Exception:
+        pass
+
+
+def install_driver():
+    """Install the bundled ViGEmBus driver. Must be called elevated."""
+    if driver_installed():
+        return 0
+
+    installer = _driver_installer()
+    print("\n[Zynk] Installing the virtual controller driver (ViGEmBus)...")
+    if not installer:
+        print("[Zynk] Bundled driver installer not found.")
+        print(f"[Zynk] Install it manually from {VIGEM_URL}")
+        return 2
+
+    try:
+        rc = _run_installer(installer, silent=True)
+    except Exception as exc:
+        print(f"[Zynk] Driver installer failed: {exc}")
+        return 1
+
+    if driver_installed():
+        print("[Zynk] ViGEmBus driver installed.")
+        return 0
+
+    # msiexec returns 3010 when a reboot is required.
+    if rc in (0, 3010):
+        print("[Zynk] ViGEmBus driver installed (a reboot is probably required).")
+        return 3
+
+    print(f"[Zynk] Driver installer exited with code {rc}.")
+    return 1
+
+
+def ensure_driver():
+    if driver_installed():
+        return True
+
+    del MESSAGES[:]
+    _say("=" * 58)
+    _say(" Zynk needs the ViGEmBus virtual controller driver.")
+    _say(" The bundled installer will run once. Administrator")
+    _say(" permission is required to install a device driver.")
+    _say("=" * 58)
+
+    if is_admin():
+        code = install_driver()
+    else:
+        code = _run_elevated(["--install-driver"])
+
+    if code is None:
+        _say("Administrator permission was declined or UAC failed.")
+        _say("Zynk cannot create the virtual controller without the driver.")
+    elif code == 0 and driver_installed():
+        ensure_firewall_rule()
+        return True
+    elif code == 3:
+        _say("The driver is installed but Windows must be restarted.")
+        _say("Restart the PC, then run Zynk again.")
+        return False
+    elif code == 1:
+        _say("The driver installation failed.")
+    elif code == 2:
+        _say("The bundled driver installer is missing.")
+
+    _say(f"Manual install: {VIGEM_URL}")
+    _say("After installing, run Zynk again.")
+    return False
+
+
 def ensure_firewall_rule():
     try:
         subprocess.run(
@@ -712,6 +790,49 @@ except Exception as e:
 # ---------------------------------------------------------------------------
 # GUI / UI helpers (minimal, no tkinter dependency outside frozen path)
 # ---------------------------------------------------------------------------
+
+def _show_error(title, message, console_mode):
+    if console_mode:
+        _say(message)
+        try:
+            if sys.stdin and sys.stdin.isatty():
+                input("Press Enter to exit...")
+        except Exception:
+            pass
+        return
+    try:
+        import tkinter as tk
+        from tkinter import messagebox
+
+        root = tk.Tk()
+        root.withdraw()
+        messagebox.showerror(title, message)
+        root.destroy()
+    except Exception:
+        pass
+
+
+def _attach_console():
+    """Give the windowed exe a console for --console troubleshooting mode."""
+    if not IS_WINDOWS:
+        return
+    try:
+        if sys.stdout is None or sys.stderr is None:
+            ctypes.windll.kernel32.AllocConsole()
+            sys.stdout = open("CONOUT$", "w", encoding="utf-8", buffering=1)
+            sys.stderr = open("CONOUT$", "w", encoding="utf-8", buffering=1)
+            sys.stdin = open("CONIN$", "r", encoding="utf-8")
+    except Exception:
+        pass
+
+
+def _console_requested():
+    if "--gui" in sys.argv[1:]:
+        return False
+    if "--console" in sys.argv[1:]:
+        return True
+    return "console" in os.path.basename(sys.executable).lower()
+
 
 def _show_update_notification(title, message, info):
     """Show an update availability notification.
