@@ -60,6 +60,18 @@ jobs:
           python -m pip install --disable-pip-version-check --upgrade pip
           python -m pip install --disable-pip-version-check -r requirements.txt pyinstaller
 
+      # pynput's X11 backend opens a display at import time. PyInstaller imports
+      # packages while collecting submodules, so the build needs a virtual X
+      # server even though Zynk itself is never launched on CI.
+      - name: Install virtual display (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          if ! command -v xvfb-run >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y xvfb xauth
+          fi
+
       - name: Build icons and version metadata
         shell: bash
         run: |
@@ -87,11 +99,71 @@ jobs:
           echo "Building Zynk $VERSION for ${{ matrix.target }}"
 
       - name: Build app bundle / folder
-        run: python -m PyInstaller --noconfirm --distpath dist --workpath build zynk.spec
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            xvfb-run -a python -m PyInstaller --noconfirm --distpath dist --workpath build zynk.spec
+          else
+            python -m PyInstaller --noconfirm --distpath dist --workpath build zynk.spec
+          fi
 
       - name: Build portable single-file (Windows/Linux)
         if: runner.os != 'macOS'
-        run: python -m PyInstaller --noconfirm --distpath dist-portable --workpath build-portable zynk_portable.spec
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            xvfb-run -a python -m PyInstaller --noconfirm --distpath dist-portable --workpath build-portable zynk_portable.spec
+          else
+            python -m PyInstaller --noconfirm --distpath dist-portable --workpath build-portable zynk_portable.spec
+          fi
+
+      # Catch a silent regression where PyInstaller fails to bundle a native
+      # input backend (this is how the first Linux build shipped without Xlib).
+      - name: Verify bundled input backends
+        shell: bash
+        run: |
+          TARGET="${{ matrix.target }}" python - <<'PY'
+          import os
+          import sys
+
+          from PyInstaller.archive.readers import CArchiveReader
+
+          target = os.environ["TARGET"]
+          if target.startswith("windows"):
+              executables = ["dist/Zynk/Zynk.exe", "dist-portable/Zynk.exe"]
+          elif target.startswith("linux"):
+              executables = ["dist/Zynk/Zynk", "dist-portable/Zynk"]
+          else:
+              executables = ["dist/Zynk.app/Contents/MacOS/Zynk"]
+
+          required = []
+          if target.startswith("linux"):
+              required = [
+                  "pynput.keyboard._xorg",
+                  "pynput.mouse._xorg",
+                  "pynput._util.xorg",
+                  "Xlib.display",
+                  "vgamepad.lin.virtual_gamepad",
+                  "libevdev",
+              ]
+          elif target.startswith("macos"):
+              required = [
+                  "pynput.keyboard._darwin",
+                  "pynput.mouse._darwin",
+                  "Quartz",
+              ]
+          elif target == "windows-x64":
+              required = ["vgamepad.win.virtual_gamepad"]
+
+          failed = False
+          for path in executables:
+              archive = CArchiveReader(path)
+              modules = set(archive.open_embedded_archive("PYZ.pyz").toc)
+              missing = [name for name in required if name not in modules]
+              print(f"{path}: {len(modules)} modules, missing={missing}")
+              failed = failed or bool(missing)
+          sys.exit(1 if failed else 0)
+          PY
 
       # ---------------------------------------------------------------- Windows
       - name: Package Windows x64 (installer + portable)
@@ -171,7 +243,9 @@ jobs:
           Description: Phone gamepad receiver
            Turns a phone into a virtual Xbox controller, mouse, pen and keyboard.
           EOF
-          dpkg-deb --build pkg "Zynk-${VERSION}-${TARGET}.deb"
+          # xz keeps the package installable on older dpkg (Ubuntu 22.04,
+          # Debian 11); dpkg-deb defaults to zstd on newer runners.
+          dpkg-deb -Zxz --build pkg "Zynk-${VERSION}-${TARGET}.deb"
 
       # ------------------------------------------------------------------- macOS
       - name: Package macOS (zip + dmg)

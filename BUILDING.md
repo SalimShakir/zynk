@@ -53,8 +53,8 @@ iconutil -c icns Zynk.iconset -o zynk.icns
   synthetic keyboard/mouse events; the gamepad still works.
 - The `.deb` installs a udev rule (`/lib/udev/rules.d/50-zynk-uinput.rules`)
   and depends on `libevdev2`. Log out and back in after installing so the
-  rule applies. From a tarball, either install that rule or run
-  `sudo chmod 0666 /dev/uinput` for the current session.
+  rule applies. From a tarball, install `libevdev2` too, then either install
+  that rule or run `sudo chmod 0666 /dev/uinput` for the current session.
 - If `/dev/uinput` is unavailable, Zynk still runs and keyboard/mouse work;
   gamepad input is disabled with a message in the console.
 
