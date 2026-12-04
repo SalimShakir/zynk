@@ -995,6 +995,15 @@ function updatePlayerTag() {
   tag.hidden = playerSlot == null;
   tag.textContent = 'P' + (playerSlot + 1);
 }
+// Co-op is switched on automatically when this phone lands in a later
+// player slot (P2+, e.g. a quick reconnect while the PC still holds the old
+// link), and switched back off once it is P1 again. Only a choice made in
+// Settings (coopAuto === false) is kept. Returns the new values, or null.
+function coopForSlot(slot, coop, coopAuto) {
+  if (slot > 0 && !coop) return { coop: true, coopAuto: true };
+  if (slot === 0 && coop && coopAuto !== false) return { coop: false, coopAuto: undefined };
+  return null;
+}
 function applyCoop() {
   const on = !!S.coop;
   document.body.classList.toggle('coop', on);
@@ -1316,13 +1325,15 @@ function connectWS() {
           if (m.ar) { pcAspect = m.ar; if (typeof updateCanvasBox === 'function') updateCanvasBox(); }
           if (typeof m.slot === 'number') {
             playerSlot = m.slot;
-            if (m.slot > 0 && !S.coop) {
-              // Extra phones are controllers by default so they never fight
-              // over the shared mouse cursor.
-              S.coop = true;
+            // Extra phones are controllers by default so they never fight
+            // over the shared mouse cursor; P1 gets its full controls back.
+            const next = coopForSlot(m.slot, S.coop, S.coopAuto);
+            if (next) {
+              S.coop = next.coop;
+              S.coopAuto = next.coopAuto;
               saveS();
               applyCoop();
-              toast('Connected as P' + (m.slot + 1) + ' — Co-op pad on', 3800);
+              toast(next.coop ? 'Connected as P' + (m.slot + 1) + ' — Co-op pad on' : 'Connected as P1 — Co-op pad off', 3800);
             }
             updatePlayerTag();
           }
@@ -2521,6 +2532,12 @@ kbInput.addEventListener('beforeinput', e => {
   else if (t === 'insertLineBreak' || t === 'insertParagraph') combo([0x0D]);
   e.preventDefault();
 });
+// Android keyboards (Gboard, Samsung) type through IME composition, which
+// beforeinput can't cancel or see as insertText: those characters, often the
+// space that ends a word, land in the box instead. Send them once composing ends.
+const flushKb = () => { const v = kbInput.value; if (v) { kbInput.value = ''; send({ t: 'txt', s: v }); } };
+kbInput.addEventListener('compositionend', () => setTimeout(flushKb, 0));
+kbInput.addEventListener('input', e => { if (!e.isComposing) flushKb(); });
 kbInput.addEventListener('keydown', e => {
   if (e.key === 'Backspace') { combo([0x08]); e.preventDefault(); }
   else if (e.key === 'Enter') { combo([0x0D]); e.preventDefault(); }
@@ -2998,7 +3015,7 @@ const SCHEMA = {
       { t: 'slider', k: 'btnScale', l: 'Control size', min: .7, max: 1.35, step: .05, f: 2, after: applyScale },
       { t: 'toggle', k: 'haptics', l: 'Haptic feedback', s: 'Best effort — works on iOS 17.4 and later' },
       { t: 'btn', l: 'Edit layout', s: 'Move, resize, recolor or add buttons', a: () => setEdit(true) },
-      { t: 'toggle', k: 'coop', l: 'Co-op pad', s: 'Extra controller: no mouse, touchpad or gyro — up to 4 phones', after: applyCoop },
+      { t: 'toggle', k: 'coop', l: 'Co-op pad', s: 'Extra controller: no mouse, touchpad or gyro — up to 4 phones', after: () => { S.coopAuto = false; saveS(); applyCoop(); } },
     ] },
     { h: 'Touchpad', items: [
       { t: 'slider', k: 'padSpeed', l: 'Pointer speed', min: .5, max: 4, step: .1, f: 1 },

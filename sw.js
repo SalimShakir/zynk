@@ -38,7 +38,23 @@ self.addEventListener('fetch', (e) => {
   if (url.origin !== location.origin) return;   // never touch cross-origin
   if (url.pathname.startsWith('/ws')) return;   // live pairing socket
   if (url.pathname.startsWith('/qr')) return;   // session QR image + PIN page
-  // Cache-first shell, refreshed in the background (stale-while-revalidate).
+  // The page itself: network first, so a fixed index.html reaches the phone
+  // on the next launch instead of the one after; the cache keeps it offline.
+  if (req.mode === 'navigate' || url.pathname === '/' || url.pathname === '/index.html') {
+    e.respondWith(
+      fetch(req)
+        .then((res) => {
+          if (res && res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE).then((c) => c.put(req, copy));
+          }
+          return res;
+        })
+        .catch(() => caches.match(req).then((hit) => hit || caches.match('/index.html')))
+    );
+    return;
+  }
+  // Everything else: cache-first, refreshed in the background (stale-while-revalidate).
   e.respondWith(
     caches.match(req).then((hit) => {
       const net = fetch(req)

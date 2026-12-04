@@ -10,3 +10,5 @@ vgamepad; sys_platform == "linux" or sys_platform == "win32"
 qrcode[pil]
 # Native keyboard/mouse injection on Linux and macOS.
 pynput; sys_platform != "win32"
+# Linux keyboard/mouse via uinput (works on Wayland, unlike pynput's X11 backend).
+evdev; sys_platform == "linux"

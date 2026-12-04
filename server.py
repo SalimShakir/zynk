@@ -18,8 +18,10 @@ from aiohttp import web
 
 try:
     import vgamepad as vg
-except Exception:  # macOS has no vgamepad build; Linux may miss uinput
+except Exception as _vg_exc:  # macOS has no vgamepad build; Linux may miss uinput
     vg = None
+    if sys.platform.startswith("linux"):
+        print(f"[!] vgamepad failed to import: {_vg_exc!r}")
 
 # Optional: per-user Let's Encrypt issuance (pure Python, no certbot, no admin
 # rights). Without these packages the dev wildcard cert still works and the
@@ -41,6 +43,15 @@ except Exception:
 
 IS_WINDOWS = sys.platform == "win32"
 IS_MACOS = sys.platform == "darwin"
+IS_LINUX = sys.platform.startswith("linux")
+# One-time fix for "permission denied" on /dev/uinput (gamepad + mouse/keyboard).
+UINPUT_HINT = (
+    "Give your user access to /dev/uinput once with:\n"
+    "    echo 'KERNEL==\"uinput\", SUBSYSTEM==\"misc\", TAG+=\"uaccess\", "
+    "OPTIONS+=\"static_node=uinput\"' | sudo tee /etc/udev/rules.d/60-zynk-uinput.rules\n"
+    "    sudo udevadm control --reload && sudo udevadm trigger --name-match=uinput\n"
+    "  then log out and back in (or reboot)."
+)
 HAS_VGAMEPAD = vg is not None
 
 if IS_WINDOWS:
@@ -235,6 +246,24 @@ def lan_urls():
         host = device_host() if _usable_lan_ip(ip) else str(ip)
         return f"https://{host}:{PORT}", f"https://{ip}:{PORT}"
     return f"http://{ip}:{PORT}", ""
+
+
+def linux_firewall_blocks_port():
+    """True when ufw is enabled on Linux with no rule opening PORT.
+
+    Windows gets a netsh rule from zynk.py; Linux needs root for that, so we
+    only detect it (the ufw files are world-readable) and tell the user.
+    """
+    if not sys.platform.startswith("linux"):
+        return False
+    try:
+        with open("/etc/ufw/ufw.conf") as f:
+            if "ENABLED=yes" not in f.read():
+                return False
+        with open("/etc/ufw/user.rules") as f:
+            return f"--dport {PORT} " not in f.read()
+    except OSError:
+        return False
 
 
 # --------------------------------------------- Zynk DNS worker + per-user ACME
@@ -607,6 +636,213 @@ def _pynput_controllers():
     return _PYNPUT_MOUSE, _PYNPUT_KEYBOARD
 
 
+_WARNED = set()
+
+
+def _warn_once(key, msg):
+    """Print an input-backend error once instead of swallowing it silently."""
+    if key not in _WARNED:
+        _WARNED.add(key)
+        print(msg)
+
+
+# Linux: pynput only speaks X11 (XTest), which Wayland compositors such as
+# Hyprland ignore for native windows. A kernel uinput device works under any
+# compositor (and on X11 and the console), so it is used first; pynput stays
+# as the fallback when /dev/uinput is not writable.
+_LINUX_UINPUT = None
+_LINUX_UINPUT_TRIED = False
+
+
+def _linux_uinput():
+    """Return the shared _LinuxUinput backend, or None (non-Linux / no access)."""
+    global _LINUX_UINPUT, _LINUX_UINPUT_TRIED
+    if not IS_LINUX:
+        return None
+    if not _LINUX_UINPUT_TRIED:
+        _LINUX_UINPUT_TRIED = True
+        try:
+            _LINUX_UINPUT = _LinuxUinput()
+            print("[+] Keyboard/mouse: using uinput virtual devices (Wayland + X11)")
+        except Exception as exc:
+            print(f"[!] uinput keyboard/mouse unavailable ({exc!r}); falling back to pynput, "
+                  "which only reaches X11/XWayland windows. " + UINPUT_HINT)
+    return _LINUX_UINPUT
+
+
+class _LinuxUinput:
+    """Virtual keyboard, relative mouse and absolute pointer via python-evdev."""
+
+    def __init__(self):
+        from evdev import AbsInfo, UInput, ecodes as e
+
+        class WriteOnlyUInput(UInput):
+            # evdev spends ~2 s per device retrying to open the new
+            # /dev/input/eventN for reading, which normal users can't do (and
+            # which blocked the server loop for 6 s). We only ever write.
+            def _find_device(self, fd):
+                return None
+
+        self.e = e
+        # Typed text runs on a worker thread while key/combo messages run on
+        # the event loop; keep each press+release from interleaving.
+        self.kbd_lock = threading.Lock()
+        self.vk_map = _evdev_vk_map(e)
+        self.char_map = _evdev_char_map(e)
+        keys = set(self.vk_map.values()) | {code for code, _ in self.char_map.values()}
+        keys.add(e.KEY_LEFTSHIFT)
+        buttons = [e.BTN_LEFT, e.BTN_RIGHT, e.BTN_MIDDLE]
+        self.kbd = WriteOnlyUInput({e.EV_KEY: sorted(keys)}, name="Zynk Virtual Keyboard")
+        self.mouse = WriteOnlyUInput(
+            {
+                e.EV_KEY: buttons,
+                e.EV_REL: [e.REL_X, e.REL_Y, e.REL_WHEEL, e.REL_HWHEEL,
+                           e.REL_WHEEL_HI_RES, e.REL_HWHEEL_HI_RES],
+            },
+            name="Zynk Virtual Mouse",
+        )
+        # Separate absolute device (like a VM "tablet") for pen/canvas mode;
+        # libinput rejects devices that mix relative and absolute axes.
+        axis = AbsInfo(value=0, min=0, max=65535, fuzz=0, flat=0, resolution=0)
+        self.pointer = WriteOnlyUInput(
+            {e.EV_KEY: [e.BTN_LEFT], e.EV_ABS: [(e.ABS_X, axis), (e.ABS_Y, axis)]},
+            name="Zynk Virtual Pointer",
+        )
+        self.btn = {"left": e.BTN_LEFT, "right": e.BTN_RIGHT, "middle": e.BTN_MIDDLE}
+        self.wheel_rem = [0, 0]  # 1/120 units not yet sent as whole notches
+        # The compositor opens new devices asynchronously; events written
+        # before that are dropped (measured: the first write was always lost).
+        # Once per server run, so the short block is harmless.
+        time.sleep(0.3)
+
+    def move(self, dx, dy):
+        e = self.e
+        self.mouse.write(e.EV_REL, e.REL_X, int(dx))
+        self.mouse.write(e.EV_REL, e.REL_Y, int(dy))
+        self.mouse.syn()
+
+    def move_abs(self, nx, ny):
+        e = self.e
+        self.pointer.write(e.EV_ABS, e.ABS_X, int(max(0.0, min(1.0, nx)) * 65535))
+        self.pointer.write(e.EV_ABS, e.ABS_Y, int(max(0.0, min(1.0, ny)) * 65535))
+        self.pointer.syn()
+
+    def button(self, btn, down):
+        code = self.btn.get(btn)
+        if code is not None:
+            self.mouse.write(self.e.EV_KEY, code, 1 if down else 0)
+            self.mouse.syn()
+
+    def wheel(self, amount, horizontal):
+        e = self.e
+        i = 1 if horizontal else 0
+        self.wheel_rem[i] += amount
+        notches = int(self.wheel_rem[i] / 120)
+        self.wheel_rem[i] -= notches * 120
+        self.mouse.write(e.EV_REL, e.REL_HWHEEL_HI_RES if horizontal else e.REL_WHEEL_HI_RES, int(amount))
+        if notches:
+            self.mouse.write(e.EV_REL, e.REL_HWHEEL if horizontal else e.REL_WHEEL, notches)
+        self.mouse.syn()
+
+    def key(self, vk, down):
+        code = self.vk_map.get(vk)
+        if code is None:
+            return False
+        with self.kbd_lock:
+            self.kbd.write(self.e.EV_KEY, code, 1 if down else 0)
+            self.kbd.syn()
+        return True
+
+    def type_char(self, ch):
+        """Type one ASCII character (US layout). False if it has no key."""
+        entry = self.char_map.get(ch)
+        if entry is None:
+            return False
+        code, shift = entry
+        e = self.e
+        with self.kbd_lock:
+            if shift:
+                self.kbd.write(e.EV_KEY, e.KEY_LEFTSHIFT, 1)
+            self.kbd.write(e.EV_KEY, code, 1)
+            self.kbd.syn()
+            self.kbd.write(e.EV_KEY, code, 0)
+            if shift:
+                self.kbd.write(e.EV_KEY, e.KEY_LEFTSHIFT, 0)
+            self.kbd.syn()
+        return True
+
+
+def _split_whitespace(text):
+    """'a b\n' -> ['a', ' ', 'b', '\n']: each space/tab/newline on its own."""
+    parts, run = [], ""
+    for ch in text:
+        if ch in " \t\n":
+            if run:
+                parts.append(run)
+                run = ""
+            parts.append(ch)
+        else:
+            run += ch
+    if run:
+        parts.append(run)
+    return parts
+
+
+def _evdev_vk_map(e):
+    """Windows virtual-key code -> Linux evdev key code."""
+    m = {
+        0x08: e.KEY_BACKSPACE, 0x09: e.KEY_TAB, 0x0D: e.KEY_ENTER,
+        0x10: e.KEY_LEFTSHIFT, 0xA0: e.KEY_LEFTSHIFT, 0xA1: e.KEY_RIGHTSHIFT,
+        0x11: e.KEY_LEFTCTRL, 0xA2: e.KEY_LEFTCTRL, 0xA3: e.KEY_RIGHTCTRL,
+        0x12: e.KEY_LEFTALT, 0xA4: e.KEY_LEFTALT, 0xA5: e.KEY_RIGHTALT,
+        0x13: e.KEY_PAUSE, 0x14: e.KEY_CAPSLOCK, 0x1B: e.KEY_ESC, 0x20: e.KEY_SPACE,
+        0x21: e.KEY_PAGEUP, 0x22: e.KEY_PAGEDOWN, 0x23: e.KEY_END, 0x24: e.KEY_HOME,
+        0x25: e.KEY_LEFT, 0x26: e.KEY_UP, 0x27: e.KEY_RIGHT, 0x28: e.KEY_DOWN,
+        0x2C: e.KEY_SYSRQ, 0x2D: e.KEY_INSERT, 0x2E: e.KEY_DELETE,
+        0x5B: e.KEY_LEFTMETA, 0x5C: e.KEY_RIGHTMETA, 0x5D: e.KEY_COMPOSE,
+        0x90: e.KEY_NUMLOCK, 0x91: e.KEY_SCROLLLOCK,
+        0xAD: e.KEY_MUTE, 0xAE: e.KEY_VOLUMEDOWN, 0xAF: e.KEY_VOLUMEUP,
+        0xB0: e.KEY_NEXTSONG, 0xB1: e.KEY_PREVIOUSSONG, 0xB2: e.KEY_STOPCD,
+        0xB3: e.KEY_PLAYPAUSE,
+        0xBA: e.KEY_SEMICOLON, 0xBB: e.KEY_EQUAL, 0xBC: e.KEY_COMMA, 0xBD: e.KEY_MINUS,
+        0xBE: e.KEY_DOT, 0xBF: e.KEY_SLASH, 0xC0: e.KEY_GRAVE, 0xDB: e.KEY_LEFTBRACE,
+        0xDC: e.KEY_BACKSLASH, 0xDD: e.KEY_RIGHTBRACE, 0xDE: e.KEY_APOSTROPHE,
+        0xE2: e.KEY_102ND,
+        0x6A: e.KEY_KPASTERISK, 0x6B: e.KEY_KPPLUS, 0x6D: e.KEY_KPMINUS,
+        0x6E: e.KEY_KPDOT, 0x6F: e.KEY_KPSLASH,
+    }
+    for i in range(12):
+        m[0x70 + i] = getattr(e, f"KEY_F{i + 1}")
+    for i in range(10):
+        m[0x30 + i] = getattr(e, f"KEY_{i}")
+        m[0x60 + i] = getattr(e, f"KEY_KP{i}")
+    for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ":
+        m[ord(c)] = getattr(e, f"KEY_{c}")
+    return m
+
+
+def _evdev_char_map(e):
+    """ASCII character -> (evdev key code, needs shift) for a US layout."""
+    m = {" ": (e.KEY_SPACE, False), "\n": (e.KEY_ENTER, False), "\t": (e.KEY_TAB, False)}
+    for c in "abcdefghijklmnopqrstuvwxyz":
+        code = getattr(e, f"KEY_{c.upper()}")
+        m[c] = (code, False)
+        m[c.upper()] = (code, True)
+    for i, shifted in enumerate(")!@#$%^&*("):
+        m[str(i)] = (getattr(e, f"KEY_{i}"), False)
+        m[shifted] = (getattr(e, f"KEY_{i}"), True)
+    for plain, shifted, name in (
+        ("-", "_", "MINUS"), ("=", "+", "EQUAL"), ("[", "{", "LEFTBRACE"),
+        ("]", "}", "RIGHTBRACE"), ("\\", "|", "BACKSLASH"), (";", ":", "SEMICOLON"),
+        ("'", '"', "APOSTROPHE"), (",", "<", "COMMA"), (".", ">", "DOT"),
+        ("/", "?", "SLASH"), ("`", "~", "GRAVE"),
+    ):
+        code = getattr(e, f"KEY_{name}")
+        m[plain] = (code, False)
+        m[shifted] = (code, True)
+    return m
+
+
 class MouseInput(ctypes.Structure):
     _fields_ = [
         ("dx", ctypes.c_long),
@@ -709,12 +945,19 @@ def move_mouse_raw(dx: int, dy: int):
     if dx == 0 and dy == 0:
         return
     if not IS_WINDOWS:
+        ui = _linux_uinput()
+        if ui is not None:
+            try:
+                ui.move(dx, dy)
+                return
+            except Exception as exc:
+                _warn_once("ui-move", f"[!] uinput mouse move failed: {exc!r}")
         mouse, _ = _pynput_controllers()
         if mouse is not None:
             try:
                 mouse.move(int(dx), int(dy))
-            except Exception:
-                pass
+            except Exception as exc:
+                _warn_once("pyn-move", f"[!] pynput mouse move failed: {exc!r}")
         return
     extra = ctypes.c_ulong(0)
     ii_ = Input_I()
@@ -725,6 +968,13 @@ def move_mouse_raw(dx: int, dy: int):
 def move_mouse_abs(nx: float, ny: float):
     """Move cursor to normalized primary-screen coordinates (0..1, 0..1)."""
     if not IS_WINDOWS:
+        ui = _linux_uinput()
+        if ui is not None:
+            try:
+                ui.move_abs(float(nx), float(ny))
+                return
+            except Exception as exc:
+                _warn_once("ui-abs", f"[!] uinput absolute move failed: {exc!r}")
         mouse, _ = _pynput_controllers()
         if mouse is not None:
             try:
@@ -735,8 +985,8 @@ def move_mouse_abs(nx: float, ny: float):
                     int(max(0.0, min(1.0, float(nx))) * max(1, width - 1)),
                     int(max(0.0, min(1.0, float(ny))) * max(1, height - 1)),
                 )
-            except Exception:
-                pass
+            except Exception as exc:
+                _warn_once("pyn-abs", f"[!] pynput absolute move failed: {exc!r}")
         return
     ax = int(max(0.0, min(1.0, float(nx))) * 65535)
     ay = int(max(0.0, min(1.0, float(ny))) * 65535)
@@ -911,6 +1161,13 @@ MOUSEEVENTF_HWHEEL = 0x1000
 
 def mouse_button(btn: str, down: bool):
     if not IS_WINDOWS:
+        ui = _linux_uinput()
+        if ui is not None:
+            try:
+                ui.button(btn, down)
+                return
+            except Exception as exc:
+                _warn_once("ui-btn", f"[!] uinput mouse button failed: {exc!r}")
         mouse, _ = _pynput_controllers()
         if mouse is not None:
             try:
@@ -923,8 +1180,8 @@ def mouse_button(btn: str, down: bool):
                 }.get(btn)
                 if button is not None:
                     (mouse.press if down else mouse.release)(button)
-            except Exception:
-                pass
+            except Exception as exc:
+                _warn_once("pyn-btn", f"[!] pynput mouse button failed: {exc!r}")
         return
     flags = MOUSE_FLAGS.get((btn, down))
     if flags is None:
@@ -940,14 +1197,21 @@ def mouse_wheel(amount: int, horizontal: bool = False):
     if amount == 0:
         return
     if not IS_WINDOWS:
+        ui = _linux_uinput()
+        if ui is not None:
+            try:
+                ui.wheel(amount, horizontal)
+                return
+            except Exception as exc:
+                _warn_once("ui-wheel", f"[!] uinput scroll failed: {exc!r}")
         mouse, _ = _pynput_controllers()
         if mouse is not None:
             try:
                 clicks = int(round(amount / 120.0))
                 if clicks:
                     mouse.scroll(clicks if horizontal else 0, 0 if horizontal else clicks)
-            except Exception:
-                pass
+            except Exception as exc:
+                _warn_once("pyn-wheel", f"[!] pynput scroll failed: {exc!r}")
         return
     extra = ctypes.c_ulong(0)
     ii_ = Input_I()
@@ -1013,14 +1277,22 @@ def _pynput_key_for_vk(vk):
 def press_key(vk: int, down: bool):
     vk = int(vk) & 0xFF
     if not IS_WINDOWS:
+        ui = _linux_uinput()
+        if ui is not None:
+            try:
+                if not ui.key(vk, down):
+                    _warn_once(f"vk-{vk}", f"[!] No Linux key for virtual-key 0x{vk:02X}")
+                return
+            except Exception as exc:
+                _warn_once("ui-key", f"[!] uinput key failed: {exc!r}")
         _, keyboard = _pynput_controllers()
         if keyboard is not None:
             try:
                 key = _pynput_key_for_vk(vk)
                 if key is not None:
                     (keyboard.press if down else keyboard.release)(key)
-            except Exception:
-                pass
+            except Exception as exc:
+                _warn_once("pyn-key", f"[!] pynput key failed: {exc!r}")
         return
     scan = user32.MapVirtualKeyW(vk, 0)  # real scan code -> works in games that ignore VK-only input
     flags = 0
@@ -1034,12 +1306,47 @@ def press_key(vk: int, down: bool):
 def type_text(text: str):
     """Type arbitrary unicode text (works for normal apps; games usually ignore it)."""
     if not IS_WINDOWS:
+        # wtype (Wayland virtual-keyboard protocol) types any Unicode text in
+        # the user's own layout; uinput can only press US-layout ASCII keys.
+        wtype = shutil.which("wtype") if os.environ.get("WAYLAND_DISPLAY") else None
+        ui = _linux_uinput()
+        if ui is not None:
+            try:
+                for part in _split_whitespace(text):
+                    if part in " \t\n" or not wtype:
+                        # Space/Tab/Enter always go out as real keys (same key
+                        # on every layout). Through wtype each run uploads a
+                        # throwaway keymap, and apps that still read the old
+                        # one (XWayland apps) turned a lone " " into another
+                        # key or dropped it.
+                        for ch in part:
+                            if not ui.type_char(ch):
+                                _warn_once(f"ch-{ch}", f"[!] Cannot type {ch!r} without wtype "
+                                                       "(install wtype for Unicode text)")
+                        time.sleep(0.005)  # keep order with the next wtype run
+                        continue
+                    try:
+                        subprocess.run([wtype, "--", part], timeout=30, check=True)
+                    except Exception as exc:
+                        _warn_once("wtype", f"[!] wtype failed, typing via uinput instead: {exc!r}")
+                        wtype = None
+                        for ch in part:
+                            ui.type_char(ch)
+                return
+            except Exception as exc:
+                _warn_once("ui-type", f"[!] uinput typing failed: {exc!r}")
+        elif wtype:  # no /dev/uinput access: wtype alone still reaches Wayland apps
+            try:
+                subprocess.run([wtype, "--", text], timeout=30, check=True)
+                return
+            except Exception as exc:
+                _warn_once("wtype", f"[!] wtype failed: {exc!r}")
         _, keyboard = _pynput_controllers()
         if keyboard is not None:
             try:
                 keyboard.type(text)
-            except Exception:
-                pass
+            except Exception as exc:
+                _warn_once("pyn-type", f"[!] pynput typing failed: {exc!r}")
         return
     for ch in text:
         if ch == "\n":
@@ -1088,15 +1395,18 @@ class _PadSlot:
         if self.pad is not None:
             return self.pad
         if not HAS_VGAMEPAD:
-            print("[!] vgamepad is not available on this platform; gamepad input disabled")
+            if IS_LINUX:
+                print("[!] vgamepad is not available (see the import error above); gamepad input disabled")
+            else:
+                print("[!] vgamepad is not available on this platform; gamepad input disabled")
             self.pad = _NullPad()
             return self.pad
         try:
             pad = vg.VX360Gamepad()
-        except Exception:
+        except Exception as exc:
             if IS_WINDOWS:
                 raise
-            print("[!] Could not create a uinput gamepad (check /dev/uinput permissions); gamepad input disabled")
+            print(f"[!] Could not create a uinput gamepad ({exc!r}); gamepad input disabled. " + UINPUT_HINT)
             self.pad = _NullPad()
             return self.pad
 
@@ -1120,8 +1430,9 @@ class _PadSlot:
 
         try:
             pad.register_notification(callback_function=on_rumble)
-        except Exception:
-            pass
+        except Exception as exc:
+            if IS_LINUX:  # Windows keeps its previous silent behaviour
+                print(f"[!] Rumble feedback unavailable: {exc!r}")
         self.pad = pad
         return pad
 
@@ -1329,6 +1640,9 @@ async def sw_handler(request):
 async def qr_page_handler(request):
     url, fallback_url = lan_urls()
     fallback_html = f"<div class='fallback'>Fallback: {fallback_url}</div>" if fallback_url else ""
+    if linux_firewall_blocks_port():
+        fallback_html += (f"<div class='fallback' style='color:#f87171'>The ufw firewall is blocking port {PORT}. "
+                          f"Run: <code>sudo ufw allow {PORT}/tcp</code></div>")
     html = (
         "<!DOCTYPE html><html><head><meta charset='utf-8'><title>Zynk — Pair</title>"
         "<link rel='icon' type='image/png' href='/icons/icon-192.png'>"
@@ -1589,6 +1903,9 @@ async def ws_handler(request):
 
     try:
         _notify_status()
+        # Create the keyboard/mouse devices now, so the compositor has picked
+        # them up before the first touch arrives.
+        _linux_uinput()
         sw, sh = refresh_screen_size()
         await ws.send_str(json.dumps({
             "t": "hello",
@@ -1977,6 +2294,7 @@ def build_pairing(pairing_pin):
         "qr_remote_path": qr_remote_path,
         "qr": qr,
         "qr_remote": qr_remote,
+        "firewall_blocked": linux_firewall_blocks_port(),
     }
 
 
@@ -1993,6 +2311,9 @@ def print_pairing_info(pairing_pin):
     if not info["local_ok"]:
         print(" [!] No Wi-Fi / LAN address found - connect this PC to the same")
         print("     Wi-Fi as your phone, then press New PIN in the app.")
+    if info["firewall_blocked"]:
+        print(f" [!] The ufw firewall is blocking port {PORT}, so your phone cannot")
+        print(f"     connect. Allow it once with:  sudo ufw allow {PORT}/tcp")
     print(f" Open on phone (local Wi-Fi): {url}")
     if fallback_url:
         print(f" Fallback IP address:         {fallback_url}")
@@ -2178,6 +2499,17 @@ def main():
     # Same serving loop as the GUI path so the listener can upgrade itself to
     # HTTPS once the per-user certificate lands.
     ready = threading.Event()
+    if sys.stdout is None or not sys.stdout.isatty():
+        # No terminal (e.g. Zynk-Console started from a Linux app launcher;
+        # Windows always gives a console exe a window), so the text QR above
+        # went nowhere. Show the /qr pairing page in the browser instead.
+        import webbrowser
+
+        def _open_qr_page():
+            if ready.wait(15):
+                webbrowser.open(f"{lan_urls()[0]}/qr")
+
+        threading.Thread(target=_open_qr_page, daemon=True).start()
     try:
         asyncio.run(_serve_forever(ssl_ctx, ready, bound_pair))
     except KeyboardInterrupt:
