@@ -663,7 +663,7 @@ extract_dir = "{extract_dir}"
 # Wait for current process to exit
 while True:
     try:
-        if not os.path.exists(f"/proc/{{current_pid}}}"):
+        if not os.path.exists(f"/proc/{current_pid}"):
             break
         time.sleep(1)
     except Exception:
