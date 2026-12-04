@@ -523,3 +523,7 @@ def run():
         app.mainloop()
     finally:
         server.stop_background()
+
+
+if __name__ == "__main__":
+    run()
