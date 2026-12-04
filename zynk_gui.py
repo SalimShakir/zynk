@@ -57,15 +57,21 @@ class ZynkApp(tk.Tk):
         self.protocol("WM_DELETE_WINDOW", self.quit_app)
 
         self._build_ui()
-        self._center_window(420, 720)
         self._refresh_pairing()
+        self._center_window(420)
         self._poll_status()
         self.after(100, self._drain_events)
         self.after(3000, self._poll_pairing)
         self.after(1500, lambda: self._start_update_check(manual=False))
 
-    def _center_window(self, width, height):
+    def _center_window(self, width, height=None):
         self.update_idletasks()
+        if height is None:
+            # Fit the window to its widgets so every row (including the
+            # bottom help text) stays fully visible even when fonts grow
+            # with Windows DPI scaling (100%-125%+).
+            height = self.winfo_reqheight()
+            height = min(height, self.winfo_screenheight() - 80)
         x = max(0, (self.winfo_screenwidth() - width) // 2)
         y = max(0, (self.winfo_screenheight() - height) // 2)
         self.geometry(f"{width}x{height}+{x}+{y}")
@@ -110,14 +116,14 @@ class ZynkApp(tk.Tk):
 
         # QR card
         qr_card = tk.Frame(outer, bg="#ffffff", bd=0, highlightthickness=0)
-        qr_card.pack(pady=(2, 8))
+        qr_card.pack(pady=(0, 6))
         self.qr_label = tk.Label(qr_card, bg="#ffffff", bd=0)
-        self.qr_label.pack(padx=8, pady=8)
+        self.qr_label.pack(padx=8, pady=6)
 
         # PIN
         tk.Label(outer, text="PAIRING PIN", bg=BG, fg=MUTED, font=(FONT, 8, "bold")).pack()
         self.pin_label = tk.Label(outer, text="", bg=BG, fg=ACCENT, font=(MONO, 26, "bold"))
-        self.pin_label.pack(pady=(0, 8))
+        self.pin_label.pack(pady=(0, 6))
 
         # Address (click copies the pairing link)
         self.url_label = tk.Label(
@@ -138,7 +144,7 @@ class ZynkApp(tk.Tk):
 
         # Actions
         actions = tk.Frame(outer, bg=BG)
-        actions.pack(fill="x", pady=(10, 0))
+        actions.pack(fill="x", pady=(8, 0))
         self._button(actions, "Copy link", self.copy_link, accent=True).pack(
             side="left", expand=True, fill="x"
         )
@@ -148,7 +154,7 @@ class ZynkApp(tk.Tk):
         )
 
         secondary = tk.Frame(outer, bg=BG)
-        secondary.pack(fill="x", pady=(7, 0))
+        secondary.pack(fill="x", pady=(6, 0))
         self._button(secondary, "New PIN", self.new_pin, accent=False).pack(
             side="left", expand=True, fill="x"
         )
