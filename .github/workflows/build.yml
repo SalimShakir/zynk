@@ -37,14 +37,6 @@ jobs:
             target: linux-arm64
             arch: arm64
             deb_arch: arm64
-          - os: macos-15-intel
-            target: macos-x64
-            arch: x64
-            deb_arch: ""
-          - os: macos-15
-            target: macos-arm64
-            arch: arm64
-            deb_arch: ""
     runs-on: ${{ matrix.os }}
 
     steps:
@@ -59,6 +51,34 @@ jobs:
         run: |
           python -m pip install --disable-pip-version-check --upgrade pip
           python -m pip install --disable-pip-version-check -r requirements.txt pyinstaller
+
+      # vgamepad only ships x64/x86 ViGEmClient.dlls, but the ViGEmBus driver
+      # itself supports ARM64. Build the native client DLL and install the
+      # v1.22.0 universal driver (signed ARM64), then patch vgamepad's loader.
+      - name: Prepare vgamepad for Windows ARM64
+        if: runner.os == 'Windows' && matrix.target == 'windows-arm64'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $client = Join-Path $env:RUNNER_TEMP "ViGEmClient"
+          git clone --depth 1 https://github.com/nefarius/ViGEmClient.git $client
+          if ($LASTEXITCODE -ne 0) { throw "Could not clone ViGEmClient" }
+
+          cmake -S $client -B "$client\build" `
+            -G "Visual Studio 17 2022" -A ARM64 `
+            -DViGEmClient_DLL=ON `
+            -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+          if ($LASTEXITCODE -ne 0) { throw "CMake configure failed" }
+
+          cmake --build "$client\build" --config Release
+          if ($LASTEXITCODE -ne 0) { throw "ViGEmClient ARM64 build failed" }
+
+          $dll = Get-ChildItem "$client\build" -Recurse -Filter "ViGEmClient.dll" |
+            Select-Object -First 1
+          if (-not $dll) { throw "ViGEmClient ARM64 build produced no DLL" }
+
+          python .github\scripts\prepare_vgamepad_arm64.py --dll $dll.FullName
+          if ($LASTEXITCODE -ne 0) { throw "Could not prepare vgamepad for ARM64" }
 
       # pynput's X11 backend opens a display at import time. PyInstaller imports
       # packages while collecting submodules, so the build needs a virtual X
@@ -152,8 +172,11 @@ jobs:
                   "pynput.mouse._darwin",
                   "Quartz",
               ]
-          elif target == "windows-x64":
-              required = ["vgamepad.win.virtual_gamepad"]
+          elif target.startswith("windows"):
+              required = [
+                  "vgamepad.win.virtual_gamepad",
+                  "vgamepad.win.vigem_client",
+              ]
 
           failed = False
           for path in executables:
@@ -162,6 +185,24 @@ jobs:
               missing = [name for name in required if name not in modules]
               print(f"{path}: {len(modules)} modules, missing={missing}")
               failed = failed or bool(missing)
+
+              # The native ARM64 client must be present in the bundle, not
+              # just the Python module (PyInstaller may silently drop data).
+              if target == "windows-arm64":
+                  wanted = "vgamepad\\win\\vigem\\client\\arm64\\ViGEmClient.dll"
+                  found = any(
+                      name.replace("/", "\\") == wanted for name in archive.toc
+                  )
+                  if not found:
+                      for dirpath, _, filenames in os.walk(os.path.dirname(path)):
+                          if (
+                              "ViGEmClient.dll" in filenames
+                              and dirpath.replace("/", "\\").endswith("client\\arm64")
+                          ):
+                              found = True
+                              break
+                  print(f"  arm64 ViGEmClient.dll: {'yes' if found else 'MISSING'}")
+                  failed = failed or not found
           sys.exit(1 if failed else 0)
           PY
 
@@ -247,20 +288,6 @@ jobs:
           # Debian 11); dpkg-deb defaults to zstd on newer runners.
           dpkg-deb -Zxz --build pkg "Zynk-${VERSION}-${TARGET}.deb"
 
-      # ------------------------------------------------------------------- macOS
-      - name: Package macOS (zip + dmg)
-        if: runner.os == 'macOS'
-        shell: bash
-        run: |
-          set -euo pipefail
-          APP="dist/Zynk.app"
-          # Ad-hoc signature so the app is at least internally consistent.
-          codesign --force --deep --sign - "$APP" || true
-          ditto -c -k --sequesterRsrc --keepParent "$APP" \
-            "Zynk-${VERSION}-${{ matrix.target }}.zip"
-          hdiutil create -volname "Zynk" -srcfolder "$APP" -ov -format UDZO \
-            "Zynk-${VERSION}-${{ matrix.target }}.dmg"
-
       # ---------------------------------------------------------------- Upload
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
@@ -271,6 +298,4 @@ jobs:
             Zynk-*-windows-*.zip
             Zynk-*-linux-*.tar.gz
             Zynk-*-linux-*.deb
-            Zynk-*-macos-*.zip
-            Zynk-*-macos-*.dmg
             dist/Zynk-Setup.exe

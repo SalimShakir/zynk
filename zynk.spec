@@ -27,10 +27,11 @@ hiddenimports = [
 
 if sys.platform == "win32":
     datas.append(("zynk.ico", "."))
-    # vgamepad loads ViGEmClient.dll by path and ships the ViGEmBus driver MSI.
-    # It is not installed on Windows ARM64 (no ViGEmBus ARM64 driver).
+    # vgamepad loads ViGEmClient.dll by path and ships the ViGEmBus driver
+    # installer. Windows ARM64 gets an arm64 client DLL and the v1.22.0
+    # universal installer added by the build workflow.
     try:
-        datas += collect_data_files("vgamepad", includes=["**/*.dll", "**/*.msi"])
+        datas += collect_data_files("vgamepad", includes=["**/*.dll", "**/*.msi", "**/*.exe"])
     except Exception:
         pass
 else:

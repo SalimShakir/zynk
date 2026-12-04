@@ -17,7 +17,7 @@ hiddenimports = ["server", "zynk_gui", "updater", "version", "qrcode.image.pil"]
 if sys.platform == "win32":
     datas.append(("zynk.ico", "."))
     try:
-        datas += collect_data_files("vgamepad", includes=["**/*.dll", "**/*.msi"])
+        datas += collect_data_files("vgamepad", includes=["**/*.dll", "**/*.msi", "**/*.exe"])
     except Exception:
         pass
 else:

@@ -1,7 +1,8 @@
 aiohttp
 # vgamepad supports Windows (ViGEmBus) and Linux (uinput), but not macOS.
-# ViGEmBus has no ARM64 driver, so Windows-on-ARM skips it too.
-vgamepad; sys_platform == "linux" or (sys_platform == "win32" and platform_machine != "ARM64" and platform_machine != "arm64")
+# Windows ARM64 is packaged with an ARM64 ViGEmClient.dll and the v1.22.0
+# universal ViGEmBus installer by the build workflow.
+vgamepad; sys_platform == "linux" or sys_platform == "win32"
 cryptography
 qrcode[pil]
 # Native keyboard/mouse injection on Linux and macOS.

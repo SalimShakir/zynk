@@ -8,7 +8,13 @@ Manifest format (update.json):
   "version": "1.1.0",
   "url": "https://.../Zynk-Setup.exe",
   "sha256": "hex sha256 of the setup exe",
-  "notes": "What changed (optional)"
+  "notes": "What changed (optional)",
+  "assets": {
+    "windows-x64": {"url": "...", "sha256": "..."},
+    "windows-arm64": {"url": "...", "sha256": "..."},
+    "linux-x64": {"url": "...", "sha256": "..."},
+    "linux-arm64": {"url": "...", "sha256": "..."}
+  }
 }
 """
 
@@ -17,8 +23,8 @@ import json
 import os
 import subprocess
 import sys
-import tempfile
 import urllib.request
+import tempfile
 
 from version import __version__
 
@@ -37,8 +43,19 @@ class UpdateError(Exception):
     pass
 
 
-def _config_dir():
-    return os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "Zynk")
+def _version_tuple(value):
+    parts = str(value).strip().lstrip("vV").split(".")
+    result = []
+    for part in parts:
+        digits = "".join(ch for ch in part if ch.isdigit())
+        result.append(int(digits) if digits else 0)
+    while len(result) < 3:
+        result.append(0)
+    return tuple(result)
+
+
+def is_newer(remote, current=__version__):
+    return _version_tuple(remote) > _version_tuple(current)
 
 
 def manifest_url():
@@ -59,23 +76,37 @@ def manifest_url():
     return UPDATE_MANIFEST_URL.strip()
 
 
-def _version_tuple(value):
-    parts = str(value).strip().lstrip("vV").split(".")
-    result = []
-    for part in parts:
-        digits = "".join(ch for ch in part if ch.isdigit())
-        result.append(int(digits) if digits else 0)
-    while len(result) < 3:
-        result.append(0)
-    return tuple(result)
-
-
-def is_newer(remote, current=__version__):
-    return _version_tuple(remote) > _version_tuple(current)
+def _config_dir():
+    return os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "Zynk")
 
 
 def check_for_update(url=None):
-    """Return update info dict if a newer version exists, else None."""
+    """Return update info dict if a newer version exists, else None.
+
+    The returned dict has the same format as before for backward compatibility
+    with zynk_gui.py:
+
+    {
+        "version": "1.2.3",
+        "url": "https://.../Zynk-Setup.exe",
+        "sha256": "hex sha256",
+        "notes": "What changed"
+    }
+
+    The manifest is expected to have an "assets" dict with platform-specific
+    URLs, e.g.:
+
+        "assets": {
+            "windows-x64": {"url": "...", "sha256": "..."},
+            "windows-arm64": {"url": "...", "sha256": "..."},
+            "linux-x64": {"url": "...", "sha256": "..."},
+            "linux-arm64": {"url": "...", "sha256": "..."}
+        }
+
+    If "assets" is present, the function selects the appropriate asset for the
+    current platform/architecture. If absent or no match, it falls back to the
+    top-level "url" and "sha256" fields (backward compatible with v1.4.x).
+    """
     url = url or manifest_url()
     if not url:
         return None
@@ -87,24 +118,84 @@ def check_for_update(url=None):
         data = json.load(response)
 
     remote_version = str(data.get("version", "")).strip()
-    setup_url = data.get("url") or data.get("setup_url")
-    if not remote_version or not setup_url:
+    notes = str(data.get("notes", ""))
+    assets = data.get("assets", {})
+
+    # Backward-compatible: try to find platform-specific asset first
+    setup_url = data.get("url")
+    setup_sha256 = str(data.get("sha256", "")).lower().strip()
+
+    # Select the best asset for the current platform
+    selected = _select_asset(assets)
+
+    if selected and isinstance(selected, dict):
+        url = selected.get("url", setup_url) or setup_url
+        sha256 = selected.get("sha256", setup_sha256) or setup_sha256
+    else:
+        # Fall back to top-level fields (v1.4.x compatibility)
+        url = setup_url or url
+        sha256 = setup_sha256
+
+    if not remote_version or not url:
         raise UpdateError("The update manifest is missing 'version' or 'url'.")
+
     if not is_newer(remote_version):
         return None
 
     return {
         "version": remote_version,
-        "url": setup_url,
-        "sha256": str(data.get("sha256", "")).lower().strip(),
-        "notes": str(data.get("notes", "")),
+        "url": url,
+        "sha256": sha256,
+        "notes": notes,
     }
 
 
+def _select_asset(assets):
+    """Select the best platform-specific asset from the assets dict.
+
+    Returns a dict like {"url": "...", "sha256": "..."} or None if no match.
+    """
+    import platform as _platform_mod
+
+    machine = _platform_mod.machine().lower()
+    is_arm = machine in ("arm64", "aarch64")
+    is_linux = sys.platform.startswith("linux")
+    is_windows = sys.platform == "win32"
+
+    # Determine the key based on platform
+    if is_windows:
+        if is_arm:
+            key = "windows-arm64"
+        else:
+            key = "windows-x64"
+    elif is_linux:
+        if is_arm:
+            key = "linux-arm64"
+        else:
+            key = "linux-x64"
+    else:
+        # macOS or other — fall back to top-level
+        return None
+
+    # Look up the asset
+    selected = assets.get(key)
+    if selected and isinstance(selected, dict) and selected.get("url"):
+        return selected
+
+    # No matching asset found; fall back to None (caller will use top-level)
+    return None
+
+
 def download_update(info, progress=None):
-    """Download the installer, verify SHA-256, and return the local path."""
+    """Download the installer, verify SHA-256, and return the local path.
+
+    Returns (local_path, actual_sha256_hex) or raises UpdateError.
+    """
     url = info["url"]
-    expected = info.get("sha256", "")
+    expected = info.get("sha256", "").lower().strip()
+    if not url:
+        raise UpdateError("No download URL available.")
+
     fd, path = tempfile.mkstemp(prefix="Zynk-Update-", suffix=".exe")
     os.close(fd)
 
@@ -137,7 +228,8 @@ def download_update(info, progress=None):
         except Exception:
             pass
         raise UpdateError(
-            "The downloaded update failed the SHA-256 check and was discarded."
+            "The downloaded update failed the SHA-256 check and was discarded. "
+            f"Expected: {expected}, Got: {actual}"
         )
     return path, actual
 
@@ -148,7 +240,3 @@ def launch_installer(path):
         [path, "/SILENT", "/NORESTART", "/SUPPRESSMSGBOXES"],
         close_fds=True,
     )
-
-
-def current_version():
-    return __version__

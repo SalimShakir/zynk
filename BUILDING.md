@@ -7,7 +7,7 @@ GitHub-hosted runners and uploads one artifact per target.
 | Target | Runner | Output |
 |---|---|---|
 | Windows x64 | `windows-latest` | `Zynk-Setup.exe`, portable ZIP, app ZIP |
-| Windows ARM64 | `windows-11-arm` | app ZIP, portable ZIP (no gamepad, see below) |
+| Windows ARM64 | `windows-11-arm` | app ZIP, portable ZIP |
 | Linux x64 | `ubuntu-latest` | `.deb`, `.tar.gz`, portable `.tar.gz` |
 | Linux ARM64 | `ubuntu-24.04-arm` | `.deb`, `.tar.gz`, portable `.tar.gz` |
 | macOS Intel | `macos-15-intel` | `.dmg`, `.zip` |
@@ -58,12 +58,34 @@ iconutil -c icns Zynk.iconset -o zynk.icns
 - If `/dev/uinput` is unavailable, Zynk still runs and keyboard/mouse work;
   gamepad input is disabled with a message in the console.
 
-### Windows ARM64 (limited)
+### Windows ARM64 (full)
 
-ViGEmBus has no ARM64 driver, so the virtual gamepad cannot work. Zynk runs
-the web UI and Win32 keyboard/mouse/pen input; gamepad messages are ignored.
-Use the x64 build for full controller support (it runs on ARM64 Windows under
-emulation).
+The ViGEmBus driver supports native ARM64, but vgamepad only bundles x64/x86
+client DLLs. The build workflow therefore:
+
+1. builds `ViGEmClient.dll` for ARM64 with CMake + Visual Studio on the
+   `windows-11-arm` runner,
+2. copies it into `vgamepad/win/vigem/client/arm64/` and patches vgamepad's
+   ctypes loader to select that folder,
+3. bundles the ViGEmBus v1.22.0 universal installer
+   (`ViGEmBus_1.22.0_x64_x86_arm64.exe`), which contains the signed ARM64
+   kernel driver.
+
+For a local ARM64 build, install the checkout's requirements and run the
+preparation script before PyInstaller. You need CMake and the Visual Studio
+ARM64 C++ tools:
+
+```powershell
+git clone --depth 1 https://github.com/nefarius/ViGEmClient.git $env:TEMP\ViGEmClient
+cmake -S $env:TEMP\ViGEmClient -B $env:TEMP\ViGEmClient\build `
+  -G "Visual Studio 17 2022" -A ARM64 -DViGEmClient_DLL=ON `
+  -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+cmake --build $env:TEMP\ViGEmClient\build --config Release
+python .github\scripts\prepare_vgamepad_arm64.py `
+  --dll $env:TEMP\ViGEmClient\build\Release\ViGEmClient.dll
+```
+
+The first launch installs the bundled ARM64 driver (UAC prompt).
 
 ### macOS (limited)
 
