@@ -151,6 +151,10 @@ foreach ($key in $assets.Keys) {
 
 Write-Host "Installer SHA-256: $setupSha256"
 
+# Portable artifacts for the release upload (same names every release).
+$portable = Join-Path $Root "dist\Zynk.exe"
+$portableZip = Join-Path $Root "dist\Zynk-Portable.zip"
+
 if ($NoPush) {
     Write-Host "NoPush set: skipping commit, push, and release creation."
     Write-Host "Manifest: $manifestPath"
