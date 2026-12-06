@@ -34,9 +34,9 @@ button{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:poin
 #app{position:absolute;inset:0}
 #bg{position:absolute;inset:0;pointer-events:none;
   background:
-    radial-gradient(60% 50% at 15% 100%,rgba(52,211,153,.10),transparent 70%),
-    radial-gradient(50% 45% at 100% 0%,rgba(99,102,241,.10),transparent 70%),
-    radial-gradient(rgba(255,255,255,.045) 1px,transparent 1.4px) 0 0/22px 22px,
+    radial-gradient(60% 50% at 15% 100%,rgba(52,211,153,.16),transparent 70%),
+    radial-gradient(50% 45% at 100% 0%,rgba(99,102,241,.16),transparent 70%),
+    radial-gradient(rgba(255,255,255,.075) 1px,transparent 1.4px) 0 0/22px 22px,
     var(--bg)}
 #stage{position:absolute;left:calc(var(--sal) + 10px);right:calc(var(--sar) + 10px);top:calc(var(--sat) + 10px);bottom:calc(var(--sab) + 10px)}
 body.editing #stage{background:
@@ -90,15 +90,17 @@ body.editing #look,body.editing .padsurf{pointer-events:none}
 body[data-mode=pad] #padSurf,body[data-mode=drive] #padSurf{display:block}
 body[data-mode=drive] #padHint{display:none}
 /* Co-op pad: one phone = one extra controller, with no shared cursor input */
-body.coop #modeSeg,body.coop #gyroBtn,body.coop #canvasBtn,body.coop #look,body.coop #sysBtn{display:none}
+body.coop #modeSeg,body.coop #canvasBtn,body.coop #look,body.coop #sysBtn{display:none}
 body.coop #padHint,body.no-bgpad #padHint{display:none}
 body.coop #padSurf,body.no-bgpad #padSurf{pointer-events:none}
 
 /* ---------- Free-layout elements ---------- */
 #els{position:absolute;inset:0;z-index:10;pointer-events:none}
 body[data-mode=desk] #els,body[data-mode=canvas] #els{display:none}
-body[data-mode=pad] #driveBtn,body[data-mode=desk] #driveBtn,body[data-mode=canvas] #driveBtn{display:none}
-body[data-mode=game] #canvasBtn,body[data-mode=drive] #canvasBtn{display:none}
+#driveBtn{display:none}
+body[data-mode=game] #canvasBtn,body[data-mode=pad] #canvasBtn,body[data-mode=desk] #canvasBtn,body[data-mode=drive] #canvasBtn{display:none}
+#sysDrive,#sysCanvas{display:none}
+body[data-mode=game] #sysDrive,body[data-mode=drive] #sysDrive,body[data-mode=pad] #sysCanvas,body[data-mode=desk] #sysCanvas{display:flex}
 .el{position:absolute;transform:translate(-50%,-50%);pointer-events:auto;touch-action:none}
 .btn{--s:80;--c:#fff;--c55:rgba(255,255,255,.55);--c28:rgba(255,255,255,.28);--c10:rgba(255,255,255,.1);
   width:calc(var(--s)*var(--scale)*1px);height:calc(var(--s)*var(--scale)*1px);border-radius:50%;
@@ -160,6 +162,7 @@ body[data-mode=desk] #desk{display:flex}
 .desk-tabs{display:flex;gap:8px;align-items:center}
 .desk-tabs .seg{flex:1}.desk-tabs .seg button{flex:1;padding:0 6px}
 .kbbtn{height:36px;padding:0 14px;border-radius:14px;display:flex;align-items:center;gap:7px;background:var(--accent);color:var(--accent-ink);font-size:12.5px;font-weight:750}
+#clipOpen{width:44px;min-width:44px;padding:0;justify-content:center}
 .keys{display:grid;grid-template-columns:repeat(4,1fr);grid-auto-rows:max-content;align-content:start;gap:8px;overflow-y:auto;touch-action:pan-y;max-height:calc(4*56px + 3*8px);padding-bottom:2px}
 .key{height:54px;border-radius:16px;background:rgba(255,255,255,.055);border:1px solid var(--stroke);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;
   font-size:13px;font-weight:700;box-shadow:inset 0 1px 0 rgba(255,255,255,.08);transition:transform .08s,background .1s;touch-action:pan-y}
@@ -183,7 +186,6 @@ body[data-mode=canvas] #canvas{display:flex}
 .ctool:active{background:rgba(255,255,255,.14)}
 .ctool.on{background:var(--accent-a);border-color:var(--accent);color:var(--accent)}
 .ctool.pri{background:var(--accent);border-color:transparent;color:var(--accent-ink)}
-.csep{width:1px;height:20px;background:var(--stroke);flex:none;margin:0 2px}
 #canvasSurf{position:relative;flex:1 1 0;min-height:140px;top:auto;left:auto;right:auto;bottom:auto;
   background:radial-gradient(rgba(255,255,255,.055) 1px,transparent 1.3px) 0 0/20px 20px,linear-gradient(180deg,rgba(255,255,255,.04),rgba(255,255,255,.015))}
 #canvasDot{position:absolute;width:14px;height:14px;border-radius:50%;border:2px solid var(--accent);background:var(--accent-a);
@@ -313,7 +315,6 @@ body.clip-open #scrim{display:none}
 #clip .clip-note.bad{color:var(--warn)}
 #clip textarea.txt{height:auto;min-height:72px;resize:none}
 #clip .chip{align-self:center;min-width:120px;justify-content:center}
-@media (orientation:portrait) and (max-width:560px){#clipOpen .lbl{display:none}}
 @media (orientation:landscape){#clip{left:calc(var(--sal) + 8px);right:calc(var(--sar) + 8px)}}
 
 /* system control panel (small remote that floats over any mode) */
@@ -323,26 +324,95 @@ body.clip-open #scrim{display:none}
 #sysPanel{left:8px;right:8px;bottom:calc(var(--sab) + 8px);max-height:calc(88% - var(--sat));min-width:280px;
   transform:translateY(40px);border-radius:24px}
 #sysPanel.open{transform:none}
-@media (orientation:landscape) and (min-width:740px){#sysPanel{left:auto;width:400px;margin:0 auto;margin-right:calc(var(--sar) + 8px)}}
-#sysPanel .scroll{padding:4px 16px calc(16px + var(--sab))}
-.sys-row{display:flex;align-items:center;gap:12px;min-height:56px}
+@media (orientation:landscape) and (min-width:740px){
+  #sysPanel{left:auto;right:calc(var(--sar) + 12px);top:50%;bottom:auto;width:min(440px,calc(50vw - 24px));
+    max-height:calc(100vh - var(--sat) - var(--sab) - 24px);margin:0;transform:translate(40px,-50%)}
+  #sysPanel.open{transform:translateY(-50%)}
+}
+#sysPanel .sheet-h{padding:18px 24px 10px}
+#sysPanel .sheet-h h2{font-size:22px}
+#sysPanel .sheet-h .ibtn{width:46px;height:46px;border-radius:50%;background:rgba(255,255,255,.1)}
+#sysPanel .scroll{padding:4px 24px calc(20px + var(--sab))}
+.sys-levels{display:grid;gap:4px;padding:12px 18px;border:1px solid var(--stroke);border-radius:22px;
+  background:rgba(255,255,255,.045);box-shadow:inset 0 1px 0 rgba(255,255,255,.035)}
+.sys-row{display:flex;align-items:center;gap:14px;min-height:56px}
+.sys-levels .sys-row+.sys-row{border-top:1px solid rgba(255,255,255,.07);padding-top:4px}
 .sys-row .ic{width:22px;height:22px;color:var(--muted);flex:none}
 .sys-row input[type=range]{flex:1}
 .sys-val{min-width:44px;text-align:right;font-variant-numeric:tabular-nums;font-weight:750;color:var(--accent);font-size:13.5px}
-.sys-mute{width:44px;height:44px;border-radius:14px;background:rgba(255,255,255,.07);flex:none}
-.sys-uns{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);padding:0 2px 10px}
+#sysBriV:empty{display:none}
+.sys-vol-toggle{width:38px;height:38px;display:flex;align-items:center;justify-content:center;flex:none;border-radius:12px;
+  background:transparent;color:var(--muted);touch-action:manipulation}
+.sys-vol-toggle .ic{width:22px;height:22px}
+.sys-vol-toggle:active,.sys-vol-toggle.down{background:var(--accent-a);color:var(--accent)}
+.sys-uns{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);padding:8px 2px 2px}
 #sysBriUn[hidden]{display:none}
 .sys-uns .ic{width:15px;height:15px;flex:none}
-.sys-h{font-size:11.5px;font-weight:750;letter-spacing:.9px;text-transform:uppercase;color:var(--muted);padding:8px 4px 8px}
+.sys-h{font-size:12px;font-weight:800;letter-spacing:.9px;text-transform:uppercase;color:var(--muted);padding:18px 4px 10px}
 .sys-grid{display:grid;gap:8px}
-.sys-grid.m5{grid-template-columns:repeat(5,1fr)}
+.sys-grid.quick-toggles{grid-template-columns:repeat(2,minmax(0,1fr))}
 .sysbtn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;min-height:54px;
   border-radius:15px;background:rgba(255,255,255,.06);border:1px solid var(--stroke);color:var(--text);
-  font-size:10.5px;font-weight:700;letter-spacing:.2px}
+  -webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);
+  font-size:10.5px;font-weight:700;letter-spacing:.2px;transition:background .16s,border-color .16s,color .16s,transform .12s}
 .sysbtn .ic{width:21px;height:21px}
 .sysbtn:active,.sysbtn.down{background:var(--accent-a);color:var(--accent);transform:scale(.97)}
+.sysbtn.on{background:var(--accent-a);border-color:var(--accent);color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent-a)}
+.sysbtn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#sysPanel .sys-grid.quick-toggles .sysbtn{flex-direction:row;justify-content:flex-start;gap:13px;min-height:70px;padding:0 22px;
+  border-radius:999px;background:rgba(255,255,255,.035);font-size:15px}
+#sysPanel .sys-grid.quick-toggles .sysbtn .ic{width:25px;height:25px}
+#sysPanel .sys-grid.quick-toggles .sysbtn.on{background:var(--accent-a)}
+#sysMediaGrid{display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:82px;padding:6px 12px;
+  border:1px solid var(--stroke);border-radius:999px;background:rgba(255,255,255,.045)}
+#sysPanel #sysMediaGrid .sysbtn{flex:1;min-width:0;min-height:64px;border:0;border-radius:999px;background:transparent;color:var(--muted)}
+#sysPanel #sysMediaGrid .sysbtn .ic{width:24px;height:24px}
+#sysPanel #sysMediaGrid .sysbtn:active,#sysPanel #sysMediaGrid .sysbtn.down{background:rgba(255,255,255,.08);color:var(--text);transform:none}
+#sysPanel #sysMediaGrid .sysbtn.sys-play{flex:0 0 80px;min-height:72px;background:var(--accent);color:var(--accent-ink)}
+#sysPanel #sysMediaGrid .sysbtn.sys-play:active,#sysPanel #sysMediaGrid .sysbtn.sys-play.down{background:var(--accent);color:var(--accent-ink);transform:scale(.97)}
 .sys-row.off,.sys-row.off .ic{opacity:.45}
-.sys-row.off input[type=range],.sys-row.off .sys-mute{pointer-events:none}
+.sys-row.off input[type=range],.sys-row.off button{pointer-events:none}
+@media (orientation:portrait){
+  #sysPanel{max-height:min(420px,calc(78vh - var(--sat) - var(--sab)))}
+  #sysPanel .sheet-h{padding:10px 18px 6px}
+  #sysPanel .sheet-h h2{font-size:20px}
+  #sysPanel .sheet-h .ibtn{width:40px;height:40px}
+  #sysPanel .scroll{padding:2px 18px calc(12px + var(--sab))}
+  .sys-levels{gap:0;padding:8px 14px}
+  .sys-row{min-height:48px;gap:10px}
+  #sysPanel .sys-row .ic{width:20px;height:20px}
+  #sysPanel .sys-row input[type=range]{height:28px;margin:0}
+  #sysPanel .sys-vol-toggle{width:34px;height:34px}
+  .sys-levels .sys-row+.sys-row{padding-top:2px}
+  #sysPanel .sys-h{padding:10px 4px 6px}
+  #sysPanel .sys-grid{gap:8px}
+  #sysPanel .sys-grid.quick-toggles .sysbtn{min-height:58px;padding:0 16px;gap:10px;font-size:14px}
+  #sysPanel .sys-grid.quick-toggles .sysbtn .ic{width:22px;height:22px}
+  #sysMediaGrid{min-height:62px;padding:4px 10px}
+  #sysPanel #sysMediaGrid .sysbtn{min-height:52px}
+  #sysPanel #sysMediaGrid .sysbtn .ic{width:22px;height:22px}
+  #sysPanel #sysMediaGrid .sysbtn.sys-play{flex-basis:64px;min-height:56px}
+}
+@media (orientation:landscape) and (max-height:440px){
+  #sysPanel .sheet-h{padding:8px 18px 4px}
+  #sysPanel .sheet-h h2{font-size:18px}
+  #sysPanel .sheet-h .ibtn{width:36px;height:36px}
+  #sysPanel .scroll{padding:2px 18px 8px}
+  .sys-levels{gap:0;padding:4px 12px}
+  .sys-row{min-height:44px;gap:10px}
+  #sysPanel .sys-row .ic{width:20px;height:20px}
+  #sysPanel .sys-row input[type=range]{height:26px;margin:0}
+  #sysPanel .sys-vol-toggle{width:34px;height:34px}
+  .sys-levels .sys-row+.sys-row{padding-top:2px}
+  #sysPanel .sys-h{padding:8px 4px 5px}
+  #sysPanel .sys-grid{gap:6px}
+  #sysPanel .sys-grid.quick-toggles .sysbtn{min-height:50px;padding:0 16px;gap:10px;font-size:13px}
+  #sysPanel .sys-grid.quick-toggles .sysbtn .ic{width:21px;height:21px}
+  #sysMediaGrid{min-height:56px;padding:4px 10px}
+  #sysPanel #sysMediaGrid .sysbtn{min-height:48px}
+  #sysPanel #sysMediaGrid .sysbtn .ic{width:21px;height:21px}
+  #sysPanel #sysMediaGrid .sysbtn.sys-play{flex-basis:60px;min-height:52px}
+}
 
 /* pause + toast + start */
 #pause{position:fixed;inset:0;z-index:90;display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:rgba(5,7,10,.7);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
@@ -521,7 +591,6 @@ body{overscroll-behavior:none;-webkit-overflow-scrolling:auto}
 @media (orientation:landscape){.key{height:48px}.keys{max-height:none}}
 #canvasTools{gap:8px;padding:2px 2px 4px}
 .ctool{height:42px;padding:0 14px;border-radius:14px;font-size:12.5px}
-.csep{height:24px}
 .padsurf{border-radius:24px}
 .pad-hint .legend{font-size:12px}
 
@@ -736,27 +805,46 @@ body:not(.editing) #editMenu{display:none}
   body.hud-collapsed #bar::after{display:none}
 }
 
-/* ---------- Canvas toolbar v2: one scrollable row + pinned buttons + options panel ---------- */
-#canvasTools{display:flex;align-items:center;gap:8px;position:relative;overflow:visible;touch-action:none;padding:2px 0 4px;z-index:30}
-.ct-scroll{flex:1 1 auto;min-width:0;display:flex;align-items:center;gap:8px;overflow-x:auto;overflow-y:hidden;touch-action:pan-x;
-  scrollbar-width:none;overscroll-behavior-x:contain;padding:2px}
-.ct-scroll::-webkit-scrollbar{display:none}
-.ct-scroll>*{flex:none}
-.ct-scroll.can-r{-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 26px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 26px),transparent)}
-.ct-scroll.can-l{-webkit-mask-image:linear-gradient(270deg,#000 calc(100% - 26px),transparent);mask-image:linear-gradient(270deg,#000 calc(100% - 26px),transparent)}
-.ct-scroll.can-l.can-r{-webkit-mask-image:linear-gradient(90deg,transparent,#000 26px,#000 calc(100% - 26px),transparent);mask-image:linear-gradient(90deg,transparent,#000 26px,#000 calc(100% - 26px),transparent)}
-.ct-pin{flex:none;display:flex;gap:8px;align-items:center}
-.ct-pin .ctool{min-width:44px;justify-content:center}
-.ct-seg{display:flex;padding:3px;gap:2px;background:rgba(255,255,255,.06);border:1px solid var(--stroke);border-radius:15px}
-.ct-seg button{height:36px;padding:0 13px;border-radius:12px;color:var(--muted);font-size:12.5px;font-weight:700;touch-action:none;transition:background .15s,color .15s}
+/* ---------- Canvas floating controls ---------- */
+body[data-mode=canvas] #canvas{display:block;overflow:visible}
+body[data-mode=canvas] #canvasSurf{position:absolute;inset:0;min-height:0}
+body[data-mode=canvas] #canvasTools{position:absolute;inset:0;z-index:30;display:block;overflow:visible;padding:0;pointer-events:none}
+.ct-rail{position:absolute;left:10px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;align-items:center;gap:4px;
+  max-height:calc(100% - 32px);overflow-y:auto;scrollbar-width:none;
+  padding:6px;border:1px solid var(--stroke);border-radius:24px;background:var(--glass);-webkit-backdrop-filter:blur(20px) saturate(150%);
+  backdrop-filter:blur(20px) saturate(150%);box-shadow:0 10px 28px rgba(0,0,0,.35);pointer-events:auto}
+.ct-top-actions{position:absolute;top:8px;right:8px;display:flex;gap:6px;padding:5px;border:1px solid var(--stroke);border-radius:18px;
+  background:var(--glass);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);pointer-events:auto}
+.ct-bottom{position:absolute;left:50%;bottom:calc(var(--sab) + 8px);transform:translateX(-50%);display:flex;align-items:center;gap:8px;
+  max-width:calc(100% - 16px);overflow-x:auto;padding:6px;border:1px solid var(--stroke);border-radius:22px;background:var(--glass);
+  -webkit-backdrop-filter:blur(20px) saturate(150%);backdrop-filter:blur(20px) saturate(150%);box-shadow:0 10px 30px rgba(0,0,0,.38);
+  scrollbar-width:none;pointer-events:auto}
+.ct-bottom::-webkit-scrollbar{display:none}
+.ct-seg{display:flex;flex:none;padding:3px;gap:2px;background:rgba(255,255,255,.06);border:1px solid var(--stroke);border-radius:15px}
+.ct-seg button{height:38px;padding:0 12px;border-radius:12px;color:var(--muted);font-size:12.5px;font-weight:700;touch-action:manipulation;
+  transition:background .15s,color .15s}
 .ct-seg button.on{background:var(--accent-a);color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
-#canvasTools .ctool{height:44px;padding:0 15px;border-radius:15px;touch-action:none}
-.ct-pop{position:absolute;top:calc(100% + 4px);right:0;z-index:40;width:min(300px,100%);display:flex;flex-direction:column;gap:2px;padding:6px;
-  background:var(--sheet);-webkit-backdrop-filter:blur(24px);backdrop-filter:blur(24px);border:1px solid var(--stroke);border-radius:20px;box-shadow:0 18px 44px rgba(0,0,0,.55)}
-.ct-opt{display:flex;align-items:center;justify-content:space-between;gap:12px;height:50px;padding:0 14px;border-radius:14px;font-size:14px;font-weight:650;text-align:left;touch-action:none}
+body[data-mode=canvas] #canvasTools .ctool{width:46px;min-width:46px;height:46px;padding:0;justify-content:center;border-radius:15px;
+  touch-action:manipulation;pointer-events:auto}
+body[data-mode=canvas] #canvasTools .ctool .ic{width:20px;height:20px}
+body[data-mode=canvas] #canvasHint{box-sizing:border-box;padding:20px 76px 90px}
+body[data-mode=canvas] #canvasTools .ct-bottom .ctool.ct-type{width:auto;min-width:64px;height:44px;padding:0 14px}
+.ct-tool-label{font-size:10px;font-weight:800;letter-spacing:-.3px}
+.ct-more-wrap{position:relative}
+.ct-pop{position:absolute;left:calc(100% + 8px);bottom:0;z-index:40;width:min(300px,calc(100vw - 96px));max-height:min(70vh,560px);
+  overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:2px;padding:6px;pointer-events:auto;
+  background:var(--sheet);-webkit-backdrop-filter:blur(24px);backdrop-filter:blur(24px);border:1px solid var(--stroke);border-radius:20px;
+  box-shadow:0 18px 44px rgba(0,0,0,.55)}
+.ct-pop-h{padding:9px 10px 5px;color:var(--muted);font-size:10.5px;font-weight:800;letter-spacing:.8px;text-transform:uppercase}
+.ct-opt{display:flex;align-items:center;justify-content:space-between;gap:12px;height:50px;padding:0 14px;border-radius:14px;font-size:14px;
+  font-weight:650;text-align:left;touch-action:manipulation}
 .ct-opt:active{background:rgba(255,255,255,.08)}
 .ct-opt .v{font-size:12.5px;font-weight:800;color:var(--muted);white-space:nowrap}
 .ct-opt.on .v{color:var(--accent)}
+@media (max-width:380px){
+  .ct-bottom .ct-seg button{padding:0 6px}
+  body[data-mode=canvas] #canvasTools .ct-bottom .ctool.ct-type{min-width:56px;padding:0 10px}
+}
 </style>
 </head>
 <body data-mode="game">
@@ -776,7 +864,12 @@ body:not(.editing) #editMenu{display:none}
   <symbol id="i-touch" viewBox="0 0 24 24"><path d="M9 11V6.5a1.8 1.8 0 0 1 3.6 0V11m0-1.2a1.7 1.7 0 0 1 3.4.2v1.3m0-.8a1.6 1.6 0 0 1 3.2.3v4.2a6 6 0 0 1-6 6h-1.4a5 5 0 0 1-4-2L4.7 14.6a1.6 1.6 0 0 1 2.5-2L9 14.6"/></symbol>
   <symbol id="i-wheel" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.4"/><circle cx="12" cy="12" r="2.4"/><path d="M12 3.6v6M4.4 16.4l5.5-2.6M19.6 16.4l-5.5-2.6"/></symbol>
   <symbol id="i-pen" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></symbol>
+  <symbol id="i-eraser" viewBox="0 0 24 24"><path d="m8 4 12 12-6 6H8l-5-5a2 2 0 0 1 0-2.8L8 4Z"/><path d="m7 16 6-6M14 22h7"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" stroke-width="2.6"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14" stroke-width="2.4"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5M4.5 9H14a6 6 0 0 1 0 12h-2"/></symbol>
+  <symbol id="i-redo" viewBox="0 0 24 24"><path d="m15 14 5-5-5-5m4.5 5H10a6 6 0 0 0 0 12h2"/></symbol>
+  <symbol id="i-move" viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/></symbol>
   <symbol id="i-chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
   <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20.5 12a8.5 8.5 0 1 1-2.6-6.1"/><path d="M20.5 3.5v6h-6"/></symbol>
   <symbol id="i-qr" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.2"/><rect x="14" y="3" width="7" height="7" rx="1.2"/><rect x="3" y="14" width="7" height="7" rx="1.2"/><path d="M6.5 6.5h.01M17.5 6.5h.01M6.5 17.5h.01M14 14h3v3h-3zM19 14v2M14 20h3M20 18v3h-2"/></symbol>
@@ -815,7 +908,7 @@ body:not(.editing) #editMenu{display:none}
         <div class="desk-tabs">
           <div class="seg" id="deskTabs"></div>
           <button class="kbbtn" id="kbOpen"><svg class="ic"><use href="#i-kb"/></svg>Type</button>
-          <button class="kbbtn" id="clipOpen"><svg class="ic"><use href="#i-clip"/></svg><span class="lbl">Clipboard</span></button>
+          <button class="kbbtn" id="clipOpen" aria-label="Clipboard" title="Clipboard"><svg class="ic"><use href="#i-clip"/></svg></button>
         </div>
         <div class="keys" id="deskKeys"></div>
       </div>
@@ -850,7 +943,6 @@ body:not(.editing) #editMenu{display:none}
     <button class="ibtn" id="canvasBtn" aria-label="Canvas mode"><svg class="ic"><use href="#i-pen"/></svg></button>
     <button class="ibtn" id="radialBtn" aria-label="Radial wheel"><svg class="ic"><use href="#i-radial"/></svg></button>
     <button class="ibtn" id="sysBtn" aria-label="System controls"><svg class="ic"><use href="#i-remote"/></svg></button>
-    <button class="ibtn" id="gyroBtn" aria-label="Toggle gyro"><svg class="ic"><use href="#i-gyro"/></svg></button>
     <button class="ibtn" id="pauseBtn" aria-label="Pause"><svg class="ic"><use href="#i-pause"/></svg></button>
     <button class="ibtn" id="menuBtn" aria-label="Settings"><svg class="ic"><use href="#i-sliders"/></svg></button>
   </div>
@@ -948,18 +1040,25 @@ body:not(.editing) #editMenu{display:none}
     <aside class="sheet" id="sysPanel" role="dialog" aria-label="System control panel">
       <div class="sheet-h"><h2>System</h2><button class="ibtn" id="sysClose" aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button></div>
       <div class="scroll">
-        <div class="sys-row" id="sysVolRow">
-          <svg class="ic"><use href="#i-vol"/></svg>
-          <input type="range" id="sysVol" min="0" max="100" step="2" value="50" aria-label="PC volume">
-          <span class="sys-val" id="sysVolV">50%</span>
-          <button class="ibtn sys-mute" id="sysMute" aria-label="Mute or unmute the PC"><svg class="ic"><use href="#i-volx"/></svg></button>
+        <div class="sys-levels">
+          <div class="sys-row" id="sysVolRow">
+            <button class="sys-vol-toggle" id="sysMute" type="button" aria-label="Toggle mute" title="Toggle mute"><svg class="ic"><use href="#i-vol"/></svg></button>
+            <input type="range" id="sysVol" min="0" max="100" step="2" value="50" aria-label="PC volume">
+            <span class="sys-val" id="sysVolV">50%</span>
+          </div>
+          <div class="sys-row" id="sysBriRow">
+            <svg class="ic"><use href="#i-sun"/></svg>
+            <input type="range" id="sysBri" min="0" max="100" step="1" value="50" aria-label="PC screen brightness">
+            <span class="sys-val" id="sysBriV"></span>
+          </div>
+          <div class="sys-uns" id="sysBriUn" hidden><svg class="ic"><use href="#i-sun"/></svg><span>This display doesn’t support brightness control</span></div>
         </div>
-        <div class="sys-row" id="sysBriRow">
-          <svg class="ic"><use href="#i-sun"/></svg>
-          <input type="range" id="sysBri" min="0" max="100" step="1" value="50" aria-label="PC screen brightness">
-          <span class="sys-val" id="sysBriV">—</span>
+        <div class="sys-h">Controls</div>
+        <div class="sys-grid quick-toggles">
+          <button class="sysbtn" id="sysGyro" type="button" aria-label="Toggle gyro" aria-pressed="false"><svg class="ic"><use href="#i-gyro"/></svg><span>Gyro</span></button>
+          <button class="sysbtn" id="sysDrive" type="button" aria-label="Toggle Drive mode" aria-pressed="false"><svg class="ic"><use href="#i-wheel"/></svg><span>Drive</span></button>
+          <button class="sysbtn" id="sysCanvas" type="button" aria-label="Toggle Canvas mode" aria-pressed="false"><svg class="ic"><use href="#i-pen"/></svg><span>Canvas</span></button>
         </div>
-        <div class="sys-uns" id="sysBriUn" hidden><svg class="ic"><use href="#i-sun"/></svg><span>This display doesn’t support brightness control</span></div>
         <div class="sys-h">Media</div>
         <div class="sys-grid m5" id="sysMediaGrid"></div>
       </div>
@@ -1257,6 +1356,7 @@ let mode = ['game', 'pad', 'desk', 'drive', 'canvas'].includes(loadJSON(K_MODE, 
 let orient = 'p';
 let editMode = false, selectedId = null, uiOpen = 0;
 let paused = false, started = false;
+const previewMode = new URLSearchParams(location.search).get('preview') === '1';
 let holdGyro = 0, clutch = 0, recenterHeld = 0, touchHeld = 0;
 let mx = 0, my = 0, rsx = 0, rsy = 0;
 let sprinting = false;
@@ -1374,6 +1474,11 @@ function renderStatus() {
   $('startInfo').textContent = wsState === 'live' ? 'Ready' : wsState === 'connecting' ? 'Connecting to PC…' : 'Waiting for PC…';
 }
 function showPair(err) {
+  if (previewMode) {
+    $('pair').style.display = 'none';
+    $('start').classList.add('hidden');
+    return;
+  }
   // PIN entry / QR-scanner fallback screen (also used after a revoked token).
   if (err) { $('pairErr').textContent = err; $('pairErr').style.display = 'block'; }
   else $('pairErr').style.display = 'none';
@@ -1381,6 +1486,7 @@ function showPair(err) {
   $('start').classList.add('hidden');
 }
 function resetToPair() {
+  if (previewMode) return;
   // Fresh-launch reset (stale iOS resume): drop only the temporary
   // connection/session state and show the pairing screen again. Saved
   // settings, layouts, profiles and macros (localStorage gp2_*) are never
@@ -2225,9 +2331,9 @@ function attachPad(surf, hintEl, background) {
 ================================================================ */
 let canvasSpacePan = false;
 const CANVAS_APPS = {
-  art:   { name: 'Art',   tools: [['Brush', [0x42]], ['Eraser', [0x45]], ['Size −', [0xDB]], ['Size +', [0xDD]]] },
-  paint: { name: 'Paint', tools: [['Size −', [0x11, 0x6D]], ['Size +', [0x11, 0x6B]], ['Zoom −', [0x11, 0x22]], ['Zoom +', [0x11, 0x21]]] },
-  web:   { name: 'Web',   tools: [['Select', [0x56]], ['Draw', [0x50]], ['Eraser', [0x45]], ['Text', [0x54]]] },
+  art:   { name: 'Art',   tools: [['Brush', [0x42]], ['Eraser', [0x45]]], actions: [['Size −', [0xDB]], ['Size +', [0xDD]]] },
+  paint: { name: 'Paint', tools: [], actions: [['Size −', [0x11, 0x6D]], ['Size +', [0x11, 0x6B]], ['Zoom −', [0x11, 0x22]], ['Zoom +', [0x11, 0x21]]] },
+  web:   { name: 'Web',   tools: [['Select', [0x56]], ['Draw', [0x50]], ['Eraser', [0x45]], ['Text', [0x54]]], actions: [] },
 };
 function setCanvasPan(on) {
   if (canvasSpacePan === on) return;
@@ -2239,33 +2345,64 @@ let canvasMoreOpen = false;
 function renderCanvasTools() {
   const box = $('canvasTools');
   if (!box) return;
-  const old = box.querySelector('.ct-scroll'), keepL = old ? old.scrollLeft : 0;   // keep scroll position across re-renders
   box.innerHTML = '';
   const c = S.canvas;
   if (!CANVAS_APPS[c.app]) c.app = 'art';
-  const mk = (cls, text, fn) => {
-    const b = document.createElement('button'); b.type = 'button'; b.className = cls; b.textContent = text;
-    b.addEventListener('click', () => { fn(); haptic(); });
-    return b;
-  };
-  const scroll = document.createElement('div'); scroll.className = 'ct-scroll';
-  const pin = document.createElement('div'); pin.className = 'ct-pin';
-  box.appendChild(scroll); box.appendChild(pin);
-  const sep = () => { const d = document.createElement('div'); d.className = 'csep'; scroll.appendChild(d); };
-  const seg = items => {
-    const g = document.createElement('div'); g.className = 'ct-seg';
-    items.forEach(([label, on, fn]) => g.appendChild(mk(on ? 'on' : '', label, fn)));
-    scroll.appendChild(g);
-  };
-  const tool = (label, on, fn) => scroll.appendChild(mk('ctool' + (on ? ' on' : ''), label, fn));
-
-  tool('App · ' + CANVAS_APPS[c.app].name, true, () => {
+  const switchApp = () => {
     setCanvasPan(false);
     const order = ['art', 'paint', 'web'];
     c.app = order[(order.indexOf(c.app) + 1) % order.length];
     saveS(); renderCanvasTools();
     toast({ art: 'Art shortcuts (PS / Krita / Photopea)', paint: 'MS Paint shortcuts', web: 'Web shortcuts (Notion / Figma / Excalidraw)' }[c.app]);
+  };
+  const mk = (cls, text, fn) => {
+    const b = document.createElement('button'); b.type = 'button'; b.className = cls; b.textContent = text;
+    b.addEventListener('click', () => { fn(); haptic(); });
+    return b;
+  };
+  const rail = document.createElement('div'); rail.className = 'ct-rail'; rail.setAttribute('aria-label', 'Canvas tools');
+  const top = document.createElement('div'); top.className = 'ct-top-actions'; top.setAttribute('role', 'group'); top.setAttribute('aria-label', 'Canvas history');
+  const bottom = document.createElement('div'); bottom.className = 'ct-bottom';
+  box.appendChild(rail); box.appendChild(top); box.appendChild(bottom);
+  const iconTool = (parent, label, icon, fn, on) => {
+    const b = mk('ctool' + (on ? ' on' : ''), '', fn);
+    b.setAttribute('aria-label', label); b.title = label;
+    b.innerHTML = icon
+      ? `<svg class="ic"><use href="#${icon}"/></svg>`
+      : `<span class="ct-tool-label">${label.slice(0, 1)}</span>`;
+    parent.appendChild(b);
+  };
+  const seg = items => {
+    const g = document.createElement('div'); g.className = 'ct-seg';
+    items.forEach(([label, on, fn]) => g.appendChild(mk(on ? 'on' : '', label, fn)));
+    bottom.appendChild(g);
+  };
+  iconTool(top, 'Undo', 'i-undo', () => combo([0x11, 0x5A]));
+  iconTool(top, 'Redo', 'i-redo', () => combo([0x11, 0x59]));
+
+  const toolIcons = { Brush: 'i-pen', Select: 'i-move', Draw: 'i-pen', Eraser: 'i-eraser', Text: 'i-kb' };
+  CANVAS_APPS[c.app].tools.forEach(([label, vks]) => {
+    iconTool(rail, label, toolIcons[label] || null, () => combo(vks));
   });
+  CANVAS_APPS[c.app].actions.forEach(([label, vks]) => {
+    const icon = label.endsWith('−') ? 'i-minus' : 'i-plus';
+    iconTool(rail, label, icon, () => combo(vks));
+  });
+  iconTool(rail, 'Pan', 'i-move', () => {
+    setCanvasPan(!canvasSpacePan);
+    renderCanvasTools();
+    toast(canvasSpacePan ? 'Pan active — drag with 1 finger' : 'Pan off');
+  }, canvasSpacePan);
+
+  const moreWrap = document.createElement('div'); moreWrap.className = 'ct-more-wrap'; rail.appendChild(moreWrap);
+  const more = mk('ctool' + (canvasMoreOpen ? ' on' : ''), '', () => {
+    canvasMoreOpen = !canvasMoreOpen; renderCanvasTools();
+  });
+  more.id = 'ctMore'; more.setAttribute('aria-label', 'Canvas options');
+  more.title = 'Canvas options'; more.setAttribute('aria-expanded', String(canvasMoreOpen));
+  more.innerHTML = '<svg class="ic" style="width:18px;height:18px"><use href="#i-sliders"/></svg>';
+  moreWrap.appendChild(more);
+
   seg([
     ['Draw', c.drawMode === 'draw', () => { c.drawMode = 'draw'; saveS(); renderCanvasTools(); toast('Draw mode — touch draws'); }],
     ['Hover', c.drawMode !== 'draw', () => { c.drawMode = 'hover'; saveS(); renderCanvasTools(); toast('Hover mode — touch moves cursor'); }],
@@ -2274,32 +2411,27 @@ function renderCanvasTools() {
     ['Abs', c.coordMode === 'abs', () => { c.coordMode = 'abs'; saveS(); renderCanvasTools(); updateCanvasBox(); toast('Absolute tablet (1:1 screen)'); }],
     ['Rel', c.coordMode !== 'abs', () => { c.coordMode = 'rel'; saveS(); renderCanvasTools(); updateCanvasBox(); toast('Relative draw pad'); }],
   ]);
-  sep();
-  tool('Undo', false, () => combo([0x11, 0x5A]));
-  tool('Redo', false, () => combo([0x11, 0x59]));
-  tool('Pan', canvasSpacePan, () => {
-    setCanvasPan(!canvasSpacePan);
-    renderCanvasTools();
-    toast(canvasSpacePan ? 'Pan active — drag with 1 finger' : 'Pan off');
-  });
-  sep();
-  CANVAS_APPS[c.app].tools.forEach(([lbl, vks]) => tool(lbl, false, () => combo(vks)));
-
-  // Always-visible pinned buttons
-  const more = mk('ctool' + (canvasMoreOpen ? ' on' : ''), '', () => { canvasMoreOpen = !canvasMoreOpen; renderCanvasTools(); });
-  more.id = 'ctMore'; more.setAttribute('aria-label', 'Canvas options');
-  more.innerHTML = '<svg class="ic" style="width:18px;height:18px"><use href="#i-sliders"/></svg>';
-  pin.appendChild(more);
-  pin.appendChild(mk('ctool pri', 'Type', openKb));
+  const typeButton = mk('ctool pri ct-type', 'Type', openKb);
+  typeButton.setAttribute('aria-label', 'Open keyboard for typing');
+  bottom.appendChild(typeButton);
 
   if (canvasMoreOpen) {
     const pop = document.createElement('div'); pop.className = 'ct-pop';
+    const heading = text => {
+      const h = document.createElement('div'); h.className = 'ct-pop-h'; h.textContent = text; pop.appendChild(h);
+    };
     const opt = (label, val, on, fn) => {
       const b = mk('ct-opt' + (on ? ' on' : ''), '', fn);
       b.innerHTML = '<span></span><span class="v"></span>';
       b.firstChild.textContent = label; b.lastChild.textContent = val;
       pop.appendChild(b);
     };
+    heading('Canvas app');
+    const appButton = mk('ctool', CANVAS_APPS[c.app].name, switchApp);
+    appButton.title = 'Switch canvas app (' + CANVAS_APPS[c.app].name + ')';
+    appButton.setAttribute('aria-label', appButton.title);
+    pop.appendChild(appButton);
+    heading('Canvas settings');
     if (c.coordMode === 'abs') {
       opt('Stylus ink (pressure)', c.ink ? 'On' : 'Off', c.ink, () => {
         c.ink = !c.ink; saveS(); renderCanvasTools();
@@ -2321,26 +2453,15 @@ function renderCanvasTools() {
       saveS(); renderCanvasTools();
       toast({ right: 'Stylus button: Right-click', pan: 'Stylus button: Hold to Pan', alt: 'Stylus button: Alt / Eyedropper' }[c.penBtn]);
     });
-    box.appendChild(pop);
+    moreWrap.appendChild(pop);
   }
-
-  // restore scroll + edge fades that hint at hidden tools
-  scroll.scrollLeft = keepL;
-  const upd = () => {
-    const m = scroll.scrollWidth - scroll.clientWidth;
-    scroll.classList.toggle('can-l', scroll.scrollLeft > 2);
-    scroll.classList.toggle('can-r', scroll.scrollLeft < m - 2);
-  };
-  scroll.addEventListener('scroll', upd, { passive: true });
-  if (window.ResizeObserver) new ResizeObserver(upd).observe(scroll);
-  requestAnimationFrame(upd);
 }
 // Tap anywhere outside the options panel closes it (no re-render, so the tapped button still gets its click)
 document.addEventListener('pointerdown', e => {
   if (!canvasMoreOpen || e.target.closest('.ct-pop, #ctMore')) return;
   canvasMoreOpen = false;
   const pop = document.querySelector('#canvasTools .ct-pop'); if (pop) pop.remove();
-  const m = $('ctMore'); if (m) m.classList.remove('on');
+  const m = $('ctMore'); if (m) { m.classList.remove('on'); m.setAttribute('aria-expanded', 'false'); }
 }, true);
 
 let updateCanvasBox = () => {};
@@ -2606,7 +2727,9 @@ function attachCanvas(surf, hintEl) {
     releaseTouchDraw();
     ptrs.clear(); surf.classList.remove('active'); hideDot();
     maxN = 0; gMode = null;
-    canvasMoreOpen = false; { const pop = document.querySelector('#canvasTools .ct-pop'); if (pop) pop.remove(); }
+    canvasMoreOpen = false;
+    { const pop = document.querySelector('#canvasTools .ct-pop'); if (pop) pop.remove(); }
+    const canvasMore = $('ctMore'); if (canvasMore) { canvasMore.classList.remove('on'); canvasMore.setAttribute('aria-expanded', 'false'); }
     if (canvasSpacePan) { setCanvasPan(false); renderCanvasTools(); }
   };
   padResets.push(resetCanvas);
@@ -2846,8 +2969,9 @@ function sysMarkRow(rowId, noteId, bad) {
   $(rowId).classList.toggle('off', !!bad);
   $(noteId).hidden = !bad;
 }
-function sysSetSlider(inpId, valId, v) {
-  const inp = $(inpId); inp.value = v; setPct(inp); $(valId).textContent = v + '%';
+function sysSetSlider(inpId, v, valId) {
+  const inp = $(inpId); inp.value = v; setPct(inp);
+  if (valId) $(valId).textContent = v + '%';
 }
 
 function sysApplyState(m) {
@@ -2855,7 +2979,7 @@ function sysApplyState(m) {
   const briOk = typeof m.bri === 'number';
   sysBriBad = !briOk;
   sysMarkRow('sysBriRow', 'sysBriUn', !briOk);
-  if (briOk && !sysBriDrag) { sysSetSlider('sysBri', 'sysBriV', m.bri); if (+$('sysBri').value === m.bri) sysBriDirty = false; }
+  if (briOk && !sysBriDrag) { sysSetSlider('sysBri', m.bri, 'sysBriV'); if (+$('sysBri').value === m.bri) sysBriDirty = false; }
 }
 
 function sysApplyAck(m) {
@@ -2864,7 +2988,7 @@ function sysApplyAck(m) {
   if (m.k !== 'bright') return;
   if (m.ok && typeof m.bri === 'number') {
     sysBriSent = m.bri;
-    if (!sysBriDrag) { sysSetSlider('sysBri', 'sysBriV', m.bri); if (+$('sysBri').value === m.bri) sysBriDirty = false; }
+    if (!sysBriDrag) { sysSetSlider('sysBri', m.bri, 'sysBriV'); if (+$('sysBri').value === m.bri) sysBriDirty = false; }
   } else if (m.e !== 'bad_value' && !sysBriBad) {
     sysBriBad = true; sysMarkRow('sysBriRow', 'sysBriUn', true);
   }
@@ -2880,7 +3004,7 @@ function openSysPanel() {
   // Volume is driven through the existing (relative) Desk keys, so the
   // slider shows the phone's own estimate, remembered between sessions.
   sysVolApplied = clamp(Math.round(((typeof S.sysVol === 'number' ? S.sysVol : 50)) / 2) * 2, 0, 100);
-  sysSetSlider('sysVol', 'sysVolV', sysVolApplied);
+  sysSetSlider('sysVol', sysVolApplied, 'sysVolV');
   sysRefresh();
   sysPollT = setInterval(sysRefresh, SYS_POLL_MS);   // pick up brightness changed at the PC
 }
@@ -2899,6 +3023,9 @@ function closeSysPanel() {
 }
 
 $('sysBtn').addEventListener('click', () => { openSysPanel(); haptic(); });
+$('sysGyro').addEventListener('click', toggleGyro);
+$('sysDrive').addEventListener('click', () => { toggleDrive(); closeSysPanel(); });
+$('sysCanvas').addEventListener('click', () => { toggleCanvas(); closeSysPanel(); });
 $('sysClose').addEventListener('click', () => { closeSysPanel(); haptic(); });
 sysOv.addEventListener('pointerdown', e => { if (e.target === sysOv) closeSysPanel(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && sysOpen) closeSysPanel(); });
@@ -2959,13 +3086,13 @@ sysKeyBtn($('sysMute'), [SYS_VK.mute]);
 const SYS_MEDIA = [
   { vks: [SYS_VK.left], l: 'Back 10 seconds', ic: 'i-back10', rep: 1 },
   { vks: [SYS_VK.prev], l: 'Previous', ic: 'i-prev' },
-  { vks: [SYS_VK.play], l: 'Play / Pause', ic: 'i-playpause' },
+  { vks: [SYS_VK.play], l: 'Play / Pause', ic: 'i-play' },
   { vks: [SYS_VK.next], l: 'Next', ic: 'i-next' },
   { vks: [SYS_VK.right], l: 'Forward 10 seconds', ic: 'i-fwd10', rep: 1 },
 ];
 SYS_MEDIA.forEach(d => {
   const b = document.createElement('button');
-  b.type = 'button'; b.className = 'sysbtn';
+  b.type = 'button'; b.className = 'sysbtn' + (d.ic === 'i-play' ? ' sys-play' : '');
   b.title = d.l; b.setAttribute('aria-label', d.l);
   b.innerHTML = `<svg class="ic"><use href="#${d.ic}"/></svg>`;
   sysKeyBtn(b, d.vks, d.rep);
@@ -3662,11 +3789,18 @@ function renderBar() {
   document.querySelectorAll('#modeSeg button').forEach(b => b.classList.toggle('on', b.dataset.mode === mode));
   const db = $('driveBtn'); if (db) db.classList.toggle('on', mode === 'drive');
   const cb = $('canvasBtn'); if (cb) cb.classList.toggle('on', mode === 'canvas');
-  const on = !!S.gyroOn[mode]; const g = $('gyroBtn');
-  g.classList.toggle('on', on); g.classList.toggle('live', on && gyroActive());
+  const sysDrive = $('sysDrive'), sysCanvas = $('sysCanvas');
+  sysDrive.classList.toggle('on', mode === 'drive'); sysDrive.setAttribute('aria-pressed', String(mode === 'drive'));
+  sysCanvas.classList.toggle('on', mode === 'canvas'); sysCanvas.setAttribute('aria-pressed', String(mode === 'canvas'));
+  const gyro = $('sysGyro'), gyroOn = !!S.gyroOn[mode];
+  gyro.classList.toggle('on', gyroOn); gyro.setAttribute('aria-pressed', String(gyroOn));
 }
 function setMode(m) {
   if (m === mode) return;
+  if (m !== 'canvas' && canvasMoreOpen) {
+    canvasMoreOpen = false;
+    const pop = document.querySelector('#canvasTools .ct-pop'); if (pop) pop.remove();
+  }
   closeKb(); closeEditor(); releaseAll(); mode = m; saveJSON(K_MODE, m);
   if (m === 'drive') { driveZeroSet = false; driveZeroAcc = 0; driveZeroN = 0; driveSteerVal = 0; sliderSteerHeld = false; }
   const no = getOrient(); if (no !== orient) orient = no;
@@ -3677,7 +3811,6 @@ function setMode(m) {
   toast(S.coop && m === 'game' ? 'Game — co-op controller' : { game: 'Game — gamepad & gyro aim', pad: 'Pad — touchpad & air-mouse', desk: 'Desk — shortcuts & typing', drive: 'Drive — tilt steering & pedals', canvas: 'Canvas — stylus & hand drawing pad' }[m], 1300);
 }
 document.querySelectorAll('#modeSeg button').forEach(b => b.addEventListener('click', () => { if (!editMode) setMode(b.dataset.mode); }));
-$('gyroBtn').addEventListener('click', toggleGyro);
 let prevMode = 'game', prevCanvasMode = 'pad';
 function toggleDrive() {
   if (mode === 'drive') { setMode(prevMode && prevMode !== 'drive' ? prevMode : 'game'); return; }
@@ -4187,7 +4320,13 @@ try {
     savedPin = sessionStorage.getItem('zynkPin');
   }
 } catch (e) {}
-if (savedPin) {
+if (previewMode) {
+  pairingPin = null;
+  paired = false;
+  started = true;
+  $('pair').style.display = 'none';
+  $('start').classList.add('hidden');
+} else if (savedPin) {
   pairingPin = savedPin;
   markSessionAlive();
   $('pair').style.display = 'none';
