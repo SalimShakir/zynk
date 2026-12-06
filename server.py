@@ -1056,6 +1056,416 @@ def type_text(text: str):
                 send_input(INPUT_KEYBOARD, ii_)
 
 
+# ------------------------------------------------------------ System clipboard
+# Universal clipboard: a paired phone can push text to this PC's clipboard,
+# where a local Ctrl+V pastes it. Fully separate from the controller input
+# pipeline — a "clip" message never touches keys, mouse, pen or the virtual
+# pads, and the one blocking call (OpenClipboard) runs in the executor so
+# gamepad/mouse frames are never delayed. Windows uses the plain Win32
+# clipboard API via ctypes (no new packages, no drivers); Linux/macOS fall
+# back to the usual clipboard helpers when present.
+CF_UNICODETEXT = 13
+GMEM_MOVEABLE = 0x0002
+CLIP_OPEN_RETRIES = 6
+# Guard rail on the incoming message (characters). The WebSocket frame
+# itself is already capped by aiohttp's 4 MB message limit.
+MAX_CLIPBOARD_CHARS = 100_000
+
+if IS_WINDOWS:
+    kernel32 = ctypes.windll.kernel32
+    # Explicit 64-bit-safe signatures (the default int return truncates handles).
+    user32.OpenClipboard.argtypes = [ctypes.c_void_p]
+    user32.OpenClipboard.restype = ctypes.c_int
+    user32.EmptyClipboard.argtypes = []
+    user32.EmptyClipboard.restype = ctypes.c_int
+    user32.SetClipboardData.argtypes = [ctypes.c_uint, ctypes.c_void_p]
+    user32.SetClipboardData.restype = ctypes.c_void_p
+    user32.CloseClipboard.argtypes = []
+    user32.CloseClipboard.restype = ctypes.c_int
+    kernel32.GlobalAlloc.argtypes = [ctypes.c_uint, ctypes.c_size_t]
+    kernel32.GlobalAlloc.restype = ctypes.c_void_p
+    kernel32.GlobalLock.argtypes = [ctypes.c_void_p]
+    kernel32.GlobalLock.restype = ctypes.c_void_p
+    kernel32.GlobalUnlock.argtypes = [ctypes.c_void_p]
+    kernel32.GlobalUnlock.restype = ctypes.c_int
+    kernel32.GlobalFree.argtypes = [ctypes.c_void_p]
+    kernel32.GlobalFree.restype = ctypes.c_void_p
+
+
+def normalize_clipboard_text(text):
+    """Line endings -> Windows CRLF; strip NULs (they truncate pastes)."""
+    text = text.replace("\x00", "")
+    return text.replace("\r\n", "\n").replace("\r", "\n").replace("\n", "\r\n")
+
+
+def _win_set_clipboard(text):
+    """Write UTF-16 text to the Windows clipboard. True on success."""
+    # CF_UNICODETEXT wants a NUL-terminated UTF-16 string in a global block.
+    data = text.encode("utf-16-le") + b"\x00\x00"
+    for attempt in range(CLIP_OPEN_RETRIES):
+        # Another app can hold the clipboard for a moment; retry briefly.
+        if not user32.OpenClipboard(None):
+            time.sleep(0.02 * (attempt + 1))
+            continue
+        try:
+            if not user32.EmptyClipboard():
+                return False
+            handle = kernel32.GlobalAlloc(GMEM_MOVEABLE, len(data))
+            if not handle:
+                return False
+            ptr = kernel32.GlobalLock(handle)
+            if not ptr:
+                kernel32.GlobalFree(handle)
+                return False
+            try:
+                ctypes.memmove(ptr, data, len(data))
+            finally:
+                kernel32.GlobalUnlock(handle)
+            # On success the system owns the handle; it must not be freed.
+            if user32.SetClipboardData(CF_UNICODETEXT, handle):
+                return True
+            kernel32.GlobalFree(handle)
+            return False
+        finally:
+            user32.CloseClipboard()
+    return False
+
+
+def _unix_set_clipboard(text):
+    """Best-effort clipboard write on Linux/macOS (pbcopy / xclip / xsel)."""
+    for command in (["pbcopy"], ["xclip", "-selection", "clipboard"], ["xsel", "--clipboard", "--input"]):
+        if shutil.which(command[0]) is None:
+            continue
+        try:
+            subprocess.run(
+                command, input=text.encode("utf-8"),
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                timeout=3, check=True,
+            )
+            return True
+        except Exception:
+            continue
+    return False
+
+
+def set_clipboard_text(text):
+    """Put text on the system clipboard (Unicode-safe, any platform)."""
+    if not isinstance(text, str) or not text:
+        return False
+    text = normalize_clipboard_text(text)
+    try:
+        return _win_set_clipboard(text) if IS_WINDOWS else _unix_set_clipboard(text)
+    except Exception as exc:
+        print(f"[!] Could not write the system clipboard: {exc!r}")
+        return False
+
+
+# ---------------------------------------------------------- System control
+# Backing for the phone's System Control Panel ("sys" messages). The panel
+# is a second interface to controls that already exist: volume, mute and
+# media ride the phone's existing "combo" message (the same key-injection
+# path as the Desk shortcuts), so nothing here duplicates them. The only
+# genuinely new capability is Windows display brightness: the internal
+# panel's level via the root\wmi WmiSetBrightness method - plain ctypes
+# COM, so there are no new packages, no drivers and no admin rights. Every
+# entry point is blocking and does its own CoInitializeEx (executor threads
+# are pooled), which is why the WebSocket loop always runs them in the
+# executor, exactly like the clipboard write. Linux/macOS answer
+# "unsupported" instead of pretending.
+
+
+def _clamp_pct(v):
+    """Slider validation: an int clamped into 0..100, or None if malformed."""
+    try:
+        n = int(round(float(v)))
+    except (TypeError, ValueError):
+        return None
+    return max(0, min(100, n))
+
+
+if IS_WINDOWS:
+    _HR = ctypes.HRESULT
+    _COINIT_APARTMENTTHREADED = 0x0
+    _RPC_E_CHANGED_MODE = 0x80010106
+
+    class _GUID(ctypes.Structure):
+        _fields_ = [("Data1", ctypes.c_ulong), ("Data2", ctypes.c_ushort),
+                    ("Data3", ctypes.c_ushort), ("Data4", ctypes.c_ubyte * 8)]
+
+    _ole32 = ctypes.oledll.ole32          # HRESULT-checked calls raise here
+    _ole32_raw = ctypes.windll.ole32      # manual HRESULT checks
+    _oleaut = ctypes.windll.oleaut32
+    _oleaut.SysAllocString.argtypes = [ctypes.c_wchar_p]
+    _oleaut.SysAllocString.restype = ctypes.c_void_p
+    _oleaut.SysFreeString.argtypes = [ctypes.c_void_p]
+
+    def _guid(s):
+        g = _GUID()
+        _ole32.CLSIDFromString(str(s), ctypes.byref(g))
+        return g
+
+    class _Apartment:
+        """Per-call COM init. Executor threads are pooled, so every system
+        call pairs its CoInitializeEx with a CoUninitialize; a thread that
+        someone else already gave a different apartment model is tolerated."""
+
+        def __enter__(self):
+            hr = _ole32_raw.CoInitializeEx(None, _COINIT_APARTMENTTHREADED) & 0xFFFFFFFF
+            self.uninit = hr in (0, 1)            # S_OK / S_FALSE: balanced by us
+            if not self.uninit and hr != _RPC_E_CHANGED_MODE:
+                raise OSError(f"CoInitializeEx hr={hr:#x}")
+
+        def __exit__(self, *exc):
+            if self.uninit:
+                try:
+                    _ole32_raw.CoUninitialize()
+                except Exception:
+                    pass
+
+    def _vt(p, slot, argtypes=(), *args):
+        """Call vtable method `slot` on the COM interface `p`. A failing
+        HRESULT raises OSError, so a broken call surfaces to the phone as a
+        clean 'unsupported' ack instead of killing the process."""
+        iface = p.value if isinstance(p, ctypes.c_void_p) else int(p or 0)
+        if not iface:
+            raise OSError("null interface pointer")
+        vtbl = ctypes.cast(ctypes.c_void_p(iface), ctypes.POINTER(ctypes.c_void_p))[0]
+        fn = ctypes.cast(ctypes.c_void_p(vtbl), ctypes.POINTER(ctypes.c_void_p))[slot]
+        if not fn:
+            raise OSError(f"null vtable slot {slot}")
+        hr = ctypes.WINFUNCTYPE(_HR, ctypes.c_void_p, *argtypes)(fn)(iface, *args)
+        if hr != 0:
+            raise OSError(f"COM slot {slot} hr={hr & 0xFFFFFFFF:#010x}")
+
+    def _rel(p):
+        """Release() a COM pointer, best-effort (slot 2 of any interface)."""
+        try:
+            if p is not None and p.value:
+                _vt(p, 2)
+        except Exception:
+            pass
+
+    # ----- Brightness: root\wmi WmiSetBrightness (internal panels) -----
+    _CLSID_WbemLocator = "{4590F811-1D3A-11D0-891F-00AA004B2E24}"
+    _IID_IWbemLocator = "{DC12A687-737F-11CF-884D-00AA004B2E24}"
+    _WBEM_FLAG_FWD = 0x30               # RETURN_IMMEDIATELY | FORWARD_ONLY
+    _WBEM_INFINITE = -1
+
+    class _VARIANT(ctypes.Structure):
+        _fields_ = [("vt", ctypes.c_ushort), ("wReserved1", ctypes.c_ushort),
+                    ("wReserved2", ctypes.c_ushort), ("wReserved3", ctypes.c_ushort),
+                    ("body", ctypes.c_ubyte * 16)]
+
+    def _bstr(s):
+        b = _oleaut.SysAllocString(str(s))
+        if not b:
+            raise MemoryError("SysAllocString failed")
+        return b
+
+    def _wmi_services():
+        """ConnectServer("root\\wmi") -> (locator, service)."""
+        loc = ctypes.c_void_p()
+        _ole32.CoCreateInstance(ctypes.byref(_guid(_CLSID_WbemLocator)), None, 1,
+                                ctypes.byref(_guid(_IID_IWbemLocator)), ctypes.byref(loc))
+        svc = ctypes.c_void_p()
+        try:
+            ns = _bstr("root\\wmi")
+            try:
+                # IWbemLocator::ConnectServer(namespace, user, pass, locale,
+                #                              flags, authority, ctx, &svc)
+                _vt(loc, 3, (ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p,
+                             ctypes.c_void_p, ctypes.c_long, ctypes.c_void_p,
+                             ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)),
+                    ns, None, None, None, 0, None, None, ctypes.byref(svc))
+            finally:
+                _oleaut.SysFreeString(ns)
+            # WMI wants an explicit proxy blanket; best-effort only.
+            try:
+                _ole32_raw.CoSetProxyBlanket(svc, 10, 0, None, 6, 3, None, 0)
+            except Exception:
+                pass
+            return loc, svc
+        except Exception:
+            _rel(loc)
+            raise
+
+    def _wmi_first(svc, query):
+        """First instance of a forward-only WQL query, or None when the
+        class is absent (desktops / external monitors have no backlight)."""
+        lang = _bstr("WQL")
+        q = _bstr(query)
+        enum = ctypes.c_void_p()
+        try:
+            _vt(svc, 20, (ctypes.c_void_p, ctypes.c_void_p, ctypes.c_long,
+                          ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)),
+                lang, q, _WBEM_FLAG_FWD, None, ctypes.byref(enum))
+        finally:
+            _oleaut.SysFreeString(lang)
+            _oleaut.SysFreeString(q)
+        try:
+            objs = (ctypes.c_void_p * 1)()
+            got = ctypes.c_ulong()
+            # IEnumWbemClassObject: Reset(3), Next(4) - Next is NOT first here
+            _vt(enum, 4, (ctypes.c_long, ctypes.c_ulong,
+                          ctypes.POINTER(ctypes.c_void_p), ctypes.POINTER(ctypes.c_ulong)),
+                _WBEM_INFINITE, 1, objs, ctypes.byref(got))
+            if got.value < 1 or not objs[0]:
+                return None
+            return ctypes.c_void_p(objs[0])
+        finally:
+            _rel(enum)
+
+    def _wmi_get_uint(obj, prop):
+        """Integer property via IWbemClassObject::Get, or None."""
+        var = _VARIANT()
+        vt = ctypes.c_long()
+        fl = ctypes.c_long()
+        try:
+            # IWbemClassObject vtable (wbemcli.h): GetQualifierSet(3), Get(4),
+            # Put(5), ... SpawnInstance(15), ... GetMethod(19)
+            _vt(obj, 4, (ctypes.c_wchar_p, ctypes.c_long, ctypes.POINTER(_VARIANT),
+                         ctypes.POINTER(ctypes.c_long), ctypes.POINTER(ctypes.c_long)),
+                prop, 0, ctypes.byref(var), ctypes.byref(vt), ctypes.byref(fl))
+            if var.vt == 17:   # VT_UI1 (WMI uint8 - CurrentBrightness)
+                return int(ctypes.c_ubyte.from_buffer(var, 8).value)
+            if var.vt == 19:   # VT_UI2
+                return int(ctypes.c_ushort.from_buffer(var, 8).value)
+            if var.vt == 3:    # VT_I4
+                return int(ctypes.c_long.from_buffer(var, 8).value)
+            if var.vt == 23:   # VT_UI4
+                return int(ctypes.c_ulong.from_buffer(var, 8).value)
+            return None
+        finally:
+            _oleaut.VariantClear(ctypes.byref(var))
+
+    def sys_brightness_state():
+        """Current internal-panel brightness 0..100, or None when this
+        machine has no WMI backlight (desktops, most external monitors)."""
+        try:
+            with _Apartment():
+                loc, svc = _wmi_services()
+                try:
+                    obj = _wmi_first(svc, "SELECT * FROM WmiMonitorBrightness")
+                    if obj is None:
+                        return None
+                    try:
+                        return _wmi_get_uint(obj, "CurrentBrightness")
+                    finally:
+                        _rel(obj)
+                finally:
+                    _rel(svc)
+                    _rel(loc)
+        except Exception:
+            return None
+
+    def sys_set_brightness(pct):
+        """WmiSetBrightness on the first monitor; returns (ok, bri)."""
+        try:
+            with _Apartment():
+                loc, svc = _wmi_services()
+                try:
+                    obj = _wmi_first(svc, "SELECT * FROM WmiMonitorBrightnessMethods")
+                    if obj is None:
+                        return False, None
+                    try:
+                        # GetMethod() is only legal on a CLASS object, so fetch
+                        # WmiMonitorBrightnessMethods via IWbemServices::GetObject.
+                        cls = ctypes.c_void_p()
+                        clspath = _bstr("WmiMonitorBrightnessMethods")
+                        try:
+                            _vt(svc, 6, (ctypes.c_void_p, ctypes.c_long, ctypes.c_void_p,
+                                         ctypes.POINTER(ctypes.c_void_p), ctypes.POINTER(ctypes.c_void_p)),
+                                clspath, 0, None, ctypes.byref(cls), None)
+                        finally:
+                            _oleaut.SysFreeString(clspath)
+                        try:
+                            incls = ctypes.c_void_p()
+                            # IWbemClassObject::GetMethod("WmiSetBrightness", 0, &in, NULL) - slot 19
+                            _vt(cls, 19, (ctypes.c_wchar_p, ctypes.c_long,
+                                          ctypes.POINTER(ctypes.c_void_p),
+                                          ctypes.POINTER(ctypes.c_void_p)),
+                                "WmiSetBrightness", 0, ctypes.byref(incls), None)
+                            try:
+                                inst = ctypes.c_void_p()
+                                # SpawnInstance(0) - slot 15 - an input-parameter instance
+                                _vt(incls, 15, (ctypes.c_long, ctypes.POINTER(ctypes.c_void_p)),
+                                    0, ctypes.byref(inst))
+                                try:
+                                    var = _VARIANT()
+                                    var.vt = 3   # VT_I4
+                                    # WmiSetBrightness(Timeout, Brightness): both input
+                                    # parameters must be present or ExecMethod rejects.
+                                    ctypes.c_long.from_buffer(var, 8).value = 1
+                                    try:
+                                        # IWbemClassObject::Put(...) - slot 5
+                                        _vt(inst, 5, (ctypes.c_wchar_p, ctypes.c_long,
+                                                      ctypes.POINTER(_VARIANT), ctypes.c_long),
+                                            "Timeout", 0, ctypes.byref(var), 0)
+                                    finally:
+                                        # VariantClear resets vt, so set it again below
+                                        _oleaut.VariantClear(ctypes.byref(var))
+                                    var.vt = 3   # VT_I4 again after the clear
+                                    ctypes.c_long.from_buffer(var, 8).value = int(pct)
+                                    try:
+                                        # IWbemClassObject::Put("Brightness", 0, v, 0) - slot 5
+                                        _vt(inst, 5, (ctypes.c_wchar_p, ctypes.c_long,
+                                                      ctypes.POINTER(_VARIANT), ctypes.c_long),
+                                            "Brightness", 0, ctypes.byref(var), 0)
+                                    finally:
+                                        _oleaut.VariantClear(ctypes.byref(var))
+                                    pathvar = _VARIANT()
+                                    try:
+                                        # The instance's __PATH names the target monitor (Get - slot 4)
+                                        _vt(obj, 4, (ctypes.c_wchar_p, ctypes.c_long,
+                                                     ctypes.POINTER(_VARIANT),
+                                                     ctypes.POINTER(ctypes.c_long),
+                                                     ctypes.POINTER(ctypes.c_long)),
+                                            "__PATH", 0, ctypes.byref(pathvar), None, None)
+                                        if pathvar.vt != 8:   # VT_BSTR
+                                            return False, None
+                                        path = ctypes.c_void_p.from_buffer(pathvar, 8).value
+                                        m = _bstr("WmiSetBrightness")
+                                        try:
+                                            # IWbemServices::ExecMethod(path, method, 0,
+                                            #                            NULL, inst, NULL, NULL)
+                                            _vt(svc, 24, (ctypes.c_void_p, ctypes.c_void_p,
+                                                          ctypes.c_long, ctypes.c_void_p,
+                                                          ctypes.c_void_p, ctypes.c_void_p,
+                                                          ctypes.c_void_p),
+                                                path, m, 0, None, inst.value, None, None)
+                                        finally:
+                                            _oleaut.SysFreeString(m)
+                                    finally:
+                                        _oleaut.VariantClear(ctypes.byref(pathvar))
+                                finally:
+                                    _rel(inst)
+                                return True, max(0, min(100, int(pct)))
+                            finally:
+                                _rel(incls)
+                        finally:
+                            _rel(cls)
+                    finally:
+                        _rel(obj)
+                finally:
+                    _rel(svc)
+                    _rel(loc)
+        except Exception:
+            return False, None
+
+else:
+    def sys_brightness_state():
+        return None
+
+    def sys_set_brightness(pct):
+        return False, None
+
+
+def sys_state_snapshot():
+    """One-shot brightness snapshot for the panel (always run in the
+    executor). A None value means 'this control is unavailable here'."""
+    return {"bri": sys_brightness_state()}
+
+
 # ------------------------------------------------------------------- Gamepad
 B = vg.XUSB_BUTTON if HAS_VGAMEPAD else None
 
@@ -1638,10 +2048,41 @@ async def ws_handler(request):
                     print("[!] Reset")
                     continue
 
+                if t in ("sys", "sysbright"):
+                    # System Control Panel - the only new system capability is
+                    # brightness; volume, mute and media ride the existing
+                    # "combo" handler, so they never appear here. Brightness
+                    # is a system setting rather than controller input, so it
+                    # deliberately stays alive while input is paused; a co-op
+                    # phone is a pad only and is refused. The blocking WMI
+                    # work runs in the executor (like the clipboard write) so
+                    # pad and touchpad frames are never delayed, and every
+                    # value is clamped and validated server-side.
+                    if coop:
+                        k = {"sys": "state", "sysbright": "bright"}[t]
+                        await ws.send_str(json.dumps({"t": "sysack", "k": k, "ok": False, "e": "coop"}))
+                        continue
+                    if t == "sys":  # state snapshot request
+                        snap = {}
+                        try:
+                            snap = await asyncio.get_running_loop().run_in_executor(None, sys_state_snapshot)
+                        except Exception as exc:
+                            print(f"[!] sys snapshot failed: {exc!r}")
+                        await ws.send_str(json.dumps({"t": "sysstate", **snap}))
+                    else:  # sysbright
+                        pct = _clamp_pct(data.get("v"))
+                        if pct is None:
+                            await ws.send_str(json.dumps({"t": "sysack", "k": "bright", "ok": False, "e": "bad_value"}))
+                        else:
+                            ok, bri = await asyncio.get_running_loop().run_in_executor(None, sys_set_brightness, pct)
+                            await ws.send_str(json.dumps({"t": "sysack", "k": "bright", "ok": ok, "bri": bri,
+                                                           **({} if ok else {"e": "unavailable"})}))
+                    continue
+
                 if paused:
                     continue
 
-                if coop and t in ("m", "mb", "mouse_down", "mouse_up", "double_click", "w", "key", "combo", "txt", "pen", "k"):
+                if coop and t in ("m", "mb", "mouse_down", "mouse_up", "double_click", "w", "key", "combo", "txt", "pen", "k", "clip"):
                     continue
 
                 if t == "macro":
@@ -1766,6 +2207,25 @@ async def ws_handler(request):
                 elif t == "txt":
                     await asyncio.get_running_loop().run_in_executor(
                         None, type_text, str(data.get("s", ""))[:2000])
+
+                elif t == "clip":  # universal clipboard: text -> PC clipboard
+                    # Explicit phone action only; never sent automatically.
+                    # Blocked while paused (above) and for co-op pads.
+                    text = data.get("s")
+                    if not isinstance(text, str) or not text:
+                        await ws.send_str(json.dumps({"t": "clip_ack", "ok": False, "e": "empty"}))
+                    elif len(text) > MAX_CLIPBOARD_CHARS:
+                        await ws.send_str(json.dumps({"t": "clip_ack", "ok": False, "e": "too_large"}))
+                    else:
+                        ok = await asyncio.get_running_loop().run_in_executor(
+                            None, set_clipboard_text, text)
+                        if ok:
+                            print(f"[+] Clipboard: {len(text)} chars from player {slot.index + 1}")
+                        else:
+                            print(f"[!] Clipboard write failed (player {slot.index + 1})")
+                        await ws.send_str(json.dumps(
+                            {"t": "clip_ack", "ok": True} if ok
+                            else {"t": "clip_ack", "ok": False, "e": "clipboard"}))
 
                 elif t == "k":  # legacy
                     if data.get("k") == "ESC":

@@ -90,7 +90,7 @@ body.editing #look,body.editing .padsurf{pointer-events:none}
 body[data-mode=pad] #padSurf,body[data-mode=drive] #padSurf{display:block}
 body[data-mode=drive] #padHint{display:none}
 /* Co-op pad: one phone = one extra controller, with no shared cursor input */
-body.coop #modeSeg,body.coop #gyroBtn,body.coop #canvasBtn,body.coop #look{display:none}
+body.coop #modeSeg,body.coop #gyroBtn,body.coop #canvasBtn,body.coop #look,body.coop #sysBtn{display:none}
 body.coop #padHint,body.no-bgpad #padHint{display:none}
 body.coop #padSurf,body.no-bgpad #padSurf{pointer-events:none}
 
@@ -298,8 +298,51 @@ body.kb-open #scrim{display:none}
 #kb .cap b{color:var(--text)}
 #kb .quick{display:flex;gap:6px;flex-wrap:wrap}
 #kb .quick button{flex:1 1 0;min-width:46px;height:38px;border-radius:12px;background:rgba(255,255,255,.08);font-size:13px;font-weight:700}
-#kb .quick button:active{background:var(--accent-a)}
+#kb .quick button:active,#kb .quick button.down{background:var(--accent-a)}
+#kb textarea.txt{height:auto;min-height:64px;max-height:34vh;resize:none;line-height:1.35;overflow-y:auto;font-size:16px}
 @media (orientation:landscape){#kb{left:calc(var(--sal) + 8px);right:calc(var(--sar) + 8px)}}
+
+/* clipboard sheet (phone clipboard -> PC clipboard) */
+#clip{left:8px;right:8px;top:calc(var(--sat) + 52px);transform:translateY(-30px);padding:14px;gap:10px;border-radius:24px}
+body.clip-open #scrim{display:none}
+#clip .cap{font-size:12px;color:var(--muted)}
+#clip .cap b{color:var(--text)}
+#clip .clip-body{display:flex;flex-direction:column;gap:10px;padding:0 2px 2px}
+#clip .cta{width:100%;min-height:52px;font-size:16.5px}
+#clip .clip-note{font-size:12px;font-weight:650;color:var(--muted);text-align:center;min-height:15px}
+#clip .clip-note.bad{color:var(--warn)}
+#clip textarea.txt{height:auto;min-height:72px;resize:none}
+#clip .chip{align-self:center;min-width:120px;justify-content:center}
+@media (orientation:portrait) and (max-width:560px){#clipOpen .lbl{display:none}}
+@media (orientation:landscape){#clip{left:calc(var(--sal) + 8px);right:calc(var(--sar) + 8px)}}
+
+/* system control panel (small remote that floats over any mode) */
+#sysOverlay{position:fixed;inset:0;z-index:96;display:none;background:rgba(6,8,13,.32);
+  -webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px)}
+#sysOverlay.show{display:block}
+#sysPanel{left:8px;right:8px;bottom:calc(var(--sab) + 8px);max-height:calc(88% - var(--sat));min-width:280px;
+  transform:translateY(40px);border-radius:24px}
+#sysPanel.open{transform:none}
+@media (orientation:landscape) and (min-width:740px){#sysPanel{left:auto;width:400px;margin:0 auto;margin-right:calc(var(--sar) + 8px)}}
+#sysPanel .scroll{padding:4px 16px calc(16px + var(--sab))}
+.sys-row{display:flex;align-items:center;gap:12px;min-height:56px}
+.sys-row .ic{width:22px;height:22px;color:var(--muted);flex:none}
+.sys-row input[type=range]{flex:1}
+.sys-val{min-width:44px;text-align:right;font-variant-numeric:tabular-nums;font-weight:750;color:var(--accent);font-size:13.5px}
+.sys-mute{width:44px;height:44px;border-radius:14px;background:rgba(255,255,255,.07);flex:none}
+.sys-uns{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);padding:0 2px 10px}
+#sysBriUn[hidden]{display:none}
+.sys-uns .ic{width:15px;height:15px;flex:none}
+.sys-h{font-size:11.5px;font-weight:750;letter-spacing:.9px;text-transform:uppercase;color:var(--muted);padding:8px 4px 8px}
+.sys-grid{display:grid;gap:8px}
+.sys-grid.m5{grid-template-columns:repeat(5,1fr)}
+.sysbtn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;min-height:54px;
+  border-radius:15px;background:rgba(255,255,255,.06);border:1px solid var(--stroke);color:var(--text);
+  font-size:10.5px;font-weight:700;letter-spacing:.2px}
+.sysbtn .ic{width:21px;height:21px}
+.sysbtn:active,.sysbtn.down{background:var(--accent-a);color:var(--accent);transform:scale(.97)}
+.sys-row.off,.sys-row.off .ic{opacity:.45}
+.sys-row.off input[type=range],.sys-row.off .sys-mute{pointer-events:none}
 
 /* pause + toast + start */
 #pause{position:fixed;inset:0;z-index:90;display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:rgba(5,7,10,.7);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
@@ -565,15 +608,17 @@ textarea.txt{font-size:16px;min-height:104px}
   #settings::before,#editor::before{content:"";position:absolute;top:7px;left:50%;width:38px;height:4px;margin-left:-19px;border-radius:3px;background:rgba(255,255,255,.22);pointer-events:none}
   .sheet-h{padding-top:20px}
   #kb{left:max(var(--sal),8px);right:max(var(--sar),8px);top:calc(var(--sat) + var(--hud-h) + 6px)}
+  #clip{left:max(var(--sal),8px);right:max(var(--sar),8px);top:calc(var(--sat) + var(--hud-h) + 6px)}
 }
 @media (orientation:landscape){
   #settings{top:calc(var(--sat) + 8px);bottom:calc(var(--iy) + 2px);right:calc(max(var(--sar),12px) + 4px);width:min(420px,52vw);transform:translate3d(40px,0,0)}
   #editor{top:calc(var(--sat) + var(--hud-h) + 10px);bottom:calc(var(--iy) + 2px);right:calc(max(var(--sar),12px) + 4px);width:min(340px,46vw);transform:translate3d(40px,0,0)}
   #editor.left{right:auto;left:calc(var(--ix) + 4px);transform:translate3d(-40px,0,0)}
   #kb{left:calc(var(--ix) + 4px);right:calc(max(var(--sar),12px) + 4px);top:calc(var(--sat) + 6px)}
+  #clip{left:calc(var(--ix) + 4px);right:calc(max(var(--sar),12px) + 4px);top:calc(var(--sat) + 6px)}
   .sheet-h{min-height:52px;padding-top:12px}
 }
-#settings.open,#editor.open,#kb.open{transform:none !important}
+#settings.open,#editor.open,#kb.open,#clip.open{transform:none !important}
 
 /* ---------- Radial action wheel ---------- */
 #radialOverlay{background:rgba(6,8,13,.45);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
@@ -736,6 +781,16 @@ body:not(.editing) #editMenu{display:none}
   <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20.5 12a8.5 8.5 0 1 1-2.6-6.1"/><path d="M20.5 3.5v6h-6"/></symbol>
   <symbol id="i-qr" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.2"/><rect x="14" y="3" width="7" height="7" rx="1.2"/><rect x="3" y="14" width="7" height="7" rx="1.2"/><path d="M6.5 6.5h.01M17.5 6.5h.01M6.5 17.5h.01M14 14h3v3h-3zM19 14v2M14 20h3M20 18v3h-2"/></symbol>
   <symbol id="i-radial" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/><path d="M12 3v6M12 15v6M4.2 7.5l5.2 3M14.6 13.5l5.2 3M19.8 7.5l-5.2 3M9.4 13.5l-5.2 3"/></symbol>
+  <symbol id="i-clip" viewBox="0 0 24 24"><rect x="5" y="4.5" width="14" height="17" rx="2.6"/><rect x="9" y="2.6" width="6" height="4.2" rx="1.4"/></symbol>
+  <symbol id="i-remote" viewBox="0 0 24 24"><rect x="8" y="2.8" width="8" height="18.4" rx="3.2"/><circle cx="12" cy="8" r="1.7"/><path d="M10.2 13.6h3.6M10.2 17h3.6"/></symbol>
+  <symbol id="i-vol" viewBox="0 0 24 24"><path d="M4 9.3v5.4h3.2l4.3 3.7V5.6L7.2 9.3H4z"/><path d="M15.2 9a4.3 4.3 0 0 1 0 6M17.8 6.6a7.8 7.8 0 0 1 0 10.8"/></symbol>
+  <symbol id="i-volx" viewBox="0 0 24 24"><path d="M4 9.3v5.4h3.2l4.3 3.7V5.6L7.2 9.3H4z"/><path d="M15.5 9.5l5 5M20.5 9.5l-5 5"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M18.5 5.5l-1.7 1.7M7.2 16.8l-1.7 1.7"/></symbol>
+  <symbol id="i-prev" viewBox="0 0 24 24"><path d="M6.8 5.5v13" stroke-width="2.4"/><path d="M18.5 6.3v11.4L9.5 12z" fill="currentColor" stroke-width="1.2"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="M17.2 5.5v13" stroke-width="2.4"/><path d="M5.5 6.3v11.4L14.5 12z" fill="currentColor" stroke-width="1.2"/></symbol>
+  <symbol id="i-back10" viewBox="0 0 24 24"><path d="M12 5.6a6.8 6.8 0 1 0 6.8 6.8"/><path d="M15.5 2.3 12 5.6l3.5 3.3"/><text x="12" y="14.9" text-anchor="middle" font-size="7" font-weight="800" fill="currentColor" stroke="none">10</text></symbol>
+  <symbol id="i-fwd10" viewBox="0 0 24 24"><path d="M12 5.6a6.8 6.8 0 1 1-6.8 6.8"/><path d="M8.5 2.3 12 5.6 8.5 8.9"/><text x="12" y="14.9" text-anchor="middle" font-size="7" font-weight="800" fill="currentColor" stroke="none">10</text></symbol>
+  <symbol id="i-playpause" viewBox="0 0 24 24"><path d="M6 5.5v13M11.2 5.5v13" stroke-width="2.4"/><path d="M15 5.5l6 6.5-6 6.5z" fill="currentColor" stroke-width="1.2"/></symbol>
 </defs></svg>
 
 <div id="app">
@@ -760,6 +815,7 @@ body:not(.editing) #editMenu{display:none}
         <div class="desk-tabs">
           <div class="seg" id="deskTabs"></div>
           <button class="kbbtn" id="kbOpen"><svg class="ic"><use href="#i-kb"/></svg>Type</button>
+          <button class="kbbtn" id="clipOpen"><svg class="ic"><use href="#i-clip"/></svg><span class="lbl">Clipboard</span></button>
         </div>
         <div class="keys" id="deskKeys"></div>
       </div>
@@ -793,6 +849,7 @@ body:not(.editing) #editMenu{display:none}
     <button class="ibtn" id="driveBtn" aria-label="Drive mode"><svg class="ic"><use href="#i-wheel"/></svg></button>
     <button class="ibtn" id="canvasBtn" aria-label="Canvas mode"><svg class="ic"><use href="#i-pen"/></svg></button>
     <button class="ibtn" id="radialBtn" aria-label="Radial wheel"><svg class="ic"><use href="#i-radial"/></svg></button>
+    <button class="ibtn" id="sysBtn" aria-label="System controls"><svg class="ic"><use href="#i-remote"/></svg></button>
     <button class="ibtn" id="gyroBtn" aria-label="Toggle gyro"><svg class="ic"><use href="#i-gyro"/></svg></button>
     <button class="ibtn" id="pauseBtn" aria-label="Pause"><svg class="ic"><use href="#i-pause"/></svg></button>
     <button class="ibtn" id="menuBtn" aria-label="Settings"><svg class="ic"><use href="#i-sliders"/></svg></button>
@@ -866,10 +923,48 @@ body:not(.editing) #editMenu{display:none}
 
   <!-- Typing -->
   <aside class="sheet" id="kb" aria-label="Keyboard">
-    <div class="cap"><span><b>Type to PC</b> — characters are sent live</span><div style="display:flex;gap:6px"><button class="chip" id="kbPaste">Paste</button><button class="chip" id="kbClose">Done</button></div></div>
-    <input class="txt" id="kbInput" placeholder="Tap and start typing…" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="send">
+    <div class="cap"><span><b>Type to PC</b></span><div style="display:flex;gap:6px"><button class="chip" id="kbPaste">Paste</button><button class="chip" id="kbClear">Clear</button><button class="chip" id="kbClose">Done</button></div></div>
+    <textarea class="txt" id="kbInput" rows="2" placeholder="Type here — the box shows what the PC receives…" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="send"></textarea>
     <div class="quick" id="kbQuick"></div>
   </aside>
+
+  <!-- Universal clipboard: this phone's clipboard -> the PC's clipboard -->
+  <aside class="sheet" id="clip" aria-label="Clipboard">
+    <div class="sheet-h"><h2>Clipboard</h2><button class="ibtn" id="clipClose" aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button></div>
+    <div class="clip-body">
+      <div class="cap"><span>Copies this phone's clipboard to the PC — paste there with <b>Ctrl + V</b></span></div>
+      <button class="cta" id="clipSend">Send to PC</button>
+      <div class="clip-note" id="clipNote"></div>
+      <div class="cap"><span>iOS blocked the automatic read? Paste into the box and send it yourself:</span></div>
+      <textarea class="txt" id="clipText" rows="3" placeholder="Long-press, choose Paste, then Send" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="send"></textarea>
+      <button class="chip pri" id="clipSendText"><svg class="ic"><use href="#i-check"/></svg>Send</button>
+    </div>
+  </aside>
+
+  <!-- System control panel: a small remote over the current mode.
+       Volume, mute and media reuse the existing Desktop shortcuts'
+       combo() path; brightness is the only new PC-side capability. -->
+  <div id="sysOverlay" aria-hidden="true">
+    <aside class="sheet" id="sysPanel" role="dialog" aria-label="System control panel">
+      <div class="sheet-h"><h2>System</h2><button class="ibtn" id="sysClose" aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button></div>
+      <div class="scroll">
+        <div class="sys-row" id="sysVolRow">
+          <svg class="ic"><use href="#i-vol"/></svg>
+          <input type="range" id="sysVol" min="0" max="100" step="2" value="50" aria-label="PC volume">
+          <span class="sys-val" id="sysVolV">50%</span>
+          <button class="ibtn sys-mute" id="sysMute" aria-label="Mute or unmute the PC"><svg class="ic"><use href="#i-volx"/></svg></button>
+        </div>
+        <div class="sys-row" id="sysBriRow">
+          <svg class="ic"><use href="#i-sun"/></svg>
+          <input type="range" id="sysBri" min="0" max="100" step="1" value="50" aria-label="PC screen brightness">
+          <span class="sys-val" id="sysBriV">—</span>
+        </div>
+        <div class="sys-uns" id="sysBriUn" hidden><svg class="ic"><use href="#i-sun"/></svg><span>This display doesn’t support brightness control</span></div>
+        <div class="sys-h">Media</div>
+        <div class="sys-grid m5" id="sysMediaGrid"></div>
+      </div>
+    </aside>
+  </div>
 
   <div id="pause"><button class="cta" id="resumeBtn">Resume</button><p>Input is paused — nothing is sent to your PC</p></div>
   <div id="radialOverlay" aria-hidden="true"><div id="radialWheel"><svg id="radialSvg" viewBox="-136 -136 272 272"></svg></div></div>
@@ -954,6 +1049,8 @@ const DEF = {
   touchLook: true, touchSens: 1.8, lookArea: 'right', lookOut: 'mouse', rsGain: 1,
   floatStick: false, autoSprint: true, btnScale: 1, haptics: true,
   padSpeed: 1.4, padAccel: true, tapClick: true, natScroll: true, scrollSpeed: 1, bgPad: true,
+  sys3Tap: false,
+  sysVol: 50,   // panel volume estimate: Desk volume keys are relative (2% steps), so the phone tracks its own best guess
   coop: false,
   keepAwake: true, showPing: true,
   drive: { steerMode: 'tilt', steerSens: 1, steerDz: 0.12, steerSmooth: 0.15, steerInv: false, steerRange: 35, forceLandscape: true },
@@ -1169,6 +1266,7 @@ const slidePointers = new Map();  // pointerId -> { apply, fromEvent }
 const stickPointers = new Map();  // pointerId -> update(e)
 const dpadPointers = new Map();   // pointerId -> update(e)
 const padResets = [];
+const kbKeyStops = [];     // release callbacks for held typing-sheet quick-keys
 const held = new Map();   // elId -> { b, el, latched }
 
 const getOrient = () => {
@@ -1346,6 +1444,7 @@ function connectWS() {
           wsState = 'live'; renderStatus(); startPing();
           send({ t: 'cfg', coop: !!S.coop });
           if (paused) send({ t: 'p', p: true });
+          if (typeof sysRefresh === 'function' && sysOpen) sysRefresh();   // panel open across a reconnect: resync
           if (m.ar) { pcAspect = m.ar; if (typeof updateCanvasBox === 'function') updateCanvasBox(); }
           if (typeof m.slot === 'number') {
             playerSlot = m.slot;
@@ -1370,12 +1469,30 @@ function connectWS() {
           }
         } catch (e) {}
       }
+      else if (m.t === 'clip_ack') {
+        // PC clipboard result: close the sheet on success, explain on failure.
+        clearTimeout(clipTimer); clipTimer = null;
+        if (m.ok) {
+          haptic();
+          toast('On the PC clipboard ✓ — Ctrl + V to paste');
+          clipManual.value = '';
+          closeClip();
+        } else {
+          const why = m.e === 'too_large' ? 'text too long' : m.e === 'empty' ? 'nothing to send' : 'write failed';
+          clipNoteSay('PC could not take it: ' + why, true);
+          toast('Clipboard send failed (' + why + ')', 2600);
+        }
+      }
+      else if (m.t === 'sysstate') { if (typeof sysApplyState === 'function') sysApplyState(m); }
+      else if (m.t === 'sysack') { if (typeof sysApplyAck === 'function') sysApplyAck(m); }
     } catch (e) {}
   };
   sock.onclose = ev => {
     if (ws !== sock) return;
     releaseOnLifecycle(); // release held buttons / turbo timers (socket already closed)
     stopPing(); wsState = 'off'; rtt = null; renderStatus();
+    // A clipboard send that never got its ack: tell the user, don't hang on "Sending…".
+    if (clipTimer) { clearTimeout(clipTimer); clipTimer = null; if (clipOpenState) clipNoteSay('Connection lost — not sent', true); }
     if (ev.code === 4001) {
       // The saved device token was rejected (revoked on the PC, or a fresh
       // install): drop it and fall back to the PIN / QR pairing screen.
@@ -1738,6 +1855,7 @@ function releaseAll() {
   holdGyro = 0; clutch = 0; recenterHeld = 0; touchHeld = 0;
   if (lookReset) lookReset();
   padResets.forEach(fn => fn());
+  kbKeyStops.forEach(fn => fn());   // stop repeats + release held quick-keys
   slidePointers.clear(); stickPointers.clear(); dpadPointers.clear(); sliderSteerHeld = false;
   if (sprinting) { sprinting = false; sendB('LS', false); }
   send({ t: 's', x: 0, y: 0 }); send({ t: 'rs', x: 0, y: 0 }); rsSent = false;
@@ -2082,7 +2200,12 @@ function attachPad(surf, hintEl, background) {
     else if (!moved && dt < 260 && S.tapClick && e.type === 'pointerup') {
       if (maxN === 1) { click('left'); lastTap = performance.now(); }
       else if (maxN === 2) click('right');
-      else if (maxN >= 3) click('middle');
+      else if (maxN >= 3) {
+        // Optional system-panel trigger: opt-in, and never on a co-op pad
+        // (that stays a pure controller). Off keeps the middle-click tap.
+        if (S.sys3Tap && !S.coop) { openSysPanel(); haptic(); }
+        else click('middle');
+      }
     }
     maxN = 0; gMode = null;
   };
@@ -2535,11 +2658,13 @@ function openKb() { if (kbSheet.classList.contains('open')) return; releaseAll()
 function closeKb() { if (!kbSheet.classList.contains('open')) return; kbSheet.classList.remove('open'); document.body.classList.remove('kb-open'); kbInput.blur(); uiOpen = Math.max(0, uiOpen - 1); }
 $('kbOpen').addEventListener('click', openKb);
 $('kbClose').addEventListener('click', closeKb);
+$('kbClear').addEventListener('click', () => { kbInput.value = ''; try { kbInput.focus(); } catch (e) {} haptic(); });
 $('kbPaste').addEventListener('click', async () => {
   try {
     const txt = await navigator.clipboard.readText();
     if (!txt) { toast('Clipboard is empty'); return; }
     for (let i = 0; i < txt.length; i += 1800) send({ t: 'txt', s: txt.slice(i, i + 1800) });
+    kbInput.value += txt;   // echo box: keep it in sync with what the PC received
     toast('Sent clipboard to PC ✓');
   } catch (e) {
     toast('Clipboard blocked — paste into the box below', 2400);
@@ -2547,21 +2672,304 @@ $('kbPaste').addEventListener('click', async () => {
   }
 });
 kbInput.addEventListener('beforeinput', e => {
+  // Live echo: the native edit lands in the box itself (cursor, selection and
+  // iOS hold-backspace repeat all work) and is mirrored to the PC here.
   const t = e.inputType;
   if (t === 'insertText' && e.data) send({ t: 'txt', s: e.data });
-  else if (t === 'insertFromPaste' && e.data) send({ t: 'txt', s: e.data });
+  else if (t === 'insertFromPaste' || t === 'insertFromDictation') {
+    let d = e.data || '';
+    if (!d && e.dataTransfer) { try { d = e.dataTransfer.getData('text') || ''; } catch (err) {} }
+    if (d) send({ t: 'txt', s: d });
+  }
   else if (t === 'deleteContentBackward') combo([0x08]);
+  else if (t === 'deleteContentForward') combo([0x2E]);
+  else if (t === 'deleteWordBackward') combo([0x11, 0x08]);
   else if (t === 'insertLineBreak' || t === 'insertParagraph') combo([0x0D]);
-  e.preventDefault();
 });
+// Hardware keyboards only: Tab is intercepted (it would move focus away);
+// arrows also nudge the PC caret while the box caret moves natively.
+// Backspace / Enter / Delete are deliberately NOT handled here - the native
+// edit in the echo box fires beforeinput for them, including hold-repeat.
 kbInput.addEventListener('keydown', e => {
-  if (e.key === 'Backspace') { combo([0x08]); e.preventDefault(); }
-  else if (e.key === 'Enter') { combo([0x0D]); e.preventDefault(); }
-  else if (e.key === 'Tab') { combo([0x09]); e.preventDefault(); }
+  if (e.key === 'Tab') { combo([0x09]); e.preventDefault(); }
+  else if (e.key === 'ArrowLeft') combo([0x25]);
+  else if (e.key === 'ArrowUp') combo([0x26]);
+  else if (e.key === 'ArrowDown') combo([0x28]);
+  else if (e.key === 'ArrowRight') combo([0x27]);
 });
+// Hold-to-repeat quick keys - proper key-down/key-up, not repeated taps:
+// one key-down on press, re-downs every KEY_REPEAT_RATE ms after
+// KEY_REPEAT_DELAY (exactly what hardware auto-repeat looks like to apps),
+// one key-up on release / touch-cancel / slide-off / pause / blur /
+// disconnect (kbKeyStops via releaseAll). The PC also force-releases held
+// keys if the phone ever dies mid-hold.
+const KEY_REPEAT_DELAY = 450;   // ms held before auto-repeat starts
+const KEY_REPEAT_RATE = 35;     // ms between repeats
+const KB_HOLD_KEYS = { 0x25: 1, 0x26: 1, 0x28: 1, 0x27: 1, 0x08: 1, 0x2E: 1 };
+function bindHoldKey(btn, vk) {
+  let t1 = null, t2 = null, pid = null, down = false, sy = 0;
+  const fire = () => send({ t: 'key', vk, d: true });
+  const stop = () => {
+    clearTimeout(t1); clearInterval(t2); t1 = t2 = null;
+    if (down) { send({ t: 'key', vk, d: false }); down = false; }
+    btn.classList.remove('down'); pid = null;
+  };
+  kbKeyStops.push(stop);
+  btn.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    if (paused) return;
+    pid = e.pointerId; sy = e.clientY;
+    btn.classList.add('down'); haptic();
+    down = true;
+    fire();  // first press lands immediately
+    t1 = setTimeout(() => { t2 = setInterval(fire, KEY_REPEAT_RATE); }, KEY_REPEAT_DELAY);
+  });
+  btn.addEventListener('pointermove', e => { if (pid === e.pointerId && Math.abs(e.clientY - sy) > 12) stop(); });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => btn.addEventListener(ev, stop));
+}
 [['Esc',[0x1B]],['Tab',[9]],['←',[0x25]],['↑',[0x26]],['↓',[0x28]],['→',[0x27]],['↵',[0x0D]],['⌫',[0x08]]].forEach(([n, v]) => {
-  const b = document.createElement('button'); b.textContent = n; b.addEventListener('pointerdown', e => { e.preventDefault(); combo(v); haptic(); });
+  const b = document.createElement('button'); b.textContent = n;
+  if (KB_HOLD_KEYS[v[0]]) bindHoldKey(b, v[0]);
+  else b.addEventListener('pointerdown', e => { e.preventDefault(); combo(v); haptic(); });
   $('kbQuick').appendChild(b);
+});
+// Forward-delete is not in the classic row above - same hold-repeat behaviour.
+(function () { const d = document.createElement('button'); d.textContent = 'Del'; bindHoldKey(d, 0x2E); $('kbQuick').appendChild(d); })();
+
+/* ================================================================
+   Universal clipboard — this phone's clipboard to the PC's clipboard
+   iOS note: navigator.clipboard.readText() needs a secure page (HTTPS)
+   plus this user tap, and iOS may still refuse (permission prompt
+   denied, image-only clipboard, plain-HTTP server). The manual box in
+   the sheet is the fallback that always works.
+================================================================ */
+const CLIP_MAX_CHARS = 100000;   // keep in sync with MAX_CLIPBOARD_CHARS in server.py
+const clipSheet = $('clip'), clipNoteEl = $('clipNote'), clipManual = $('clipText');
+let clipOpenState = false, clipTimer = null;
+function clipNoteSay(msg, bad) { clipNoteEl.textContent = msg || ''; clipNoteEl.classList.toggle('bad', !!bad); }
+function openClip() {
+  if (clipOpenState) return;
+  releaseAll();
+  clipOpenState = true; uiOpen++;
+  clipNoteSay('');
+  clipSheet.classList.add('open');
+  document.body.classList.add('clip-open');
+}
+function closeClip() {
+  if (!clipOpenState) return;
+  clipOpenState = false; uiOpen = Math.max(0, uiOpen - 1);
+  clearTimeout(clipTimer); clipTimer = null;
+  clipSheet.classList.remove('open');
+  document.body.classList.remove('clip-open');
+  clipManual.blur();
+}
+function sendClipText(text) {
+  const s = String(text == null ? '' : text);
+  if (!s.length) { clipNoteSay('Nothing to send', true); return; }
+  if (S.coop) { clipNoteSay('Co-op pads cannot change the PC clipboard', true); return; }
+  if (wsState !== 'live') { clipNoteSay('Not connected to the PC', true); toast('Not connected to PC'); return; }
+  const out = s.length > CLIP_MAX_CHARS ? s.slice(0, CLIP_MAX_CHARS) : s;
+  clipNoteSay(out.length < s.length ? 'Trimmed to the first ' + CLIP_MAX_CHARS.toLocaleString() + ' characters' : 'Sending…', out.length < s.length);
+  // Direct ws.send (not send()): a clipboard payload must never be dropped
+  // by the backpressure guard that trims stale gyro/touchpad frames.
+  try { ws.send(JSON.stringify({ t: 'clip', s: out })); }
+  catch (e) { clipNoteSay('Not connected to the PC', true); return; }
+  clearTimeout(clipTimer);
+  clipTimer = setTimeout(() => clipNoteSay('No answer from the PC — check the connection', true), 4000);
+}
+async function clipSendTap() {
+  haptic();
+  if (S.coop) { clipNoteSay('Co-op pads cannot change the PC clipboard', true); return; }
+  if (wsState !== 'live') { clipNoteSay('Not connected to the PC', true); toast('Not connected to PC'); return; }
+  let txt = null, denied = false;
+  try {
+    if (navigator.clipboard && typeof navigator.clipboard.readText === 'function') txt = await navigator.clipboard.readText();
+  } catch (e) { denied = true; }
+  if (typeof txt === 'string' && txt.length) { sendClipText(txt); return; }
+  // Read unavailable/denied/empty: fall back to the manual paste box.
+  clipNoteSay(txt === '' ? 'Phone clipboard looks empty — paste below instead'
+                          : 'Clipboard read ' + (denied ? 'denied' : 'unavailable') + ' — paste below instead', true);
+  toast('Clipboard blocked — paste into the box below', 2400);
+  try { clipManual.focus(); } catch (e) {}
+}
+$('clipOpen').addEventListener('click', () => { openClip(); haptic(); });
+$('clipClose').addEventListener('click', () => { closeClip(); haptic(); });
+$('clipSend').addEventListener('click', clipSendTap);
+$('clipSendText').addEventListener('click', () => { haptic(); sendClipText(clipManual.value); });
+clipManual.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); haptic(); sendClipText(clipManual.value); }
+});
+
+/* ================================================================
+   System control panel — a small remote floating over the current
+   mode (like the radial wheel: pure overlay, nothing behind it is
+   reset and the authenticated socket is never touched).
+   Reuse-first: volume, mute and media go through the SAME combo()
+   path as the Desk shortcuts (VK volume/mute/media keys), so there
+   is no second backend for them; the volume slider simply feeds the
+   same key steps the Desk 'Vol +/-' keys send when held. Brightness
+   ("sys"/"sysbright") is the only new PC-side capability. Co-op
+   phones never see the panel; they are controllers only.
+=============================================================== */
+// The exact VKs the panel shares with Desk mode: DESK.Media for
+// volup/voldown/mute and the three media keys, DESK.Keys for the seek
+// arrows - kept here so the panel provably fires the same chords as the
+// Desktop controls.
+const SYS_VK = { up: 0xAF, down: 0xAE, mute: 0xAD, prev: 0xB1, play: 0xB3, next: 0xB0, left: 0x25, right: 0x27 };
+const SYS_POLL_MS = 2000;     // brightness resync while the panel is open
+const SYS_VOL_STEP_MS = 55;   // the Desk keys' hold-to-repeat cadence
+const sysOv = $('sysOverlay'), sysSheet = $('sysPanel');
+let sysOpen = false, sysPollT = null;
+let sysBriDrag = false, sysBriSent = null, sysBriBad = false, sysBriDirty = false;
+let sysVolApplied = null, sysVolT = null;   // estimate already stepped to the PC
+
+// Brightness throttle: leading-edge + trailing, so the first move of a
+// drag lands on the wire immediately, everything inside the gap coalesces
+// into one trailing send and the release always flushes the final value.
+function makeSysThrottle(gapMs) {
+  let last = 0, timer = null, cur = null;
+  const fire = fn => { clearTimeout(timer); timer = null; if (cur != null) { fn(cur); last = performance.now(); cur = null; } };
+  return {
+    step(v, fn) {
+      cur = v;
+      const wait = gapMs - (performance.now() - last);
+      if (wait <= 0) fire(fn);
+      else if (timer == null) timer = setTimeout(() => fire(fn), wait);
+    },
+    final(v, fn) { cur = v; clearTimeout(timer); timer = null; fire(fn); },
+  };
+}
+const sysBriTh = makeSysThrottle(300);
+const sysSendBri = v => { if (v !== sysBriSent) { sysBriSent = v; send({ t: 'sysbright', v }); } };
+
+function sysMarkRow(rowId, noteId, bad) {
+  $(rowId).classList.toggle('off', !!bad);
+  $(noteId).hidden = !bad;
+}
+function sysSetSlider(inpId, valId, v) {
+  const inp = $(inpId); inp.value = v; setPct(inp); $(valId).textContent = v + '%';
+}
+
+function sysApplyState(m) {
+  if (!sysOpen) return;   // a poll answer that landed after closing: ignore
+  const briOk = typeof m.bri === 'number';
+  sysBriBad = !briOk;
+  sysMarkRow('sysBriRow', 'sysBriUn', !briOk);
+  if (briOk && !sysBriDrag) { sysSetSlider('sysBri', 'sysBriV', m.bri); if (+$('sysBri').value === m.bri) sysBriDirty = false; }
+}
+
+function sysApplyAck(m) {
+  if (!sysOpen) return;
+  if (m.e === 'coop') { toast('Co-op pads cannot control the PC'); closeSysPanel(); return; }
+  if (m.k !== 'bright') return;
+  if (m.ok && typeof m.bri === 'number') {
+    sysBriSent = m.bri;
+    if (!sysBriDrag) { sysSetSlider('sysBri', 'sysBriV', m.bri); if (+$('sysBri').value === m.bri) sysBriDirty = false; }
+  } else if (m.e !== 'bad_value' && !sysBriBad) {
+    sysBriBad = true; sysMarkRow('sysBriRow', 'sysBriUn', true);
+  }
+}
+
+function sysRefresh() { if (sysOpen && wsState === 'live') send({ t: 'sys' }); }
+
+function openSysPanel() {
+  if (sysOpen || S.coop || !started) return;
+  sysOpen = true; uiOpen++;
+  sysOv.classList.add('show'); sysOv.setAttribute('aria-hidden', 'false');
+  sysSheet.classList.add('open');
+  // Volume is driven through the existing (relative) Desk keys, so the
+  // slider shows the phone's own estimate, remembered between sessions.
+  sysVolApplied = clamp(Math.round(((typeof S.sysVol === 'number' ? S.sysVol : 50)) / 2) * 2, 0, 100);
+  sysSetSlider('sysVol', 'sysVolV', sysVolApplied);
+  sysRefresh();
+  sysPollT = setInterval(sysRefresh, SYS_POLL_MS);   // pick up brightness changed at the PC
+}
+function closeSysPanel() {
+  if (!sysOpen) return;
+  sysOpen = false; uiOpen = Math.max(0, uiOpen - 1);
+  clearInterval(sysPollT); sysPollT = null;
+  clearInterval(sysVolT); sysVolT = null;             // like releasing the Vol key early
+  sysBriDrag = false;
+  // Remember only what was actually stepped out, and flush a brightness
+  // drag the user actually made, so closing can never push a phantom value.
+  if (sysVolApplied != null && S.sysVol !== sysVolApplied) { S.sysVol = sysVolApplied; saveS(); }
+  if (!sysBriBad && sysBriDirty) sysBriTh.final(+$('sysBri').value, sysSendBri);
+  sysOv.classList.remove('show'); sysOv.setAttribute('aria-hidden', 'true');
+  sysSheet.classList.remove('open');
+}
+
+$('sysBtn').addEventListener('click', () => { openSysPanel(); haptic(); });
+$('sysClose').addEventListener('click', () => { closeSysPanel(); haptic(); });
+sysOv.addEventListener('pointerdown', e => { if (e.target === sysOv) closeSysPanel(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && sysOpen) closeSysPanel(); });
+
+// Volume slider -> existing Desk key steps. Windows steps master volume
+// 2% per VK_VOLUME_UP/DOWN press, so the slider uses the same grid and
+// the drain sends one combo() press per step at exactly the cadence the
+// Desk 'Vol +/-' buttons use when held. Releasing the slider lets the
+// drain settle to the chosen value, like a ramp; closing stops it.
+const sysVolInp = $('sysVol'), sysBriInp = $('sysBri');
+function sysVolStep() {
+  const target = +sysVolInp.value;
+  const diff = target - sysVolApplied;
+  if (!diff) { clearInterval(sysVolT); sysVolT = null; return; }
+  combo(diff > 0 ? [SYS_VK.up] : [SYS_VK.down]);   // the existing Desktop volume path
+  sysVolApplied += diff > 0 ? 2 : -2;
+}
+sysVolInp.addEventListener('input', () => {
+  setPct(sysVolInp); $('sysVolV').textContent = sysVolInp.value + '%';
+  if (sysVolT == null) sysVolT = setInterval(sysVolStep, SYS_VOL_STEP_MS);
+});
+
+// Brightness: local UI always moves instantly; only the wire is throttled.
+// While a finger is down, incoming state is ignored so an external change
+// can never yank the thumb out from under the user.
+sysBriInp.addEventListener('pointerdown', () => { sysBriDrag = true; });
+sysBriInp.addEventListener('input', () => {
+  setPct(sysBriInp); $('sysBriV').textContent = sysBriInp.value + '%';
+  sysBriDirty = true;
+  sysBriTh.step(+sysBriInp.value, sysSendBri);
+});
+sysBriInp.addEventListener('change', () => { sysBriDrag = false; sysBriTh.final(+sysBriInp.value, sysSendBri); });
+['pointerup', 'pointercancel'].forEach(ev => sysBriInp.addEventListener(ev, () => {
+  if (!sysBriDrag) return;
+  sysBriDrag = false; sysBriTh.final(+sysBriInp.value, sysSendBri);
+}));
+
+// Mute, media and seek buttons: the same interaction a Desk shortcut key
+// uses - one combo() chord on tap, nothing while paused, no auto-repeat.
+// Seek buttons pass rep: hold-to-repeat exactly like the Desk arrow keys
+// (one chord at once, repeats every 55 ms after a 380 ms hold; sliding
+// off the button or lifting the finger cancels it).
+function sysKeyBtn(b, vks, rep) {
+  let t1 = null, t2 = null, pid = null, sy = 0;
+  const stop = () => { clearTimeout(t1); clearInterval(t2); t1 = t2 = null; b.classList.remove('down'); };
+  b.addEventListener('pointerdown', e => {
+    if (paused) return;
+    pid = e.pointerId; sy = e.clientY;
+    e.preventDefault(); b.classList.add('down'); haptic(); combo(vks);
+    if (rep) t1 = setTimeout(() => { t2 = setInterval(() => combo(vks), 55); }, 380);
+  });
+  b.addEventListener('pointermove', e => { if (pid === e.pointerId && Math.abs(e.clientY - sy) > 10) stop(); });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => b.addEventListener(ev, stop));
+}
+sysKeyBtn($('sysMute'), [SYS_VK.mute]);
+// One icon-only row: YouTube-style back-10 / forward-10 seek arrows around
+// the three media keys. Labels become tooltips + aria-labels only.
+const SYS_MEDIA = [
+  { vks: [SYS_VK.left], l: 'Back 10 seconds', ic: 'i-back10', rep: 1 },
+  { vks: [SYS_VK.prev], l: 'Previous', ic: 'i-prev' },
+  { vks: [SYS_VK.play], l: 'Play / Pause', ic: 'i-playpause' },
+  { vks: [SYS_VK.next], l: 'Next', ic: 'i-next' },
+  { vks: [SYS_VK.right], l: 'Forward 10 seconds', ic: 'i-fwd10', rep: 1 },
+];
+SYS_MEDIA.forEach(d => {
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = 'sysbtn';
+  b.title = d.l; b.setAttribute('aria-label', d.l);
+  b.innerHTML = `<svg class="ic"><use href="#${d.ic}"/></svg>`;
+  sysKeyBtn(b, d.vks, d.rep);
+  $('sysMediaGrid').appendChild(b);
 });
 
 /* ================================================================
@@ -3050,6 +3458,12 @@ const SCHEMA = {
       { t: 'btn', l: 'Reconnect', a: () => { try { ws && ws.close(); } catch (e) {} wsRetry = 0; connectWS(); toast('Reconnecting…'); } },
       { t: 'btn', l: 'Reload app', a: () => location.reload() },
       { t: 'btn', l: 'Reset view', s: 'Fixes accidental pinch-zoom', a: () => { closeSettings(); resetZoom(); } },
+    ] },
+    { h: 'System panel', items: [
+      { t: 'toggle', k: 'sys3Tap', l: 'Three-finger tap opens the panel', s: 'On the touchpad (Game, Pad, Desk, Drive) — replaces the three-finger middle-click tap. Canvas keeps three-finger redo.' },
+    ] },
+    { h: 'Universal clipboard', items: [
+      { t: 'btn', l: 'Send clipboard to PC', s: 'This phone’s clipboard becomes the PC’s clipboard — paste there with Ctrl + V', a: () => { closeSettings(); openClip(); } },
     ] },
     { h: 'Backup', items: [
       { t: 'btn', l: 'Export layouts & settings', s: 'Save a .json you can keep or move to another phone', a: () => exportBackup() },
