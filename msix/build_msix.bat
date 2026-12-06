@@ -1,6 +1,11 @@
 @echo off
 setlocal EnableExtensions
-cd /d "%~dp0"
+REM The script lives in msix\ but everything it touches is relative to the
+REM repository root (requirements.txt, zynk.spec, make_* scripts,
+REM msix\generate_assets.py, ...), so always switch there first - no
+REM matter where it was launched from (double-click, "Run as
+REM administrator" which starts in System32, or any other folder).
+cd /d "%~dp0.."
 title Zynk - Build Microsoft Store (MSIX) package
 
 REM Builds the Microsoft Store package without touching the regular
