@@ -20,23 +20,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # Linux targets (linux-x64 / linux-arm64) are paused for now. To
+        # re-enable, add back the ubuntu matrix entries with their deb_arch
+        # plus the "Package Linux (tar.gz + .deb)" step and the Linux lines
+        # in the artifact upload list.
         include:
           - os: windows-latest
             target: windows-x64
             arch: x64
-            deb_arch: ""
           - os: windows-11-arm
             target: windows-arm64
             arch: arm64
-            deb_arch: ""
-          - os: ubuntu-latest
-            target: linux-x64
-            arch: x64
-            deb_arch: amd64
-          - os: ubuntu-24.04-arm
-            target: linux-arm64
-            arch: arm64
-            deb_arch: arm64
     runs-on: ${{ matrix.os }}
 
     steps:
@@ -256,60 +250,6 @@ jobs:
           Copy-Item "README-EXE.txt" "portable\README.txt" -Force
           Compress-Archive -Path "portable\*" -DestinationPath "Zynk-$env:VERSION-${{ matrix.target }}-portable.zip" -Force
 
-      # ------------------------------------------------------------------ Linux
-      - name: Package Linux (tar.gz + .deb)
-        if: runner.os == 'Linux'
-        shell: bash
-        run: |
-          set -euo pipefail
-          VERSION="$VERSION"
-          TARGET="${{ matrix.target }}"
-          DEB_ARCH="${{ matrix.deb_arch }}"
-
-          tar -czf "Zynk-${VERSION}-${TARGET}.tar.gz" -C dist Zynk
-          tar -czf "Zynk-${VERSION}-${TARGET}-portable.tar.gz" -C dist-portable Zynk
-
-          rm -rf pkg
-          mkdir -p pkg/DEBIAN pkg/opt/zynk \
-            pkg/usr/share/applications \
-            pkg/usr/share/icons/hicolor/512x512/apps \
-            pkg/lib/udev/rules.d
-          cp -a dist/Zynk/. pkg/opt/zynk/
-          cp icons/icon-512.png pkg/usr/share/icons/hicolor/512x512/apps/zynk.png
-          printf 'KERNEL=="uinput", TAG+="uaccess"\n' > pkg/lib/udev/rules.d/50-zynk-uinput.rules
-          cat > pkg/DEBIAN/postinst <<'EOF'
-          #!/bin/sh
-          set -e
-          modprobe uinput 2>/dev/null || true
-          udevadm control --reload-rules 2>/dev/null || true
-          udevadm trigger --subsystem-match=misc --sysname-match=uinput 2>/dev/null || true
-          EOF
-          chmod 0755 pkg/DEBIAN/postinst
-          cat > pkg/usr/share/applications/zynk.desktop <<EOF
-          [Desktop Entry]
-          Name=Zynk
-          Comment=Phone gamepad receiver
-          Exec=/opt/zynk/Zynk
-          Icon=zynk
-          Terminal=false
-          Type=Application
-          Categories=Utility;
-          EOF
-          cat > pkg/DEBIAN/control <<EOF
-          Package: zynk
-          Version: ${VERSION}
-          Section: utils
-          Priority: optional
-          Architecture: ${DEB_ARCH}
-          Depends: libevdev2
-          Maintainer: Salim Shakir <salimshakir@users.noreply.github.com>
-          Description: Phone gamepad receiver
-           Turns a phone into a virtual Xbox controller, mouse, pen and keyboard.
-          EOF
-          # xz keeps the package installable on older dpkg (Ubuntu 22.04,
-          # Debian 11); dpkg-deb defaults to zstd on newer runners.
-          dpkg-deb -Zxz --build pkg "Zynk-${VERSION}-${TARGET}.deb"
-
       # ---------------------------------------------------------------- Upload
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
@@ -318,6 +258,4 @@ jobs:
           if-no-files-found: ignore
           path: |
             Zynk-*-windows-*.zip
-            Zynk-*-linux-*.tar.gz
-            Zynk-*-linux-*.deb
             dist/Zynk-Setup.exe

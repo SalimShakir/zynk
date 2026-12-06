@@ -1218,10 +1218,29 @@ let ws = null, wsTimer = null, wsRetry = 0, rtt = null, pingTimer = null, wsStat
 let playerSlot = null, slotFull = false, fullWarned = false;
 let connectionMode = 'local'; // 'local' | 'remote'
 let remoteIp = null;
-// Long-lived reconnect token from a previous pairing: lets the home-screen
-// PWA skip the PIN entirely. Wiped only when the PC rejects it (close 4001).
+// Long-lived reconnect token from a previous pairing. It is NOT used to skip
+// the pairing screen on launch (a fresh open always pairs again); it only
+// lets an already-started session keep reconnecting while the PC blinks,
+// and it is wiped when the PC rejects it (close 4001).
 let deviceToken = null;
 try { deviceToken = localStorage.getItem(K_TOK) || null; } catch (e) {}
+
+// --- Session lifecycle ---------------------------------------------------
+// A fresh app launch always opens on the pairing screen. The only thing
+// that may restore a just-paired session is a reload of the same browsing
+// session (refresh / QR ?pin= redirect): while a pairing is active the
+// heartbeat below keeps zynkAlive fresh in sessionStorage, which dies with
+// the app. iOS never fires unload on suspend/terminate, so nothing here
+// depends on it.
+const K_ALIVE = 'zynkAlive';
+const SESSION_GRACE_MS = 300000;   // backgrounded/stale for longer = new launch
+let aliveTimer = 0;
+function markSessionAlive() {
+  try { sessionStorage.setItem(K_ALIVE, String(Date.now())); } catch (e) {}
+  if (!aliveTimer) aliveTimer = setInterval(() => {
+    try { sessionStorage.setItem(K_ALIVE, String(Date.now())); } catch (e) {}
+  }, 10000);
+}
 function sanitizeRemoteHost(value) {
   // Accept "100.x.x.x", "https://100.x.x.x:8000/?pin=…", "host:8000", "[::1]:8000".
   let s = String(value || '').trim();
@@ -1262,6 +1281,20 @@ function showPair(err) {
   else $('pairErr').style.display = 'none';
   $('pair').style.display = 'flex';
   $('start').classList.add('hidden');
+}
+function resetToPair() {
+  // Fresh-launch reset (stale iOS resume): drop only the temporary
+  // connection/session state and show the pairing screen again. Saved
+  // settings, layouts, profiles and macros (localStorage gp2_*) are never
+  // touched here.
+  releaseOnLifecycle();
+  const sock = ws; ws = null;   // onclose() ignores sockets it no longer owns
+  clearTimeout(wsTimer); stopPing();
+  if (sock) { try { sock.close(); } catch (e) {} }
+  wsRetry = 0; wsState = 'off'; rtt = null; slotFull = false; fullWarned = false;
+  pairingPin = null; paired = false; started = false;
+  try { sessionStorage.removeItem('zynkPin'); } catch (e) {}
+  setWake(false); renderStatus(); showPair();
 }
 function connectWS() {
   clearTimeout(wsTimer);
@@ -3330,8 +3363,20 @@ if (window.visualViewport) {
 }
 window.addEventListener('resize', syncZoomReset);
 setTimeout(syncZoomReset, 250);
+let hiddenAt = 0;
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) { releaseAll(); } else { setWake(true); if (started) connectWS(); }
+  if (document.hidden) {
+    hiddenAt = Date.now();
+    releaseAll();
+  } else {
+    // iOS suspends a home-screen PWA (and may kill it later) without ever
+    // firing unload; on resume the previous screen is simply still there.
+    // Backgrounded for longer than SESSION_GRACE_MS counts as re-opening
+    // the app: fall back to the pairing screen. Brief switches keep the
+    // session and just reconnect, exactly as before.
+    if (hiddenAt && Date.now() - hiddenAt > SESSION_GRACE_MS) resetToPair();
+    else { setWake(true); if (started) connectWS(); }
+  }
 });
 window.addEventListener('pagehide', releaseAll);
 function onResize() {
@@ -3699,6 +3744,7 @@ $('pairOk').addEventListener('click', () => {
   }
   pairingPin = pin; paired = false;
   try { sessionStorage.setItem('zynkPin', pin); } catch (e) {}
+  markSessionAlive();   // a reload of this tab may restore the session
   $('pairErr').style.display = 'none';
   $('pair').style.display = 'none';
   $('start').classList.remove('hidden');
@@ -3715,31 +3761,37 @@ let savedPin = null;
 try {
   const urlPin = new URLSearchParams(location.search).get('pin');
   if (urlPin && /^\d{6}$/.test(urlPin.trim())) {
+    // QR scan / ?pin= link: this page load is the pairing flow completing.
     savedPin = urlPin.trim();
     sessionStorage.setItem('zynkPin', savedPin);
     history.replaceState(null, '', location.pathname + location.hash);
-  } else {
+  } else if (+sessionStorage.getItem(K_ALIVE) > Date.now() - SESSION_GRACE_MS) {
+    // Reload of the SAME browsing session (refresh): the heartbeat kept
+    // zynkAlive fresh, so a just-used PIN may restore the Start screen.
+    // A terminated-and-relaunched PWA has no sessionStorage (or only a
+    // stale heartbeat), so it always falls through to the pairing screen.
     savedPin = sessionStorage.getItem('zynkPin');
   }
 } catch (e) {}
 if (savedPin) {
   pairingPin = savedPin;
-  $('pair').style.display = 'none';
-  $('start').classList.remove('hidden');
-} else if (deviceToken) {
-  // Permanent home-screen reconnect: the saved device token authenticates
-  // over wss:// with no PIN. Only an explicit rejection (close 4001) sends
-  // this phone back to the PIN / QR screen.
-  pairingPin = null;
+  markSessionAlive();
   $('pair').style.display = 'none';
   $('start').classList.remove('hidden');
 } else {
+  // Fresh app launch: never auto-restore a previous pairing (the saved
+  // device token is deliberately NOT used here) — always open on the QR /
+  // PIN screen so a different PC can be paired next. Only temporary
+  // session state is dropped; user data in localStorage is untouched.
+  pairingPin = null; paired = false;
+  try { sessionStorage.removeItem('zynkPin'); } catch (e) {}
   $('pair').style.display = 'flex';
   $('start').classList.add('hidden');
 }
 // Restore saved remote IP (if any) so the user doesn't have to re-type it
+// (same-session reload only — a fresh launch starts from a clean pairing form)
 let savedRemoteIp = null;
-try { savedRemoteIp = sessionStorage.getItem('zynkRemoteIp'); } catch (e) {}
+try { savedRemoteIp = savedPin ? sessionStorage.getItem('zynkRemoteIp') : null; } catch (e) {}
 if (savedRemoteIp) {
   const clean = sanitizeRemoteHost(savedRemoteIp);
   if (clean && clean !== location.hostname) {
@@ -3755,10 +3807,11 @@ if (savedRemoteIp) {
   }
 }
 renderEls(); renderBar(); renderDesk(); renderCanvasTools(); renderStatus();
-// QR / saved-PIN launch, or a trusted home-screen PWA reconnect: connect
-// right away so the Start screen shows Ready (green) without waiting for a
-// tap on Start.
-if (savedPin || deviceToken) connectWS();
+// QR / saved-PIN launch into an existing session: connect right away so the
+// Start screen shows Ready (green) without waiting for a tap on Start.
+// A fresh launch stays on the pairing screen and connects only after the
+// user scans the QR code or enters the PIN.
+if (savedPin) connectWS();
 if (mode === 'canvas') requestAnimationFrame(updateCanvasBox);
 if (!(window.navigator.standalone || window.matchMedia('(display-mode: standalone)').matches || window.matchMedia('(display-mode: fullscreen)').matches)) $('startTip').hidden = false;
 requestAnimationFrame(flush);

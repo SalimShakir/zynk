@@ -81,13 +81,9 @@ function Get-AssetUrl {
     # Naming convention based on build.yml matrix targets:
     # windows-x64: Zynk-Setup.exe
     # windows-arm64: Zynk-{Version}-windows-arm64-portable.zip
-    # linux-x64: Zynk-{Version}-linux-x64.deb
-    # linux-arm64: Zynk-{Version}-linux-arm64.deb
     switch -regex ($PlatformTag) {
         "windows-x64" { "https://github.com/$Repo/releases/download/v$Version/Zynk-Setup.exe" }
         "windows-arm64" { "https://github.com/$Repo/releases/download/v$Version/Zynk-${Version}-windows-arm64-portable.zip" }
-        "linux-x64" { "https://github.com/$Repo/releases/download/v$Version/Zynk-${Version}-linux-x64.deb" }
-        "linux-arm64" { "https://github.com/$Repo/releases/download/v$Version/Zynk-${Version}-linux-arm64.deb" }
         default { "https://github.com/$Repo/releases/download/v$Version/$AssetName" }
     }
 }
@@ -125,37 +121,9 @@ if ($arm64Zip) {
     }
 }
 
-# Linux x64 .deb
-$linuxX64DebPattern = Join-Path $Root "dist\Zynk-*${Version}-linux-x64*.deb"
-$linuxX64Deb = Get-ChildItem -Path $Root\dist -Filter "Zynk-*${Version}-linux-x64*.deb" -ErrorAction SilentlyContinue
-if ($linuxX64Deb) {
-    $linuxX64Sha256 = Compute-Sha256 -Path $linuxX64Deb.FullName
-    $assets["linux-x64"] = @{
-        url = Get-AssetUrl -Version $Version -AssetName "Zynk-${Version}-linux-x64.deb" -PlatformTag "linux-x64"
-        sha256 = $linuxX64Sha256
-    }
-} else {
-    $assets["linux-x64"] = @{
-        url = Get-AssetUrl -Version $Version -AssetName "Zynk-${Version}-linux-x64.deb" -PlatformTag "linux-x64"
-        sha256 = ""
-    }
-}
-
-# Linux ARM64 .deb
-$linuxArm64DebPattern = Join-Path $Root "dist\Zynk-*${Version}-linux-arm64*.deb"
-$linuxArm64Deb = Get-ChildItem -Path $Root\dist -Filter "Zynk-*${Version}-linux-arm64*.deb" -ErrorAction SilentlyContinue
-if ($linuxArm64Deb) {
-    $linuxArm64Sha256 = Compute-Sha256 -Path $linuxArm64Deb.FullName
-    $assets["linux-arm64"] = @{
-        url = Get-AssetUrl -Version $Version -AssetName "Zynk-${Version}-linux-arm64.deb" -PlatformTag "linux-arm64"
-        sha256 = $linuxArm64Sha256
-    }
-} else {
-    $assets["linux-arm64"] = @{
-        url = Get-AssetUrl -Version $Version -AssetName "Zynk-${Version}-linux-arm64.deb" -PlatformTag "linux-arm64"
-        sha256 = ""
-    }
-}
+# Linux release builds are paused for now. To re-enable, restore the
+# linux-x64 / linux-arm64 asset blocks here (and the matrix entries in
+# .github/workflows/build.yml) so update.json lists the .deb files again.
 
 # --- Build the update.json manifest ---
 $assetJson = $assets | ConvertTo-Json -Depth 4 -Compress

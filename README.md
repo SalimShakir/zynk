@@ -17,15 +17,15 @@ Zynk runs a small HTTPS server on your PC. Open the pairing page on your phone, 
 | `Zynk-Setup.exe` | Windows x64. Recommended. Installs the app, driver (if missing), firewall rule, and shortcuts. |
 | `Zynk-Portable.zip` | Windows x64. No install. Unzip and run `Zynk.exe`. |
 | **Windows ARM64**: portable ZIP | No install. Unzip and run `Zynk.exe`. Full vgamepad support included. |
-| `Zynk.deb` | Linux x64/ARM64. Installs to `/opt/zynk` with the uinput udev rule. |
-| `Zynk-portable.tar.gz` | Linux x64/ARM64. No install. Extract and run `Zynk`. |
 
-> Full gamepad support on Windows (x64 & ARM64) and Linux. The current build is unsigned, so Windows SmartScreen may warn the first time. Click **More info → Run anyway**. See [SIGNING.md](SIGNING.md) if you want to sign your own builds.
+> Full gamepad support on Windows (x64 & ARM64). The current build is unsigned, so Windows SmartScreen may warn the first time. Click **More info → Run anyway**. See [SIGNING.md](SIGNING.md) if you want to sign your own builds.
 
-### Full gamepad support on Windows and Linux
+> Linux release builds are paused for now. Linux is still supported from source — see [BUILDING.md](BUILDING.md) for the build commands and uinput setup.
+
+### Full gamepad support on Windows
 
 - **Windows x64 & ARM64**: Full gamepad support via ViGEmBus (virtual Xbox 360 controller), plus keyboard/mouse/gyro pen input.
-- **Linux x64 & ARM64**: Full gamepad support (`uinput`) plus keyboard/mouse.
+- **Linux x64 & ARM64**: still fully supported when built from source (`uinput` plus keyboard/mouse); prebuilt packages are paused.
 
 See [BUILDING.md](BUILDING.md) for install notes:
 

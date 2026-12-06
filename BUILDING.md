@@ -8,10 +8,11 @@ GitHub-hosted runners and uploads one artifact per target.
 |---|---|---|
 | Windows x64 | `windows-latest` | `Zynk-Setup.exe`, portable ZIP, app ZIP |
 | Windows ARM64 | `windows-11-arm` | app ZIP, portable ZIP |
-| Linux x64 | `ubuntu-latest` | `.deb`, `.tar.gz`, portable `.tar.gz` |
-| Linux ARM64 | `ubuntu-24.04-arm` | `.deb`, `.tar.gz`, portable `.tar.gz` |
 | macOS Intel | `macos-15-intel` | `.dmg`, `.zip` |
 | macOS Apple Silicon | `macos-15` | `.dmg`, `.zip` |
+
+Linux build targets are paused for now (Windows-only releases); build Linux
+from source with the commands below.
 
 Run it from **Actions → build → Run workflow**, or push a `v*` tag. Download
 the artifacts from the workflow run.
@@ -46,15 +47,17 @@ iconutil -c icns Zynk.iconset -o zynk.icns
 
 ## Platform support
 
-### Linux (full)
+### Linux (full, build from source)
+
+Prebuilt Linux packages are paused for now; build from source as described
+above. Runtime notes:
 
 - The virtual gamepad uses `vgamepad` + `uinput`; keyboard and mouse use
   `pynput` (X11 / XWayland). Native Wayland windows may not receive
   synthetic keyboard/mouse events; the gamepad still works.
-- The `.deb` installs a udev rule (`/lib/udev/rules.d/50-zynk-uinput.rules`)
-  and depends on `libevdev2`. Log out and back in after installing so the
-  rule applies. From a tarball, install `libevdev2` too, then either install
-  that rule or run `sudo chmod 0666 /dev/uinput` for the current session.
+- Install a udev rule (`KERNEL=="uinput", TAG+="uaccess"`) and the
+  `libevdev2` package, then log out and back in so the rule applies — or run
+  `sudo chmod 0666 /dev/uinput` for the current session.
 - If `/dev/uinput` is unavailable, Zynk still runs and keyboard/mouse work;
   gamepad input is disabled with a message in the console.
 
