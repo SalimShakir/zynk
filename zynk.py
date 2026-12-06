@@ -834,95 +834,13 @@ def _console_requested():
     return "console" in os.path.basename(sys.executable).lower()
 
 
-def _show_update_notification(title, message, info):
-    """Show an update availability notification.
-
-    On Windows: uses tkinter messagebox if available, else prints to stderr.
-    On Linux: prints to stdout/stderr.
-    Returns True if user clicked "OK" / confirmed, False if dismissed.
-    """
-    # Try tkinter on Windows (frozen or not)
-    try:
-        import tkinter as tk
-        from tkinter import messagebox
-        root = tk.Tk()
-        root.withdraw()
-        # Add details about what's changing
-        detail = f"{message}\n\nVersion: {info.get('version', '?')}\n"
-        if info.get("notes"):
-            detail += f"Notes: {info['notes']}\n"
-        detail += "\nClick 'Update' to download and install, or 'Cancel' to continue."
-        result = messagebox.showwarning(title, detail, parent=root)
-        root.destroy()
-        # messagebox.showwarning always returns 'ok'; we just proceed with update
-        return True
-    except Exception:
-        pass
-
-    # Fallback: just print and proceed (the caller will handle the actual update)
-    print(f"[Zynk] Update available: {info.get('version', '?')}")
-    print(message)
-    return True
-
-
-# ---------------------------------------------------------------------------
-# Main flow integration
-# ---------------------------------------------------------------------------
-
-def _check_and_prompt_for_update():
-    """Check for updates and show a prompt. Returns True if user chose to update."""
-    try:
-        info = check_for_update()
-    except UpdateError as e:
-        print(f"[Zynk] Update check failed: {e}")
-        return False
-    except Exception as e:
-        print(f"[Zynk] Unexpected error during update check: {e}")
-        return False
-
-    if not info:
-        # No newer version available
-        return False
-
-    # Determine if we should offer an update based on platform
-    is_windows_installed = (
-        sys.platform == "win32"
-        and not getattr(sys, "frozen", False)
-        # If frozen, we still check but the logic differs
-    )
-
-    # For now, on non-Windows-installed or when frozen, we still show the notification
-    # The actual install logic is platform-aware below
-
-    # Build user-visible message
-    version = info.get("version", "?")
-    notes = info.get("notes", "")
-    url = info.get("url", "")
-
-    message = f"Zynk {version} is available!\n"
-    if notes:
-        message += f"{notes}\n\n"
-    message += "What would you like to do?\n"
-    message += "  [Update] - Download and install the latest version\n"
-    message += "  [Cancel] - Continue with current version"
-
-    # Show notification
-    if _show_update_notification("Zynk Update Available", message, info):
-        return True
-    return False
-
-
 def main():
     console_mode = _console_requested()
     if console_mode:
         _attach_console()
 
-    # --- Check for updates early ---
-    try:
-        update_decision = _check_and_prompt_for_update()
-    except Exception as e:
-        print(f"[Zynk] Update check error (continuing without update): {e}")
-        update_decision = False
+    # No update prompt on startup: the GUI footer surfaces updates quietly
+    # ("Check for updates" -> "Update to vX.Y.Z"); see zynk_gui.py.
 
     if IS_WINDOWS:
         if "--install-driver" in sys.argv[1:]:
@@ -937,103 +855,6 @@ def main():
             sys.exit(1)
 
         ensure_firewall_rule()
-
-    # If user chose to update, perform the platform-specific update
-    if update_decision:
-        try:
-            info = check_for_update()
-            if not info:
-                print("[Zynk] No update available anymore.")
-                return
-
-            url = info.get("url", "")
-            sha256 = info.get("sha256", "")
-            version = info.get("version", "?")
-
-            print(f"[Zynk] Performing update to v{version}...")
-
-            # Platform-specific installation
-            if sys.platform == "win32":
-                machine = (
-                    os.environ.get("PROCESSOR_ARCHITEW6432")
-                    or os.environ.get("PROCESSOR_ARCHITECTURE")
-                    or ""
-                ).lower()
-                is_arm = machine in ("arm64", "aarch64")
-
-                download_path, actual_sha256 = download_update(info)
-
-                if is_arm:
-                    # Windows ARM64 portable
-                    install_update_windows_portable(download_path, info)
-                else:
-                    # Windows x64 installed: use silent setup.exe installer
-                    install_update_windows_x64_installed(download_path)
-
-            elif sys.platform.startswith("linux"):
-                machine = os.uname().machine.lower()
-                is_arm = machine in ("arm64", "aarch64")
-
-                download_path, actual_sha256 = download_update(info)
-
-                if is_arm:
-                    # Linux ARM64 - check if .deb or portable
-                    # Heuristic: if running from /opt/zynk, assume installed .deb;
-                    # otherwise portable .tar.gz
-                    if "/opt/zynk" in (sys.executable or ""):
-                        # Installed .deb path
-                        install_update_linux_deb(download_path, info)
-                    else:
-                        # Portable .tar.gz
-                        install_update_linux_portable(download_path, info)
-                else:
-                    # Linux x64 - same heuristic
-                    if "/opt/zynk" in (sys.executable or ""):
-                        install_update_linux_deb(download_path, info)
-                    else:
-                        install_update_linux_portable(download_path, info)
-
-            print(f"[Zynk] Update to v{version} complete. Restarting Zynk...")
-            # The platform-specific functions already relaunched Zynk and called sys.exit(0)
-            # If we reach here without a relaunch, just exit and let the system restart
-            # the app via normal means (desktop shortcut, etc.)
-            # For frozen apps, re-exec the binary
-            if getattr(sys, "frozen", False):
-                # Re-launch from the known path
-                exec_path = sys.executable
-                if os.path.isfile(exec_path):
-                    subprocess.Popen([exec_path], close_fds=True)
-            sys.exit(0)
-
-        except UpdateError as e:
-            _show_error(
-                APP_TITLE,
-                f"Update failed:\n\n{e}\n\n"
-                "You can download the new version manually from:\n"
-                "https://github.com/SalimShakir/zynk/releases/latest",
-                console_mode,
-            )
-        except Exception as e:
-            _show_error(
-                APP_TITLE,
-                f"Unexpected error during update:\n\n{e}",
-                console_mode,
-            )
-    else:
-        # No update requested, continue normally
-        if IS_WINDOWS:
-            if "--install-driver" in sys.argv[1:]:
-                sys.exit(install_driver())
-
-            if not ensure_driver():
-                _show_error(
-                    APP_TITLE,
-                    "\n".join(MESSAGES) + f"\n\nYou can also install the driver manually from:\n{VIGEM_URL}",
-                    console_mode,
-                )
-                sys.exit(1)
-
-            ensure_firewall_rule()
 
     try:
         if console_mode:
