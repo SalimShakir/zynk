@@ -1,16 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Microsoft Store (MSIX) package manifest for Zynk.
+  Microsoft Store (MSIX) package manifest for Zynk Controller.
 
-  msix/build_msix.bat stages this file at the package root and injects the
-  Identity Version from version.py (MSIX versions have four parts) before
-  packing it with the Windows SDK's makeappx.exe.
+  The Identity Name / Publisher and the display names below are the
+  official Partner Center values for the reserved Store app name
+  "Zynk Controller". msix/build_msix.bat stages this file at the package
+  root and injects the Identity Version from version.py (MSIX versions
+  have four parts) before packing it with the Windows SDK's makeappx.exe.
 
-  For a real Store submission: replace Identity Name and Publisher with the
-  values Partner Center assigns, and sign with the Store certificate. The
-  Publisher string must match the subject of the certificate the package
-  is signed with. The defaults below match the self-signed certificate
-  created by build_msix.bat with its sign-test switch.
+  Sign the package with the Store certificate Partner Center provides;
+  the Publisher string must match the subject of the signing certificate.
+  For local install testing, build_msix.bat with its sign-test switch
+  creates a self-signed certificate whose subject is read from the
+  Publisher below, so it keeps working without changes.
 -->
 <Package
   xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
@@ -18,14 +20,14 @@
   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities">
 
   <Identity
-    Name="SalimShakar.Zynk"
-    Publisher="CN=SalimShakar"
+    Name="SalimShakir.ZynkController"
+    Publisher="CN=13F5863B-CFA8-4845-AD98-BE722E3A208F"
     Version="1.5.2.0"
     ProcessorArchitecture="x64" />
 
   <Properties>
-    <DisplayName>Zynk</DisplayName>
-    <PublisherDisplayName>SalimShakar</PublisherDisplayName>
+    <DisplayName>Zynk Controller</DisplayName>
+    <PublisherDisplayName>Salim Shakir</PublisherDisplayName>
     <Logo>assets\StoreLogo.png</Logo>
   </Properties>
 
@@ -54,7 +56,7 @@
            Partner Center asks for. The uap schema has no attribute for it,
            so it is shipped in assets\ but not referenced below. -->
       <uap:VisualElements
-        DisplayName="Zynk"
+        DisplayName="Zynk Controller"
         Description="Turn your phone into a gamepad, mouse, keyboard, gyro or pen tablet over Wi-Fi."
         BackgroundColor="#07090d"
         Square150x150Logo="assets\Square150x150Logo.png"
