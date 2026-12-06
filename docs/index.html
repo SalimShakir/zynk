@@ -225,6 +225,7 @@
       <nav>
         <a href="#how">How it works</a>
         <a href="#features">Features</a>
+        <a href="#whatsnew">What’s new</a>
         <a href="#faq">FAQ</a>
         <a href="https://github.com/SalimShakir/zynk">GitHub</a>
       </nav>
@@ -267,7 +268,7 @@
           <div class="step">
             <div class="num">3</div>
             <h3>Enter the PIN</h3>
-            <p>Accept the local certificate warning, type the 6-digit PIN, and start playing.</p>
+            <p>Type the 6-digit PIN and start playing. On the very first run you may accept the local certificate once — after that Zynk uses its own https address.</p>
           </div>
         </div>
       </section>
@@ -316,6 +317,11 @@
             <h3>Optional updates</h3>
             <p>The app checks for new versions and installs only when you click Update.</p>
           </div>
+          <div class="card">
+            <div class="icon">🎚️</div>
+            <h3>Built-in system remote</h3>
+            <p>PC volume, screen brightness and media keys from any mode, plus one-tap sending of your phone’s clipboard to the PC.</p>
+          </div>
         </div>
       </section>
 
@@ -342,6 +348,30 @@
         </div>
       </section>
 
+      <section id="whatsnew">
+        <h2>What’s new</h2>
+        <p class="section-lead">Fresh from the latest releases.</p>
+        <div class="split">
+          <div class="card">
+            <span class="pill">1.5.2</span>
+            <h3>Startup fixed</h3>
+            <p>
+              No update prompt when you open the app anymore — updates only surface in
+              the footer, and install when you click Update.
+            </p>
+          </div>
+          <div class="card">
+            <span class="pill">1.5.1</span>
+            <h3>Phone UI refresh</h3>
+            <p>
+              Canvas mode gains floating tool controls, the System panel gets
+              volume/brightness cards with quick toggles, and the top bar collapses out
+              of the way on portrait phones.
+            </p>
+          </div>
+        </div>
+      </section>
+
       <section id="faq">
         <h2>Questions</h2>
         <p class="section-lead">The things Windows will ask you about.</p>
@@ -355,10 +385,15 @@
             </p>
           </details>
           <details>
-            <summary>My phone shows a certificate warning</summary>
+            <summary>My phone shows a certificate warning — or a raw IP address</summary>
             <p>
-              Expected. Local IP addresses cannot get a public certificate, so Zynk
-              generates its own. Accept it once for your PC’s address.
+              Every PC gets a free, automatic Let’s Encrypt certificate with its own
+              <code>https://pad-xxxx.0009847.xyz</code> address. Issuing it takes a few
+              minutes the very first time Zynk runs (leave the app open) and needs normal
+              internet access. Until it lands — or if your network blocks it — the phone
+              gets the raw IP address instead and may warn about the local certificate;
+              accepting it once is fine. After the certificate exists, the QR keeps
+              working across Wi-Fi and IP changes.
             </p>
           </details>
           <details>
