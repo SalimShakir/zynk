@@ -28,24 +28,26 @@ REM in-app updater; the GUI links to the ViGEmBus releases page instead).
 set "SIGN_TEST="
 if /i "%~1"=="--sign-test" set "SIGN_TEST=1"
 
+REM The :find_sdk_tool subroutine writes each tool's path into the variable
+REM named by its second argument. The assignment must happen inside the
+REM subroutine: a "set VAR=%RESULT%" inside a parenthesized if-block would
+REM expand the variable when the block is parsed - before the call has run
+REM - which is how signtool once ended up pointing at makeappx.exe.
 echo Locating Windows SDK tools...
-call :find_sdk_tool makeappx.exe
-if not defined SDK_TOOL (
+call :find_sdk_tool makeappx.exe MAKEAPPX
+if not defined MAKEAPPX (
     echo makeappx.exe was not found in PATH or the Windows SDK.
     echo Install the Windows SDK:  winget install Microsoft.WindowsSDK.10.0.26100
     pause
     exit /b 1
 )
-set "MAKEAPPX=%SDK_TOOL%"
-set "SIGNTOOL="
 if defined SIGN_TEST (
-    call :find_sdk_tool signtool.exe
-    if not defined SDK_TOOL (
+    call :find_sdk_tool signtool.exe SIGNTOOL
+    if not defined SIGNTOOL (
         echo signtool.exe was not found in PATH or the Windows SDK.
         pause
         exit /b 1
     )
-    set "SIGNTOOL=%SDK_TOOL%"
 )
 
 echo Checking Python...
@@ -203,8 +205,9 @@ exit /b 0
 :sign_test
 echo.
 echo Signing for local testing (--sign-test)...
-REM The certificate subject must match the manifest Publisher, otherwise
-REM Add-AppxPackage refuses the package.
+REM The certificate subject must match the manifest Publisher: signtool
+REM refuses to sign (SignerSign 0x8007000b) and Add-AppxPackage refuses
+REM to install when the signer's subject differs from the Publisher.
 set "MSIX_PUBLISHER="
 for /f "usebackq delims=" %%p in (`powershell -NoProfile -Command "$ErrorActionPreference='Stop'; $m=[xml](Get-Content -Raw 'msix\AppxManifest.xml'); Write-Output $m.Package.Identity.Publisher"`) do set "MSIX_PUBLISHER=%%p"
 if not defined MSIX_PUBLISHER (
@@ -219,10 +222,14 @@ set "CERT_CER=%BUILD_ROOT%\Zynk-TestSigning.cer"
 
 REM Reuse an existing test certificate from the user's store, else create
 REM one. The TextExtension values are the code-signing EKU and the critical
-REM basic-constraints entry that MSIX signing requires.
+REM basic-constraints entry that MSIX signing requires. A certificate is
+REM reused only when BOTH its friendly name AND its subject match the
+REM manifest Publisher: signtool refuses to sign a package whose Publisher
+REM differs from the signer's subject (SignerSign error 0x8007000b), so a
+REM cert created for an older manifest must not be reused.
 powershell -NoProfile -Command ^
   "$ErrorActionPreference='Stop';" ^
-  "$c = Get-ChildItem 'Cert:\CurrentUser\My' | Where-Object { $_.FriendlyName -eq 'Zynk MSIX test signing' } | Sort-Object NotAfter -Descending | Select-Object -First 1;" ^
+  "$c = Get-ChildItem 'Cert:\CurrentUser\My' | Where-Object { $_.FriendlyName -eq 'Zynk MSIX test signing' -and $_.Subject -eq '%MSIX_PUBLISHER%' } | Sort-Object NotAfter -Descending | Select-Object -First 1;" ^
   "if (-not $c) { $c = New-SelfSignedCertificate -Type Custom -Subject '%MSIX_PUBLISHER%' -KeyUsage DigitalSignature -FriendlyName 'Zynk MSIX test signing' -CertStoreLocation 'Cert:\CurrentUser\My' -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3','2.5.29.19={text}') };" ^
   "$p = ConvertTo-SecureString 'ZynkTestOnly' -AsPlainText -Force;" ^
   "Export-PfxCertificate -Cert $c -FilePath '%CERT_PFX%' -Password $p | Out-Null;" ^
@@ -269,19 +276,24 @@ pause
 exit /b 0
 
 REM ---- find_sdk_tool: PATH first, then the newest Windows SDK ----------
+REM Usage: call :find_sdk_tool <tool.exe> <OUTPUT_VAR>
+REM Assigns <OUTPUT_VAR> itself (never do "set VAR=%RESULT%" inside a
+REM parenthesized block: the expansion happens when the block is parsed,
+REM before the call runs, which silently resolved signtool to
+REM makeappx.exe in earlier revisions).
 :find_sdk_tool
-set "SDK_TOOL="
+set "%~2="
 for /f "delims=" %%p in ('where %~1 2^>nul') do (
-    if not defined SDK_TOOL set "SDK_TOOL=%%p"
+    if not defined %~2 set "%~2=%%p"
 )
-if defined SDK_TOOL goto :eof
+if defined %~2 goto :eof
 set "KIT=%ProgramFiles(x86)%\Windows Kits\10\bin"
 set "KITVER="
 for /f "delims=" %%d in ('dir /b /a:d "%KIT%\10.*" 2^>nul') do set "KITVER=%%d"
 if not defined KITVER goto :eof
 if exist "%KIT%\%KITVER%\x64\%~1" (
-    set "SDK_TOOL=%KIT%\%KITVER%\x64\%~1"
+    set "%~2=%KIT%\%KITVER%\x64\%~1"
     goto :eof
 )
-if exist "%KIT%\%KITVER%\%~1" set "SDK_TOOL=%KIT%\%KITVER%\%~1"
+if exist "%KIT%\%KITVER%\%~1" set "%~2=%KIT%\%KITVER%\%~1"
 goto :eof
