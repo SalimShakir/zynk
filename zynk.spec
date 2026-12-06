@@ -47,8 +47,16 @@ if sys.platform == "win32":
     # vgamepad loads ViGEmClient.dll by path and ships the ViGEmBus driver
     # installer. Windows ARM64 gets an arm64 client DLL and the v1.22.0
     # universal installer added by the build workflow.
+    # ZYNK_MSIX_BUILD=1 (set by msix/build_msix.bat) ships only the client
+    # DLL: the Microsoft Store package never carries the driver installer,
+    # and the app links to the ViGEmBus releases page instead.
     try:
-        datas += collect_data_files("vgamepad", includes=["**/*.dll", "**/*.msi", "**/*.exe"])
+        if os.environ.get("ZYNK_MSIX_BUILD", "").strip() == "1":
+            datas += collect_data_files("vgamepad", includes=["**/*.dll"])
+        else:
+            datas += collect_data_files(
+                "vgamepad", includes=["**/*.dll", "**/*.msi", "**/*.exe"]
+            )
     except Exception:
         pass
 else:

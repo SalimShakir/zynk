@@ -5,6 +5,12 @@ ViGEmBus virtual-controller driver is present (bundled installer, run with
 UAC) before importing the server, because importing vgamepad connects to
 the driver immediately. On Linux/macOS it starts the server/GUI directly.
 
+The Microsoft Store (MSIX) build skips the driver step entirely: it never
+bundles or runs the ViGEmBus installer and never triggers UAC — the GUI
+(zynk_gui.py) shows a banner linking to the ViGEmBus releases page instead,
+mouse/keyboard/gyro/pen tablet features work without the driver, and the
+Store delivers updates (the in-app updater is disabled).
+
 Update checking is performed early in main() and is platform-aware:
 - Windows x64 installed: auto-download, SHA-256 verification, and installer launch.
 - Windows ARM64, Linux (.deb or portable): check version, show "Update Available"
@@ -32,6 +38,29 @@ DRIVER_SYS = os.path.join(
 )
 FIREWALL_RULE = "Zynk Receiver"
 VIGEM_URL = "https://github.com/nefarius/ViGEmBus/releases"
+
+MSIX_MARKER = "msix_mode"
+
+
+def msix_mode():
+    """True when running as the Microsoft Store (MSIX) package.
+
+    The Store build never bundles or runs the ViGEmBus installer and never
+    elevates: zynk_gui.py links to the ViGEmBus releases page instead, and
+    updater.py is disabled because the Store delivers updates. Detected
+    via the empty msix_mode marker file msix/build_msix.bat drops next to
+    Zynk.exe, or via ZYNK_MSIX=1.
+    """
+    if os.environ.get("ZYNK_MSIX", "").strip() == "1":
+        return True
+    try:
+        marker = os.path.join(
+            os.path.dirname(os.path.abspath(sys.executable)), MSIX_MARKER
+        )
+        return os.path.isfile(marker) and os.path.getsize(marker) == 0
+    except OSError:
+        return False
+
 
 SEE_MASK_NOCLOSEPROCESS = 0x00000040
 SEE_MASK_NOASYNC = 0x00000100
@@ -295,7 +324,8 @@ def is_newer(remote, current=__version__):
 
 
 def manifest_url():
-    if sys.platform != "win32":
+    # Microsoft Store (MSIX) builds are updated by the Store itself.
+    if sys.platform != "win32" or msix_mode():
         return ""
     env = os.environ.get("ZYNK_UPDATE_URL", "").strip()
     if env:
@@ -842,7 +872,11 @@ def main():
     # No update prompt on startup: the GUI footer surfaces updates quietly
     # ("Check for updates" -> "Update to vX.Y.Z"); see zynk_gui.py.
 
-    if IS_WINDOWS:
+    # Microsoft Store (MSIX) build: no bundled driver installer, no UAC
+    # elevation, no firewall rule. zynk_gui.py shows a ViGEmBus banner with
+    # a link to the releases page, and mouse/keyboard/gyro/pen tablet
+    # features work without the driver (server.py degrades gamepad input).
+    if IS_WINDOWS and not msix_mode():
         if "--install-driver" in sys.argv[1:]:
             sys.exit(install_driver())
 

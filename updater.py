@@ -3,6 +3,9 @@
 The app fetches a small JSON manifest, compares versions, downloads the
 new installer, verifies its SHA-256, and launches it.
 
+Microsoft Store (MSIX) builds never check for updates here: the Store
+delivers them automatically, so manifest_url() returns "" in msix_mode().
+
 Manifest format (update.json):
 {
   "version": "1.1.0",
@@ -38,6 +41,27 @@ UPDATE_MANIFEST_URL = (
 
 REQUEST_TIMEOUT = 12
 
+MSIX_MARKER = "msix_mode"
+
+
+def msix_mode():
+    """True when running as the Microsoft Store (MSIX) package.
+
+    The Store delivers updates itself, so the in-app updater is disabled
+    here (the GUI also hides its update link). Detected via the empty
+    msix_mode marker file msix/build_msix.bat drops next to Zynk.exe, or
+    via ZYNK_MSIX=1.
+    """
+    if os.environ.get("ZYNK_MSIX", "").strip() == "1":
+        return True
+    try:
+        marker = os.path.join(
+            os.path.dirname(os.path.abspath(sys.executable)), MSIX_MARKER
+        )
+        return os.path.isfile(marker) and os.path.getsize(marker) == 0
+    except OSError:
+        return False
+
 
 class UpdateError(Exception):
     pass
@@ -60,7 +84,8 @@ def is_newer(remote, current=__version__):
 
 def manifest_url():
     # Updates are delivered as an Inno Setup .exe installer (Windows only).
-    if sys.platform != "win32":
+    # The Microsoft Store (MSIX) package updates through the Store instead.
+    if sys.platform != "win32" or msix_mode():
         return ""
     env = os.environ.get("ZYNK_UPDATE_URL", "").strip()
     if env:

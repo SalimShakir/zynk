@@ -6,8 +6,10 @@ server runs on a background thread from server.py.
 
 import os
 import queue
+import sys
 import threading
 import tkinter as tk
+import webbrowser
 from tkinter import messagebox
 
 from PIL import Image, ImageTk
@@ -29,6 +31,37 @@ RED = "#f87171"
 FONT = "Segoe UI"
 MONO = "Consolas"
 
+VIGEM_URL = "https://github.com/nefarius/ViGEmBus/releases"
+
+MSIX_MARKER = "msix_mode"
+
+
+def msix_mode():
+    """True when running as the Microsoft Store (MSIX) build.
+
+    The Store package drops an empty msix_mode marker file next to
+    Zynk.exe (see msix/build_msix.bat); ZYNK_MSIX=1 forces the same
+    behavior for testing.
+    """
+    if os.environ.get("ZYNK_MSIX", "").strip() == "1":
+        return True
+    try:
+        marker = os.path.join(
+            os.path.dirname(os.path.abspath(sys.executable)), MSIX_MARKER
+        )
+        return os.path.isfile(marker) and os.path.getsize(marker) == 0
+    except OSError:
+        return False
+
+
+def _vigem_driver_installed():
+    """True when the ViGEmBus virtual-controller driver file is present."""
+    driver = os.path.join(
+        os.environ.get("SystemRoot", r"C:\Windows"),
+        "System32", "drivers", "ViGEmBus.sys",
+    )
+    return os.path.isfile(driver)
+
 
 def _resource(*parts):
     return os.path.join(server.RESOURCE_DIR, *parts)
@@ -39,6 +72,8 @@ class ZynkApp(tk.Tk):
         super().__init__()
         self.pin = pin
         self.info = info
+        self._msix = msix_mode()
+        self._driver_banner = None
         self._qr_photo = None
         self._icon_photo = None
         self._status_text = None
@@ -62,7 +97,9 @@ class ZynkApp(tk.Tk):
         self._poll_status()
         self.after(100, self._drain_events)
         self.after(3000, self._poll_pairing)
-        self.after(1500, lambda: self._start_update_check(manual=False))
+        if not self._msix:
+            # Microsoft Store builds are updated through the Store itself.
+            self.after(1500, lambda: self._start_update_check(manual=False))
 
     def _center_window(self, width, height=None):
         self.update_idletasks()
@@ -114,8 +151,14 @@ class ZynkApp(tk.Tk):
         )
         self.status_label.pack(side="left", pady=8)
 
+        # Microsoft Store build: banner linking to the ViGEmBus releases
+        # page, shown when gamepad support can't start because the driver
+        # is missing. Packed (right above the QR card) only when needed.
+        if self._msix:
+            self._driver_banner = self._make_driver_banner(outer)
+
         # QR card
-        qr_card = tk.Frame(outer, bg="#ffffff", bd=0, highlightthickness=0)
+        qr_card = self.qr_card = tk.Frame(outer, bg="#ffffff", bd=0, highlightthickness=0)
         qr_card.pack(pady=(0, 6))
         self.qr_label = tk.Label(qr_card, bg="#ffffff", bd=0)
         self.qr_label.pack(padx=8, pady=6)
@@ -173,18 +216,28 @@ class ZynkApp(tk.Tk):
         tk.Label(
             footer, text=f"v{__version__}", bg=BG, fg=MUTED, font=(FONT, 8)
         ).pack(side="left")
-        self.update_label = tk.Label(
-            footer, text="Check for updates", bg=BG, fg=MUTED,
-            font=(FONT, 8, "underline"), cursor="hand2",
-        )
-        self.update_label.pack(side="right")
-        self.update_label.bind("<Button-1>", lambda _e: self._on_update_click())
+        if self._msix:
+            # Store build: updates arrive through the Microsoft Store.
+            tk.Label(
+                footer, text="Updates via Microsoft Store", bg=BG, fg=MUTED,
+                font=(FONT, 8),
+            ).pack(side="right")
+        else:
+            self.update_label = tk.Label(
+                footer, text="Check for updates", bg=BG, fg=MUTED,
+                font=(FONT, 8, "underline"), cursor="hand2",
+            )
+            self.update_label.pack(side="right")
+            self.update_label.bind("<Button-1>", lambda _e: self._on_update_click())
 
         tk.Label(
             outer,
             text="Phone and PC must be on the same Wi-Fi.\nPair once - the phone's home-screen app reconnects by itself.",
             bg=BG, fg=MUTED, font=(FONT, 8), justify="center",
         ).pack(side="bottom", pady=(8, 0))
+
+        if self._driver_banner is not None and not _vigem_driver_installed():
+            self._show_driver_banner()
 
     def _button(self, parent, text, command, accent=False):
         bg = ACCENT if accent else CARD
@@ -196,6 +249,63 @@ class ZynkApp(tk.Tk):
             relief="flat", bd=0, font=(FONT, 9, "bold"), cursor="hand2",
             padx=12, pady=9, highlightthickness=0,
         )
+
+    # ------------------------------------------------- ViGEmBus banner
+    def _make_driver_banner(self, parent):
+        """Card explaining that gamepad input needs the ViGEmBus driver.
+
+        Shown only in the Microsoft Store build, where the driver installer
+        is never bundled or run: mouse, keyboard, gyro and pen tablet
+        features keep working without it.
+        """
+        banner = tk.Frame(parent, bg=CARD, highlightbackground=BORDER, highlightthickness=1)
+        text = tk.Frame(banner, bg=CARD)
+        text.pack(side="left", fill="both", expand=True, padx=(12, 8), pady=10)
+        tk.Label(
+            text,
+            text="ViGEmBus driver missing - gamepad input is off",
+            bg=CARD, fg=RED, font=(FONT, 9, "bold"),
+        ).pack(anchor="w")
+        tk.Label(
+            text,
+            text="Mouse, keyboard, gyro and pen work without it.\n"
+                 "Install ViGEmBus once, then press Recheck.",
+            bg=CARD, fg=MUTED, font=(FONT, 8), justify="left",
+        ).pack(anchor="w")
+        buttons = tk.Frame(banner, bg=CARD)
+        buttons.pack(side="right", padx=(0, 12), pady=10)
+        self._button(buttons, "Get ViGEmBus driver", self._open_vigem_page, accent=True).pack(
+            fill="x"
+        )
+        tk.Frame(buttons, bg=CARD, height=6).pack(fill="x")
+        self._button(buttons, "Recheck", self._recheck_driver, accent=False).pack(fill="x")
+        return banner
+
+    def _show_driver_banner(self):
+        if self._driver_banner is None or self._driver_banner.winfo_ismapped():
+            return
+        self._driver_banner.pack(fill="x", pady=(0, 8), before=self.qr_card)
+        self._center_window(420)
+
+    def _open_vigem_page(self):
+        try:
+            webbrowser.open(VIGEM_URL)
+            self.status_label.configure(text="Opening ViGEmBus releases page...", fg=ACCENT)
+        except Exception:
+            self.status_label.configure(text="Could not open the browser", fg=RED)
+        self.after(1800, self._reset_status)
+
+    def _recheck_driver(self):
+        if _vigem_driver_installed():
+            self._driver_banner.pack_forget()
+            self._center_window(420)
+            self.status_label.configure(
+                text="ViGEmBus found - restart Zynk for gamepad input", fg=ACCENT,
+            )
+            self.after(4000, self._reset_status)
+        else:
+            self.status_label.configure(text="ViGEmBus is still missing", fg=RED)
+            self.after(1800, self._reset_status)
 
     # -------------------------------------------------------------- data
     def _refresh_pairing(self):
@@ -383,7 +493,7 @@ class ZynkApp(tk.Tk):
             self._start_update_check(manual=True)
 
     def _start_update_check(self, manual=False):
-        if self._closed or self._updating:
+        if self._closed or self._updating or self._msix:
             return
         if manual:
             self.update_label.configure(text="Checking...", fg=MUTED)
