@@ -146,7 +146,7 @@ Write-Host "Assets included:" -ForegroundColor Cyan
 foreach ($key in $assets.Keys) {
     $asset = $assets[$key]
     $sha = if ($asset.sha256) { $asset.sha256 } else { "(not computed yet)" }
-    Write-Host "  $key: $($asset.url) [SHA-256: $sha]"
+    Write-Host "  ${key}: $($asset.url) [SHA-256: $sha]"
 }
 
 Write-Host "Installer SHA-256: $setupSha256"
