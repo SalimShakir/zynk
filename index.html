@@ -1036,6 +1036,342 @@ body[data-mode=canvas] #winBtns[data-pos^=b]{bottom:calc(var(--iy) + 80px)}
   .np-title{font-size:14px}
   .np-sub{font-size:12px}
 }
+
+/* =====================================================================
+   GLASS SHEETS v1 — Settings & Editor restyled to the glass reference
+   (dark frosted sheet, green toggles/sliders, pill segments, tinted hub).
+   Pure CSS overrides; no IDs/classes/JS hooks changed.
+   ===================================================================== */
+
+/* ---------- Glass sheet surface ---------- */
+#settings,#editor{
+  background:
+    radial-gradient(150% 75% at 12% 0%, rgba(52,211,153,.24), transparent 58%),
+    radial-gradient(110% 55% at 92% 0%, rgba(52,211,153,.10), transparent 62%),
+    rgba(17,23,25,.80);
+  -webkit-backdrop-filter:blur(34px) saturate(160%);backdrop-filter:blur(34px) saturate(160%);
+  border:1px solid rgba(255,255,255,.12);
+  border-radius:34px;
+  box-shadow:0 30px 90px rgba(0,0,0,.62),inset 0 1px 0 rgba(255,255,255,.10);
+}
+/* drag grab-handle at the very top (portrait) */
+@media (orientation:portrait){
+  #settings::after,#editor::after{
+    content:"";position:absolute;top:8px;left:50%;width:38px;height:5px;margin-left:-19px;
+    border-radius:99px;background:rgba(255,255,255,.22);pointer-events:none;z-index:2;
+  }
+}
+#scrim.show{background:rgba(0,0,0,.55);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
+
+/* ---------- Sheet header ---------- */
+/* Hub (top-level "Settings") */
+#settings:not(.sub) .sheet-h{padding:26px 22px 10px;min-height:auto}
+#settings:not(.sub) .sheet-h h2{font-size:30px;font-weight:800;letter-spacing:-.4px}
+/* Detail pages (back-link + centered title + round close) */
+#settings.sub .sheet-h{
+  display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px;
+  padding:24px 18px 12px;border-bottom:0;min-height:auto;
+}
+#settings.sub .sheet-h h2{font-size:19px;font-weight:700;text-align:center;letter-spacing:-.2px}
+#settings.sub .sheet-back{font-size:16px;font-weight:500;color:var(--accent);gap:4px;height:auto;padding:6px 6px 6px 0}
+#settings.sub .sheet-back svg{width:22px;height:22px;transform:rotate(90deg);margin-left:-6px}
+#editor .sheet-h{padding:26px 22px 10px}
+#editor .sheet-h h2{font-size:20px;font-weight:700;letter-spacing:-.2px;text-align:center}
+/* Round glass close (×) button */
+#settings .sheet-h .ibtn,#editor .sheet-h .ibtn{
+  width:40px;height:40px;border-radius:50%;flex:none;justify-self:end;
+  background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.18);color:rgba(255,255,255,.92);
+}
+#settings.sub .sheet-h .ibtn{width:40px;height:40px}
+#settings .sheet-h .ibtn .ic,#editor .sheet-h .ibtn .ic{width:19px;height:19px}
+#settings .sheet-h .ibtn:active,#editor .sheet-h .ibtn:active{background:rgba(255,255,255,.18)}
+
+/* ---------- Group cards & hairline rows ---------- */
+#settings .scroll,#editor .scroll{padding:6px 16px calc(20px + var(--iy))}
+.group-h{font-size:11px;font-weight:600;letter-spacing:1px;text-transform:uppercase;
+  color:rgba(255,255,255,.45);padding:16px 8px 8px}
+.group{background:rgba(82,102,90,.40);border:1px solid rgba(255,255,255,.11);
+  border-radius:22px;overflow:hidden;box-shadow:inset 0 1px 0 rgba(255,255,255,.07)}
+.row{padding:10px 16px;min-height:48px;gap:12px}
+.row,.set-nav-row{position:relative}
+.row+.row,.set-nav-row+.set-nav-row{border-top:0}
+.row+.row::after{content:"";position:absolute;top:0;left:16px;right:0;height:1px;background:rgba(255,255,255,.09);pointer-events:none}
+.set-nav-row+.set-nav-row::after{content:"";position:absolute;top:0;left:74px;right:0;height:1px;background:rgba(255,255,255,.09);pointer-events:none}
+.row .l{font-size:15.5px;font-weight:500;line-height:1.3}
+.row .s{font-size:11.5px;color:rgba(255,255,255,.5);line-height:1.4}
+.row.stack .top .l{font-size:15.5px}
+
+/* ---------- Hub nav rows (tinted icon tiles + chevron) ---------- */
+.set-nav-row{padding:12px 16px;min-height:58px;gap:14px}
+.set-ico{width:44px;height:44px;border-radius:13px;border:1px solid rgba(255,255,255,.10);flex:none;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.12),0 3px 10px rgba(0,0,0,.25)}
+.set-ico svg{width:23px;height:23px}
+.set-nav-txt .l{font-size:16px;font-weight:600;line-height:1.25}
+.set-nav-txt .s{font-size:12px;color:rgba(255,255,255,.55);margin-top:2px}
+.set-chev{width:18px;height:18px;color:rgba(255,255,255,.4);opacity:1}
+.set-nav-row:active{background:rgba(255,255,255,.06)}
+.foot{font-size:12px;color:rgba(255,255,255,.5);text-align:center;padding:22px 0 6px}
+
+/* ---------- Toggles (green with white knob) ---------- */
+.sw{width:50px;height:30px;border-radius:99px;background:rgba(255,255,255,.16);
+  border:1px solid rgba(255,255,255,.06);position:relative;flex:none;transition:background .2s}
+.sw::after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;
+  background:#fff;box-shadow:0 2px 6px rgba(0,0,0,.4);transition:transform .22s cubic-bezier(.3,1.3,.5,1)}
+.sw.on{background:var(--accent);border-color:transparent;box-shadow:0 0 14px var(--accent-a),0 2px 6px rgba(0,0,0,.3)}
+.sw.on::after{transform:translateX(20px)}
+
+/* ---------- Segmented pills (green selected segment) ---------- */
+.row .seg,.sheet-tabs .seg{background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.08);
+  border-radius:99px;padding:3px;gap:2px}
+.row .seg button,.sheet-tabs .seg button{height:32px;padding:0 15px;border-radius:99px;
+  color:rgba(255,255,255,.6);font-size:13px;font-weight:600;background:transparent}
+.row .seg button.on,.sheet-tabs .seg button.on{background:var(--accent);color:var(--accent-ink);font-weight:700;
+  box-shadow:0 2px 8px var(--accent-a)}
+.row .seg button::before{inset:-4px -1px}
+
+/* ---------- Sliders (green fill, white knob, green value) ---------- */
+.row .v{font-size:14.5px;font-weight:700;color:var(--accent);font-variant-numeric:tabular-nums}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:34px;background:transparent;margin:4px 0 0;touch-action:pan-y}
+input[type=range]::-webkit-slider-runnable-track{height:7px;border-radius:99px;
+  background:linear-gradient(to right,var(--accent) var(--pct,50%),rgba(255,255,255,.14) var(--pct,50%))}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:26px;height:26px;border-radius:50%;
+  background:#fff;margin-top:-9.5px;box-shadow:0 2px 8px rgba(0,0,0,.5)}
+input[type=range]::-moz-range-track{height:7px;border-radius:99px;background:rgba(255,255,255,.14)}
+input[type=range]::-moz-range-progress{height:7px;border-radius:99px;background:var(--accent)}
+input[type=range]::-moz-range-thumb{width:26px;height:26px;border:0;border-radius:50%;background:#fff;box-shadow:0 2px 8px rgba(0,0,0,.5)}
+
+/* ---------- Button rows (green action links) ---------- */
+.row.btnrow .l{color:var(--accent);font-weight:500}
+.row.btnrow.danger .l{color:var(--danger)}
+.row.btnrow:active{background:rgba(255,255,255,.06)}
+
+/* ---------- Info (i) buttons ---------- */
+.info-btn{color:rgba(255,255,255,.45)}
+.row.info-open .info-btn{color:var(--accent);background:var(--accent-a)}
+.row .row-info-inner{background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.08);
+  border-radius:12px;color:rgba(255,255,255,.6)}
+
+/* ---------- Select / text inputs (glassy) ---------- */
+.txt,select.txt{height:44px;border-radius:13px;background:rgba(255,255,255,.09);
+  border:1px solid rgba(255,255,255,.12);color:var(--text);font-size:15px}
+textarea.txt{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.10);border-radius:14px}
+
+/* ---------- Editor action buttons ---------- */
+.edit-actions button{height:48px;border-radius:16px;font-size:15px;font-weight:700;
+  background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.10);color:var(--text)}
+.edit-actions .del{color:var(--danger);background:rgba(251,113,133,.12);border-color:rgba(251,113,133,.25)}
+.edit-actions button:active{filter:brightness(1.25)}
+#edAltActionRow,#edAltLabelRow,#edAltMacroRow{background:rgba(52,211,153,.06)}
+
+/* ---------- Macro / chips inside sheets ---------- */
+#settings .chip,#editor .chip{background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.10);border-radius:14px}
+#settings .chip.pri,#editor .chip.pri{background:var(--accent);color:var(--accent-ink);border-color:transparent}
+.macro-step{background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.08);border-radius:12px}
+.wheel-slice+.wheel-slice{border-top:1px solid rgba(255,255,255,.07)}
+.desk-set-row+.desk-set-row{border-top:1px solid rgba(255,255,255,.07)}
+.desk-mini.on{background:var(--accent-a);color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+
+/* ---------- In-app modal (match glass) ---------- */
+.ui-dialog,.desk-modal{background:rgba(20,23,30,.86);border:1px solid rgba(255,255,255,.12);
+  -webkit-backdrop-filter:blur(30px) saturate(160%);backdrop-filter:blur(30px) saturate(160%);border-radius:24px}
+.ui-dialog-acts button.ok{background:var(--accent);color:var(--accent-ink)}
+
+/* =====================================================================
+   SETTINGS COMPACT v2 — neutral charcoal glass, dense rows.
+   CSS only, scoped to #settings. Delete this block to revert.
+   ===================================================================== */
+#settings{
+  background:radial-gradient(90% 55% at 40% 45%,rgba(52,211,153,.055),transparent 70%),rgba(25,28,30,.88);
+  border-color:rgba(255,255,255,.17);border-radius:30px}
+body:has(#settings.open) #scrim.show{background:rgba(0,0,0,.35);-webkit-backdrop-filter:none;backdrop-filter:none}
+
+#settings.sub .sheet-h{padding:17px 17px 7px;min-height:0}
+#settings.sub .sheet-h h2{font-size:15px;font-weight:650;letter-spacing:0}
+#settings.sub .sheet-back{font-size:14px;font-weight:400;padding:4px 0;gap:3px}
+#settings.sub .sheet-back svg{width:19px;height:19px;margin-left:-3px}
+#settings.sub .sheet-h .ibtn{width:30px;height:30px;background:rgba(255,255,255,.08)}
+#settings .sheet-h .ibtn .ic{width:17px;height:17px}
+
+#settings .scroll{padding-left:17px;padding-right:17px}
+#settings.sub .scroll{padding-top:0}
+#settings .group-h{font-size:10.5px;padding:12px 13px 6px;color:rgba(255,255,255,.48)}
+#settings.sub .scroll>.group-h:first-child{padding-top:7px}
+#settings .group{background:rgba(255,255,255,.065);border-color:rgba(255,255,255,.17);border-radius:21px}
+
+#settings .row{padding:6px 13px;min-height:33px;column-gap:8px}
+#settings .row.has-info:not(.stack){row-gap:0}
+#settings .row+.row::after{left:13px;right:13px;background:rgba(255,255,255,.12)}
+#settings .row .l,#settings .row.stack .top .l{font-size:12px;font-weight:500}
+#settings .row.btnrow{min-height:33px}
+#settings .row .v{font-size:12px}
+#settings .info-btn{width:16px;height:16px}
+#settings .info-btn svg{width:13px;height:13px}
+
+#settings .sw{width:41px;height:20px;border:0}
+#settings .sw::before{inset:-12px -6px}
+#settings .sw::after{top:2px;left:2px;width:25px;height:16px;border-radius:99px}
+#settings .sw.on::after{transform:translateX(12px)}
+
+#settings .row .seg{padding:1px;gap:0;border:0;background:rgba(255,255,255,.1)}
+#settings .row .seg button{height:19px;min-width:61px;padding:0 12px;font-size:10.5px;font-weight:500}
+#settings .row .seg button::before{inset:-8px 0}
+#settings .row .seg button.on{color:#fff;font-weight:600;box-shadow:0 0 8px rgba(52,211,153,.35),inset 0 0 0 1px rgba(255,255,255,.18)}
+#settings .row .seg:has(button:nth-child(3)){flex:1 0 100%;margin-top:6px}
+#settings .row .seg:has(button:nth-child(3)) button{flex:1 1 0;min-width:0}
+
+#settings .row.stack{gap:0}
+#settings input[type=range]{height:24px;margin:2px 0 0}
+#settings input[type=range]::-webkit-slider-runnable-track{height:9px}
+#settings input[type=range]::-webkit-slider-thumb{width:19px;height:19px;margin-top:-5px}
+#settings input[type=range]::-moz-range-thumb{width:19px;height:19px}
+
+#settings select.txt{-webkit-appearance:none;appearance:none;height:26px;border-radius:9px;margin-bottom:2px;
+  padding:0 30px 0 10px;font-size:12px;
+  background:rgba(255,255,255,.08) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8' fill='none' stroke='%239aa0a6' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.5 1.5 6 6l4.5-4.5'/%3E%3C/svg%3E") no-repeat right 11px center/10px 7px}
+
+@media (orientation:portrait){#settings{max-height:84%}#settings::after{top:5px;width:37px;height:4px;margin-left:-18px}#settings::before{display:none}}
+
+/* =====================================================================
+   LIQUID GLASS v1 — Settings only. CSS only; delete this block to revert.
+   ===================================================================== */
+#settings{
+  background:
+    linear-gradient(165deg,rgba(255,255,255,.10),rgba(255,255,255,0) 22%,rgba(255,255,255,0) 80%,rgba(255,255,255,.06)),
+    radial-gradient(90% 55% at 35% 50%,rgba(52,211,153,.09),transparent 70%),
+    rgba(22,27,30,.64);
+  -webkit-backdrop-filter:blur(22px) saturate(190%) brightness(1.08);backdrop-filter:blur(22px) saturate(190%) brightness(1.08);
+  border-color:rgba(255,255,255,.14);
+  box-shadow:0 24px 70px rgba(0,0,0,.55),
+    inset 0 1.5px 0 rgba(255,255,255,.28),inset 0 -1px 0 rgba(255,255,255,.10),
+    inset 1px 0 0 rgba(255,255,255,.08),inset -1px 0 0 rgba(255,255,255,.08),
+    inset 0 0 24px rgba(255,255,255,.05)}
+body:has(#settings.open) #scrim.show{background:rgba(0,0,0,.22)}
+#settings .group{
+  background:linear-gradient(170deg,rgba(255,255,255,.11),rgba(255,255,255,.045) 40%,rgba(255,255,255,.065));
+  border-color:rgba(255,255,255,.10);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.24),inset 0 -1px 0 rgba(255,255,255,.08),inset 0 0 18px rgba(255,255,255,.035),0 8px 22px rgba(0,0,0,.18)}
+#settings .sheet-h .ibtn{
+  background:linear-gradient(160deg,rgba(255,255,255,.18),rgba(255,255,255,.05) 55%,rgba(255,255,255,.10));
+  border-color:rgba(255,255,255,.14);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 4px 12px rgba(0,0,0,.28)}
+#settings .row .seg{background:rgba(255,255,255,.09);box-shadow:inset 0 1px 3px rgba(0,0,0,.30),inset 0 -1px 0 rgba(255,255,255,.10)}
+#settings .row .seg button.on{
+  background:linear-gradient(180deg,rgba(255,255,255,.30),rgba(255,255,255,0) 55%),var(--accent);
+  box-shadow:0 0 10px rgba(52,211,153,.45),inset 0 1px 0 rgba(255,255,255,.55)}
+#settings .sw{box-shadow:inset 0 1px 3px rgba(0,0,0,.30),inset 0 -1px 0 rgba(255,255,255,.12)}
+#settings .sw.on{box-shadow:0 0 12px rgba(52,211,153,.40),inset 0 1px 0 rgba(255,255,255,.35)}
+#settings .sw::after{background:linear-gradient(180deg,#fff,#e9eef0)}
+#settings input[type=range]::-webkit-slider-thumb{background:linear-gradient(180deg,#fff,#e6ebee);box-shadow:0 2px 8px rgba(0,0,0,.45),inset 0 1px 0 #fff}
+#settings select.txt{border-color:rgba(255,255,255,.12);box-shadow:inset 0 1px 0 rgba(255,255,255,.18)}
+#settings .set-ico{box-shadow:inset 0 1.5px 0 rgba(255,255,255,.50),inset 0 -2px 5px rgba(0,0,0,.18),0 4px 12px rgba(0,0,0,.28)}
+#settings .set-nav-row+.set-nav-row::after{right:16px}
+
+/* =====================================================================
+   LIQUID GLASS — button editor + layout toolbar. CSS only; delete to revert.
+   ===================================================================== */
+#editor,#editBar,#editMenu,#macroRecBar{
+  background:linear-gradient(165deg,rgba(255,255,255,.10),rgba(255,255,255,0) 30%,rgba(255,255,255,.04)),rgba(22,27,30,.64);
+  -webkit-backdrop-filter:blur(22px) saturate(190%) brightness(1.08);backdrop-filter:blur(22px) saturate(190%) brightness(1.08);
+  border:1px solid rgba(255,255,255,.14);
+  box-shadow:0 18px 50px rgba(0,0,0,.5),inset 0 1.5px 0 rgba(255,255,255,.28),inset 0 -1px 0 rgba(255,255,255,.10),inset 0 0 22px rgba(255,255,255,.05)}
+#macroRecBar{border-color:rgba(251,113,133,.45)}
+#editor{border-radius:30px}
+
+#editor .sheet-h{padding:17px 17px 7px;min-height:0}
+#editor .sheet-h h2{font-size:15px;font-weight:650;letter-spacing:0;text-align:left;padding-left:4px}
+#editor .sheet-h .ibtn{width:30px;height:30px;
+  background:linear-gradient(160deg,rgba(255,255,255,.18),rgba(255,255,255,.05) 55%,rgba(255,255,255,.10));
+  border-color:rgba(255,255,255,.14);box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 4px 12px rgba(0,0,0,.28)}
+#editor .sheet-h .ibtn .ic{width:17px;height:17px}
+#editor .scroll{padding-left:17px;padding-right:17px}
+#editor .group{border-radius:21px;
+  background:linear-gradient(170deg,rgba(255,255,255,.11),rgba(255,255,255,.045) 40%,rgba(255,255,255,.065));
+  border-color:rgba(255,255,255,.10);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.24),inset 0 -1px 0 rgba(255,255,255,.08),0 8px 22px rgba(0,0,0,.18)}
+
+#editor .row{padding:7px 13px;min-height:36px;column-gap:8px}
+#editor .row.stack{padding-top:8px;padding-bottom:8px;gap:3px}
+#editor .row+.row::after{left:13px;right:13px;background:rgba(255,255,255,.12)}
+#editor .row .l,#editor .row.stack .top .l{font-size:12px;font-weight:500}
+#editor .row .s{font-size:10.5px}
+#editor .row .v{font-size:12px}
+
+#editor .sw{width:41px;height:20px;border:0;box-shadow:inset 0 1px 3px rgba(0,0,0,.30),inset 0 -1px 0 rgba(255,255,255,.12)}
+#editor .sw::before{inset:-12px -6px}
+#editor .sw::after{top:2px;left:2px;width:25px;height:16px;border-radius:99px}
+#editor .sw.on{box-shadow:0 0 12px rgba(52,211,153,.40),inset 0 1px 0 rgba(255,255,255,.35)}
+#editor .sw.on::after{transform:translateX(12px)}
+
+#editor .row .seg{padding:1px;gap:0;border:0;background:rgba(255,255,255,.09);box-shadow:inset 0 1px 3px rgba(0,0,0,.30),inset 0 -1px 0 rgba(255,255,255,.10)}
+#editor .row .seg button{height:24px;min-width:0;padding:0 11px;font-size:10.5px;font-weight:500}
+#editor .row .seg button.on{color:#fff;font-weight:600;
+  background:linear-gradient(180deg,rgba(255,255,255,.30),rgba(255,255,255,0) 55%),var(--accent);
+  box-shadow:0 0 10px rgba(52,211,153,.45),inset 0 1px 0 rgba(255,255,255,.55)}
+
+#editor input[type=range]{height:26px;margin:0}
+#editor input[type=range]::-webkit-slider-runnable-track{height:9px}
+#editor input[type=range]::-webkit-slider-thumb{width:19px;height:19px;margin-top:-5px;background:linear-gradient(180deg,#fff,#e6ebee)}
+#editor input[type=range]::-moz-range-thumb{width:19px;height:19px}
+
+/* 16px text stops iOS zooming in when a field is focused */
+#editor .txt,#editor select.txt{height:34px;border-radius:11px;font-size:16px;border-color:rgba(255,255,255,.12);box-shadow:inset 0 1px 0 rgba(255,255,255,.18)}
+#editor textarea.txt{height:auto}
+
+#editor .edit-actions button,#editor .chip,#editor .nudge-btn,#editBar .chip,#editMenu .chip{
+  background:linear-gradient(170deg,rgba(255,255,255,.16),rgba(255,255,255,.05) 50%,rgba(255,255,255,.09));
+  border:1px solid rgba(255,255,255,.10);box-shadow:inset 0 1px 0 rgba(255,255,255,.28),0 3px 9px rgba(0,0,0,.22)}
+#editor .edit-actions button{height:40px;border-radius:99px;font-size:13px}
+#editor .edit-actions .del{background:linear-gradient(170deg,rgba(251,113,133,.28),rgba(251,113,133,.12));border-color:rgba(251,113,133,.30)}
+#editBar .chip.pri,#editor .chip.pri{
+  background:linear-gradient(180deg,rgba(255,255,255,.32),rgba(255,255,255,0) 55%),var(--accent);
+  border-color:transparent;color:var(--accent-ink);box-shadow:0 0 12px rgba(52,211,153,.40),inset 0 1px 0 rgba(255,255,255,.55)}
+#editBar #editMoreBtn[aria-expanded="true"]{background:var(--accent-a);color:var(--accent)}
+@media (orientation:portrait){#editor::before{display:none}#editor::after{top:5px;width:37px;height:4px;margin-left:-18px}}
+@media (orientation:landscape){#editor{top:calc(var(--sat) + 72px)}}
+
+/* =====================================================================
+   POLISH v1 — glass top bar + control centre, 4x2 colours, press feedback,
+   iPhone-style level sliders.
+   ===================================================================== */
+#bar,#sysPanel{
+  background:linear-gradient(165deg,rgba(255,255,255,.10),rgba(255,255,255,0) 30%,rgba(255,255,255,.04)),rgba(22,27,30,.64);
+  border:1px solid rgba(255,255,255,.14);
+  box-shadow:0 14px 40px rgba(0,0,0,.45),inset 0 1.5px 0 rgba(255,255,255,.26),inset 0 -1px 0 rgba(255,255,255,.10),inset 0 0 20px rgba(255,255,255,.04)}
+#bar{-webkit-backdrop-filter:blur(14px) saturate(180%);backdrop-filter:blur(14px) saturate(180%)}
+#bar .pill,#bar .ibtn,#bar .seg{
+  background:linear-gradient(170deg,rgba(255,255,255,.13),rgba(255,255,255,.04) 50%,rgba(255,255,255,.07));
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.18),inset 0 -1px 0 rgba(255,255,255,.05)}
+#bar .seg button.on{background:rgba(255,255,255,.17);box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 2px 8px rgba(0,0,0,.25)}
+#sysPanel{-webkit-backdrop-filter:blur(24px) saturate(180%);backdrop-filter:blur(24px) saturate(180%)}
+#sysPanel .sheet-h .ibtn,#sysPanel .sys-grid.quick-toggles .sysbtn:not(.on){
+  background:linear-gradient(170deg,rgba(255,255,255,.16),rgba(255,255,255,.05) 50%,rgba(255,255,255,.09));
+  border-color:rgba(255,255,255,.12);box-shadow:inset 0 1px 0 rgba(255,255,255,.28),0 4px 12px rgba(0,0,0,.22)}
+
+#edColors{display:grid;grid-template-columns:repeat(4,34px);gap:10px;max-width:none}
+
+/* press feedback (menus only, not the game controls) */
+#bar .ibtn,#bar .pill,#bar .seg button,#settings .seg button,#editor .seg button,#editor .nudge-btn,
+#editor .edit-actions button,#editBar .chip,#editMenu .chip,#settings .sheet-h .ibtn,#editor .sheet-h .ibtn,
+#sysPanel .sheet-h .ibtn,#edColors .sw-c,#settings .set-ico{transition:transform .35s cubic-bezier(.3,1.6,.5,1),filter .25s,background .2s}
+#bar .ibtn:active,#bar .pill:active,#bar .seg button:active,#settings .seg button:active,#editor .seg button:active,
+#editor .nudge-btn:active,#editor .edit-actions button:active,#editBar .chip:active,#editMenu .chip:active,
+#settings .sheet-h .ibtn:active,#editor .sheet-h .ibtn:active,#sysPanel .sheet-h .ibtn:active,#edColors .sw-c:active,
+#settings .set-nav-row:active .set-ico{transform:scale(.92);filter:brightness(1.35);transition-duration:.06s}
+#settings .sw::after,#editor .sw::after{transition:transform .3s cubic-bezier(.3,1.4,.5,1),width .18s}
+#settings .row:active .sw::after,#editor .row:active .sw::after{width:29px}
+#settings .row:active .sw.on::after,#editor .row:active .sw.on::after{transform:translateX(8px)}
+
+/* level sliders: drag from anywhere */
+#sysPanel .sys-row{touch-action:none;cursor:grab;transition:transform .3s cubic-bezier(.3,1.5,.5,1)}
+#sysPanel .sys-row.drag{transition:none}
+#sysPanel .sys-row::before{transition:width .18s ease-out}   /* rounded edge from .sys-row::before above */
+#sysPanel .sys-row.drag::before{transition:none}
+#sysPanel .sys-row input[type=range]{pointer-events:none}
+/* TOP BAR v2 (light glass) — top bar only; delete this block to revert */
+#bar{background:rgba(20,24,28,.70);border:1px solid rgba(255,255,255,.11);
+  box-shadow:0 10px 30px rgba(0,0,0,.4),inset 0 1px 0 rgba(255,255,255,.12)}
+#bar .pill,#bar .ibtn,#bar .seg{background:rgba(255,255,255,.065);box-shadow:none}
+#bar .seg button.on{background:rgba(255,255,255,.14);box-shadow:inset 0 1px 0 rgba(255,255,255,.14)}
 </style>
 </head>
 <body data-mode="game">
@@ -3443,7 +3779,7 @@ function sysSetSlider(inpId, v, valId) {
 
 function sysApplyState(m) {
   if (!sysOpen) return;   // a poll answer that landed after closing: ignore
-  if (typeof m.vol === 'number' && !sysVolT) {
+  if (typeof m.vol === 'number' && !sysVolT && !$('sysVolRow').classList.contains('drag')) {
     sysVolApplied = clamp(Math.round(m.vol / 2) * 2, 0, 100);
     S.sysVol = sysVolApplied;
     sysSetSlider('sysVol', sysVolApplied, 'sysVolV');
@@ -3667,7 +4003,62 @@ function sysKeyBtn(b, vks, rep) {
   b.addEventListener('pointermove', e => { if (pid === e.pointerId && Math.abs(e.clientY - sy) > 10) stop(); });
   ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => b.addEventListener(ev, stop));
 }
-sysKeyBtn($('sysMute'), [SYS_VK.mute]);
+// mute: handled by the level-slider code below (tap = mute, drag = slide)
+/* iPhone-style level sliders: relative drag from anywhere on the bar (no jump
+   on touch), sub-step smooth fill, a little stretch past either end. The hidden
+   range inputs still drive the PC through their input/change listeners. */
+document.addEventListener('touchstart', () => {}, { passive: true });   // lets :active work on iOS
+[['sysVolRow', sysVolInp], ['sysBriRow', sysBriInp]].forEach(([id, inp]) => {
+  const row = $(id);
+  let pid = null, x0 = 0, from = 0, pos = 0, w = 1, moved = false, onMute = false, raf = 0, over = 0;
+  const paint = () => {
+    raf = 0;
+    row.style.setProperty('--pct', pos + '%');
+    row.style.transformOrigin = over > 0 ? 'left center' : 'right center';
+    row.style.transform = 'scale(' + (1 + Math.min(Math.abs(over), 60) / 2000) + ',' + (1 - Math.min(Math.abs(over), 60) / 900) + ')';
+  };
+  row.addEventListener('pointerdown', e => {
+    if (pid !== null || paused || inp.disabled) return;
+    e.preventDefault();
+    pid = e.pointerId; x0 = e.clientX; moved = false; over = 0;
+    onMute = !!e.target.closest('#sysMute');
+    w = row.getBoundingClientRect().width || 1;
+    from = pos = +inp.value;
+    try { row.setPointerCapture(pid); } catch (_) {}
+  });
+  row.addEventListener('pointermove', e => {
+    if (e.pointerId !== pid) return;
+    let dx = e.clientX - x0;
+    if (!moved) {
+      if (Math.abs(dx) < 3) return;
+      moved = true; x0 = e.clientX; dx = 0;
+      from = pos = +inp.value;
+      row.classList.add('drag');
+      inp.dispatchEvent(new Event('pointerdown'));
+    }
+    const raw = from + dx / w * 100;
+    pos = clamp(raw, 0, 100);
+    over = (raw - pos) * w / 100;
+    // re-anchor past the ends so reversing responds at once
+    if (Math.abs(over) > 60) { over = Math.sign(over) * 60; from = pos + over / w * 100 - dx / w * 100; }
+    const before = inp.value;
+    inp.value = pos;
+    if (inp.value !== before) { inp.dispatchEvent(new Event('input')); if (+inp.value === 0 || +inp.value === 100) haptic(); }
+    if (!raf) raf = requestAnimationFrame(paint);
+  });
+  const end = e => {
+    if (e.pointerId !== pid) return;
+    pid = null;
+    cancelAnimationFrame(raf); raf = 0;
+    row.style.transform = '';
+    if (moved) {
+      row.classList.remove('drag');
+      inp.dispatchEvent(new Event('change'));
+      setPct(inp);
+    } else if (onMute && e.type === 'pointerup' && !paused) { haptic(); combo([SYS_VK.mute]); }
+  };
+  ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(ev => row.addEventListener(ev, end));
+});
 // One icon-only row: YouTube-style back-10 / forward-10 seek arrows around
 // the three media keys. Labels become tooltips + aria-labels only.
 const SYS_MEDIA = [
@@ -4499,17 +4890,17 @@ function renderSettings(animDir) {
       {
         h: 'Input & Modes',
         items: [
-          { k: 'aim', l: 'Aim & Gyro', s: 'Gyro aim, sensitivity, smoothing & touch look', ic: '#i-gyro', bg: 'rgba(52,211,153,.16)', fg: '#34d399' },
-          { k: 'game', l: 'Game & Drive', s: `Profile: ${PROFILES.active} · Tilt steering`, ic: '#i-game', bg: 'rgba(96,165,250,.16)', fg: '#60a5fa' },
-          { k: 'desk', l: 'Desk Shortcuts', s: `${S.desk.active.length}/4 active tabs · Custom sections & keys`, ic: '#i-desk', bg: 'rgba(192,132,252,.16)', fg: '#c084fc' },
-          { k: 'wheels', l: 'Radial Wheels', s: 'Quick action slices per mode', ic: '#i-radial', bg: 'rgba(251,191,36,.16)', fg: '#fbbf24' },
+          { k: 'aim', l: 'Aim & Gyro', s: 'Gyro aim, sensitivity, smoothing & touch look', ic: '#i-gyro', bg: '#34d399', fg: '#06402c' },
+          { k: 'game', l: 'Game & Drive', s: `Profile: ${PROFILES.active} · Tilt steering`, ic: '#i-game', bg: '#5aa9f6', fg: '#0a3560' },
+          { k: 'desk', l: 'Desk Shortcuts', s: `${S.desk.active.length}/4 active tabs · Custom sections & keys`, ic: '#i-desk', bg: '#a581f0', fg: '#341a5e' },
+          { k: 'wheels', l: 'Radial Wheels', s: 'Quick action slices per mode', ic: '#i-radial', bg: '#e6b23a', fg: '#4a3304' },
         ],
       },
       {
         h: 'Controller & Device',
         items: [
-          { k: 'ctrl', l: 'Controls & Pad', s: 'Control size, touchpad, haptics & accent color', ic: '#i-pad', bg: 'rgba(244,114,182,.16)', fg: '#f472b6' },
-          { k: 'sys', l: 'System & Backup', s: 'Wake lock, window buttons, export/import & reset', ic: '#i-sliders', bg: 'rgba(148,163,184,.16)', fg: '#cbd5e1' },
+          { k: 'ctrl', l: 'Controls & Pad', s: 'Control size, touchpad, haptics & accent color', ic: '#i-pad', bg: '#ee6ea0', fg: '#57102f' },
+          { k: 'sys', l: 'System & Backup', s: 'Wake lock, window buttons, export/import & reset', ic: '#i-sliders', bg: '#9aa5b5', fg: '#272d38' },
         ],
       },
     ];
