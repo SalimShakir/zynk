@@ -58,7 +58,8 @@ def save(img, name):
     print("saved", name, img.size)
 
 
-save(render(180), "icon-180.png")          # iOS home screen (opaque square; iOS rounds it)
-save(render(192), "icon-192.png")
-save(render(512), "icon-512.png")
-save(render(512, maskable=True), "icon-maskable-512.png")
+if __name__ == "__main__":
+    save(render(180), "icon-180.png")          # iOS home screen (opaque square; iOS rounds it)
+    save(render(192), "icon-192.png")
+    save(render(512), "icon-512.png")
+    save(render(512, maskable=True), "icon-maskable-512.png")
