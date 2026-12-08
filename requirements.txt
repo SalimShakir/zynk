@@ -10,3 +10,8 @@ vgamepad; sys_platform == "linux" or sys_platform == "win32"
 qrcode[pil]
 # Native keyboard/mouse injection on Linux and macOS.
 pynput; sys_platform != "win32"
+# OPTIONAL on Windows - event-driven "Now Playing" metadata for the phone's
+# System panel, via Windows SMTC. Zynk runs fine without it: the media
+# transport buttons always work, only track/app info and album art need it.
+#   pip install winrt-runtime winrt-Windows.Media.Control winrt-Windows.Storage.Streams
+# (older Pythons can use the equivalent `winsdk` package instead)

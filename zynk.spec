@@ -51,6 +51,12 @@ if sys.platform == "win32":
         datas += collect_data_files("vgamepad", includes=["**/*.dll", "**/*.msi", "**/*.exe"])
     except Exception:
         pass
+    # Optional Now Playing (SMTC) projections: imported dynamically by
+    # server.py, so static analysis cannot see them. Without the packages
+    # installed, PyInstaller just warns and the exe keeps the clean
+    # media-buttons-only fallback. winrt-runtime's own hook collects the
+    # projection tables and the native runtime once these are named.
+    hiddenimports += ["winrt.windows.media.control", "winrt.windows.storage.streams"]
 else:
     # Native keyboard/mouse backend on Linux and macOS.
     try:

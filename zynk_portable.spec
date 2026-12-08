@@ -43,6 +43,8 @@ if sys.platform == "win32":
         datas += collect_data_files("vgamepad", includes=["**/*.dll", "**/*.msi", "**/*.exe"])
     except Exception:
         pass
+    # Optional Now Playing (SMTC) projections (see zynk.spec for details).
+    hiddenimports += ["winrt.windows.media.control", "winrt.windows.storage.streams"]
 else:
     try:
         hiddenimports += collect_submodules("pynput")

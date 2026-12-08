@@ -158,16 +158,23 @@ body.editing .slide.sel{outline:2px solid var(--accent);outline-offset:6px}
 body[data-mode=desk] #desk{display:flex}
 #deskPad{position:relative;flex:1 1 0;min-height:120px}
 #deskPad.padsurf{position:relative;top:auto;left:auto;right:auto;bottom:auto}
-.desk-side{display:flex;flex-direction:column;gap:8px;min-height:0}
-.desk-tabs{display:flex;gap:8px;align-items:center}
-.desk-tabs .seg{flex:1}.desk-tabs .seg button{flex:1;padding:0 6px}
-.kbbtn{height:36px;padding:0 14px;border-radius:14px;display:flex;align-items:center;gap:7px;background:var(--accent);color:var(--accent-ink);font-size:12.5px;font-weight:750}
-#clipOpen{width:44px;min-width:44px;padding:0;justify-content:center}
-.keys{display:grid;grid-template-columns:repeat(4,1fr);grid-auto-rows:max-content;align-content:start;gap:8px;overflow-y:auto;touch-action:pan-y;max-height:calc(4*56px + 3*8px);padding-bottom:2px}
-.key{height:54px;border-radius:16px;background:rgba(255,255,255,.055);border:1px solid var(--stroke);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;
+.desk-side{display:flex;flex-direction:column;gap:8px;min-height:0;min-width:0}
+.desk-tabs{display:flex;gap:8px;align-items:center;min-width:0;padding:0 2px}
+.desk-tabs .seg{flex:1 1 0;min-width:0;overflow:hidden}
+.desk-tabs .seg button{flex:1 1 0;min-width:0;padding:0 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kbbtn{height:38px;padding:0 11px;border-radius:14px;display:flex;align-items:center;gap:5px;background:var(--accent);color:var(--accent-ink);font-size:12.5px;font-weight:750;flex:none}
+.kbbtn .ic{width:17px;height:17px}
+#clipOpen{width:40px;min-width:40px;padding:0;justify-content:center}
+.keys{display:grid;grid-template-columns:repeat(4,1fr);grid-auto-rows:max-content;align-content:start;gap:8px;overflow-y:auto;scrollbar-width:none;-ms-overflow-style:none;touch-action:pan-y;max-height:calc(4*56px + 3*8px);padding-bottom:2px}
+.keys::-webkit-scrollbar{display:none}
+.key{height:54px;border-radius:16px;background:rgba(255,255,255,.055);border:1px solid var(--stroke);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:0 6px;min-width:0;
   font-size:13px;font-weight:700;box-shadow:inset 0 1px 0 rgba(255,255,255,.08);transition:transform .08s,background .1s;touch-action:pan-y}
+.key span,.key small{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .key small{font-size:10px;font-weight:600;color:var(--muted);letter-spacing:.2px}
 .key.down{background:var(--accent-a);border-color:var(--accent);transform:scale(.95)}
+.desk-empty{grid-column:1 / -1;min-height:54px;padding:12px 14px;border-radius:16px;border:1px dashed var(--stroke);background:rgba(255,255,255,.03);
+  color:var(--muted);font-size:12.5px;font-weight:650;display:flex;align-items:center;justify-content:center;text-align:center;cursor:pointer}
+.desk-empty:active{background:rgba(255,255,255,.07);color:var(--text)}
 @media (orientation:landscape){
   #desk{flex-direction:row}
   #deskPad{flex:1.1 1 0}
@@ -209,16 +216,58 @@ body[data-mode=drive]:not(.editing) #driveHud.show{display:block}
   border:1px solid var(--stroke);border-radius:28px;box-shadow:0 30px 80px rgba(0,0,0,.6);
   visibility:hidden;opacity:0;transition:transform .32s cubic-bezier(.2,.9,.2,1),opacity .22s,visibility 0s .32s}
 .sheet.open{visibility:visible;opacity:1;transition:transform .32s cubic-bezier(.2,.9,.2,1),opacity .22s,visibility 0s}
-.sheet-h{display:flex;align-items:center;justify-content:space-between;padding:16px 18px 8px}
-.sheet-h h2{margin:0;font-size:19px;font-weight:800;letter-spacing:.2px}
-.sheet-h .ibtn{background:rgba(255,255,255,.08)}
-.sheet-tabs{padding:4px 16px 10px}.sheet-tabs .seg{width:100%}.sheet-tabs .seg button{flex:1}
-.scroll{overflow-y:auto;touch-action:pan-y;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding:4px 14px calc(16px + var(--sab))}
+.sheet-h{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:16px 18px 8px}
+.sheet-h h2{margin:0;font-size:19px;font-weight:800;letter-spacing:.2px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sheet-h .ibtn{background:rgba(255,255,255,.08);flex:none}
+.sheet-back{display:none;align-items:center;gap:2px;height:30px;padding:0 4px 0 0;border:0;border-radius:0;background:none;color:var(--accent);font-size:14.5px;font-weight:600;flex:none;position:relative;justify-self:start;transition:opacity .15s}
+.sheet-back::before{content:"";position:absolute;inset:-8px -10px}
+.sheet-back svg{width:17px;height:17px;transform:rotate(90deg);margin-left:-4px;flex:none}
+.sheet-back:active{background:none;opacity:.5}
+#settings.sub .sheet-back{display:inline-flex}
+#settings.sub .sheet-h{display:grid;grid-template-columns:minmax(82px,1fr) minmax(0,auto) minmax(82px,1fr);align-items:center;gap:6px;min-height:44px;padding:10px 14px 9px;border-bottom:1px solid rgba(255,255,255,.07)}
+#settings.sub .sheet-h h2{text-align:center;font-size:15.5px;font-weight:700;letter-spacing:.1px;line-height:1.2}
+#settings.sub .sheet-h .ibtn{justify-self:end;width:30px;height:30px;border-radius:50%;background:rgba(255,255,255,.08)}
+#settings.sub .sheet-h .ibtn::before{inset:-6px}
+#settings.sub .sheet-h .ibtn .ic{width:16px;height:16px}
+#settings.sub .scroll{padding-top:6px}
+#settings.sub .scroll>.group-h:first-child{padding-top:6px}
+.set-nav-row{display:flex;align-items:center;gap:12px;padding:12px 14px;min-height:58px;cursor:pointer;transition:background .12s}
+.set-nav-row+.set-nav-row{border-top:1px solid var(--stroke)}
+.set-nav-row:active{background:rgba(255,255,255,.07)}
+.set-ico{width:34px;height:34px;border-radius:10px;display:flex;align-items:center;justify-content:center;flex:none;border:1px solid rgba(255,255,255,.08)}
+.set-ico svg{width:18px;height:18px}
+.set-nav-txt{flex:1;min-width:0}
+.set-nav-txt .l{font-size:15px;font-weight:650;line-height:1.25}
+.set-nav-txt .s{font-size:11.5px;color:var(--muted);margin-top:2px;line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.set-chev{width:16px;height:16px;color:var(--muted);opacity:.65;transform:rotate(-90deg);flex:none}
+@keyframes setSlideFwd{from{opacity:0;transform:translate3d(18px,0,0)}to{opacity:1;transform:none}}
+@keyframes setSlideBack{from{opacity:0;transform:translate3d(-18px,0,0)}to{opacity:1;transform:none}}
+@keyframes setTitleFade{from{opacity:0;transform:translateY(2px)}to{opacity:1;transform:none}}
+#setBody.anim-fwd>*{animation:setSlideFwd .22s cubic-bezier(.2,.9,.25,1) both}
+#setBody.anim-back>*{animation:setSlideBack .22s cubic-bezier(.2,.9,.25,1) both}
+#settingsTitle.anim-title{animation:setTitleFade .18s ease-out both}
+.sheet-tabs{padding:4px 16px 10px}.sheet-tabs .seg{width:100%;overflow-x:auto;scrollbar-width:none;-ms-overflow-style:none;touch-action:pan-x}.sheet-tabs .seg::-webkit-scrollbar{display:none}.sheet-tabs .seg button{flex:1 0 auto;white-space:nowrap}
+.scroll{overflow-y:auto;overflow-x:hidden;touch-action:pan-y;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding:4px 14px calc(16px + var(--sab))}
 .group-h{font-size:11.5px;font-weight:750;letter-spacing:.9px;text-transform:uppercase;color:var(--muted);padding:14px 6px 8px}
 .group{background:rgba(255,255,255,.045);border:1px solid var(--stroke);border-radius:18px;overflow:hidden}
 .row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;min-height:50px}
 .row+.row{border-top:1px solid var(--stroke)}
 .row .l{font-size:14.5px;font-weight:600}.row .s{font-size:11.5px;color:var(--muted);margin-top:3px;line-height:1.35;font-weight:500}
+.row.has-info:not(.stack){flex-wrap:wrap;row-gap:0}
+.row .l-wrap{display:inline-flex;align-items:center;gap:6px;flex:1 1 auto;min-width:0}
+.row.stack .top .l-wrap{margin-right:8px}
+.row .l-wrap .l{min-width:0}
+.info-btn{position:relative;flex:none;width:20px;height:20px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;color:var(--muted);opacity:.78;transition:color .15s,background .15s,opacity .15s}
+.info-btn::before{content:"";position:absolute;inset:-8px}
+.info-btn svg{width:15px;height:15px;display:block}
+.info-btn:active{opacity:1}
+.row.info-open .info-btn{color:var(--accent);background:var(--accent-a);opacity:1}
+.row .row-info-wrap{flex:1 0 100%;display:grid;grid-template-rows:0fr;opacity:0;margin-top:0;pointer-events:none;
+  transition:grid-template-rows .2s cubic-bezier(.2,.9,.25,1),opacity .18s ease,margin-top .2s cubic-bezier(.2,.9,.25,1)}
+.row.stack .row-info-wrap{flex:none;width:100%}
+.row.info-open .row-info-wrap{grid-template-rows:1fr;opacity:1;margin-top:8px;pointer-events:auto}
+.row .row-info{min-height:0;overflow:hidden}
+.row .row-info-inner{padding:8px 11px;border-radius:11px;background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.06);font-size:12px;line-height:1.42;color:var(--muted);font-weight:500}
 .row.stack{flex-direction:column;align-items:stretch;gap:2px}
 .row .top{display:flex;justify-content:space-between;align-items:baseline}
 .row .v{font-variant-numeric:tabular-nums;font-weight:750;color:var(--accent);font-size:13.5px}
@@ -237,7 +286,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:26px;heigh
 .txt,select.txt{width:100%;height:42px;border-radius:12px;background:rgba(255,255,255,.07);border:1px solid var(--stroke);color:var(--text);padding:0 12px;font-size:16px;font-family:inherit;-webkit-appearance:none;appearance:none}
 select.txt{background-image:linear-gradient(45deg,transparent 50%,#8a93a6 50%),linear-gradient(135deg,#8a93a6 50%,transparent 50%);background-position:calc(100% - 20px) 18px,calc(100% - 15px) 18px;background-size:5px 5px;background-repeat:no-repeat}
 textarea.txt{height:auto;min-height:96px;padding:10px 12px;line-height:1.45;resize:vertical;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:14px}
-#edMacroRow[hidden],#edTurboRateRow[hidden],#edAltLabelRow[hidden],#edAltMacroRow[hidden]{display:none}
+#edMacroRow[hidden],#edTurboRateRow[hidden],#edAltActionRow[hidden],#edAltLabelRow[hidden],#edAltMacroRow[hidden]{display:none}
 #edMacroHint.bad,#edAltMacroHint.bad{color:var(--danger)}
 .macro-actions{display:flex;gap:8px;margin-top:8px}
 .macro-actions .chip{flex:1;justify-content:center;height:36px}
@@ -329,8 +378,8 @@ body.clip-open #scrim{display:none}
     max-height:calc(100vh - var(--sat) - var(--sab) - 24px);margin:0;transform:translate(40px,-50%)}
   #sysPanel.open{transform:translateY(-50%)}
 }
-#sysPanel .sheet-h{padding:18px 24px 10px}
-#sysPanel .sheet-h h2{font-size:22px}
+#sysPanel .sheet-h{padding:18px 24px 10px;position:relative}
+#sysPanel .sheet-h h2{font-size:22px;text-align:center;padding-left:46px}
 #sysPanel .sheet-h .ibtn{width:46px;height:46px;border-radius:50%;background:rgba(255,255,255,.1)}
 #sysPanel .scroll{padding:4px 24px calc(20px + var(--sab))}
 .sys-levels{display:grid;gap:4px;padding:12px 18px;border:1px solid var(--stroke);border-radius:22px;
@@ -340,15 +389,15 @@ body.clip-open #scrim{display:none}
 .sys-row .ic{width:22px;height:22px;color:var(--muted);flex:none}
 .sys-row input[type=range]{flex:1}
 .sys-val{min-width:44px;text-align:right;font-variant-numeric:tabular-nums;font-weight:750;color:var(--accent);font-size:13.5px}
-#sysBriV:empty{display:none}
-.sys-vol-toggle{width:38px;height:38px;display:flex;align-items:center;justify-content:center;flex:none;border-radius:12px;
-  background:transparent;color:var(--muted);touch-action:manipulation}
-.sys-vol-toggle .ic{width:22px;height:22px}
+.sys-vol-toggle,.sys-ico-box{width:38px;height:38px;display:flex;align-items:center;justify-content:center;flex:none;border-radius:12px;
+  background:transparent;color:var(--muted)}
+.sys-vol-toggle{touch-action:manipulation}
+.sys-vol-toggle .ic,.sys-ico-box .ic{width:22px;height:22px}
 .sys-vol-toggle:active,.sys-vol-toggle.down{background:var(--accent-a);color:var(--accent)}
-.sys-uns{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);padding:8px 2px 2px}
+.sys-uns{display:flex;align-items:center;justify-content:center;gap:8px;font-size:12px;color:var(--muted);padding:8px 2px 2px;text-align:center}
 #sysBriUn[hidden]{display:none}
 .sys-uns .ic{width:15px;height:15px;flex:none}
-.sys-h{font-size:12px;font-weight:800;letter-spacing:.9px;text-transform:uppercase;color:var(--muted);padding:18px 4px 10px}
+.sys-h{font-size:12px;font-weight:800;letter-spacing:.9px;text-transform:uppercase;color:var(--muted);padding:18px 4px 10px;text-align:center}
 .sys-grid{display:grid;gap:8px}
 .sys-grid.quick-toggles{grid-template-columns:repeat(2,minmax(0,1fr))}
 .sysbtn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;min-height:54px;
@@ -359,9 +408,9 @@ body.clip-open #scrim{display:none}
 .sysbtn:active,.sysbtn.down{background:var(--accent-a);color:var(--accent);transform:scale(.97)}
 .sysbtn.on{background:var(--accent-a);border-color:var(--accent);color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent-a)}
 .sysbtn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-#sysPanel .sys-grid.quick-toggles .sysbtn{flex-direction:row;justify-content:flex-start;gap:13px;min-height:70px;padding:0 22px;
+#sysPanel .sys-grid.quick-toggles .sysbtn{flex-direction:row;justify-content:center;gap:11px;min-height:70px;padding:0 16px;
   border-radius:999px;background:rgba(255,255,255,.035);font-size:15px}
-#sysPanel .sys-grid.quick-toggles .sysbtn .ic{width:25px;height:25px}
+#sysPanel .sys-grid.quick-toggles .sysbtn .ic{width:24px;height:24px}
 #sysPanel .sys-grid.quick-toggles .sysbtn.on{background:var(--accent-a)}
 #sysMediaGrid{display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:82px;padding:6px 12px;
   border:1px solid var(--stroke);border-radius:999px;background:rgba(255,255,255,.045)}
@@ -373,40 +422,48 @@ body.clip-open #scrim{display:none}
 .sys-row.off,.sys-row.off .ic{opacity:.45}
 .sys-row.off input[type=range],.sys-row.off button{pointer-events:none}
 @media (orientation:portrait){
-  #sysPanel{max-height:min(420px,calc(78vh - var(--sat) - var(--sab)))}
-  #sysPanel .sheet-h{padding:10px 18px 6px}
-  #sysPanel .sheet-h h2{font-size:20px}
-  #sysPanel .sheet-h .ibtn{width:40px;height:40px}
-  #sysPanel .scroll{padding:2px 18px calc(12px + var(--sab))}
+  /* Airy Control Center: the sheet may take up to ~60% of the screen
+     (520px cap) instead of a hard 420px, and the sliders slim down to a
+     4px track with an 18px knob - comfortable modules, no cramming. */
+  #sysPanel{max-height:min(520px,calc(84vh - var(--sat) - var(--sab)))}
+  #sysPanel .sheet-h{padding:8px 18px 4px;min-height:52px}
+  #sysPanel .sheet-h h2{font-size:20px;padding-left:40px}
+  #sysPanel .sheet-h .ibtn{width:38px;height:38px}
+  #sysPanel .scroll{padding:2px 16px calc(12px + var(--sab))}
+  #sysPanel .sys-h{padding:9px 4px 5px}
   .sys-levels{gap:0;padding:8px 14px}
-  .sys-row{min-height:48px;gap:10px}
+  .sys-row{min-height:46px;gap:10px}
   #sysPanel .sys-row .ic{width:20px;height:20px}
-  #sysPanel .sys-row input[type=range]{height:28px;margin:0}
-  #sysPanel .sys-vol-toggle{width:34px;height:34px}
+  #sysPanel .sys-vol-toggle,#sysPanel .sys-ico-box{width:34px;height:34px}
   .sys-levels .sys-row+.sys-row{padding-top:2px}
-  #sysPanel .sys-h{padding:10px 4px 6px}
+  /* thin sliders: light track + small knob, still a 26px touch row */
+  #sysPanel .sys-row input[type=range]{height:26px;margin:0}
+  #sysPanel .sys-row input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:2px}
+  #sysPanel .sys-row input[type=range]::-webkit-slider-thumb{width:18px;height:18px;margin-top:-7px;box-shadow:0 1px 6px rgba(0,0,0,.55)}
   #sysPanel .sys-grid{gap:8px}
-  #sysPanel .sys-grid.quick-toggles .sysbtn{min-height:58px;padding:0 16px;gap:10px;font-size:14px}
+  #sysPanel .sys-grid.quick-toggles .sysbtn{min-height:56px;padding:0 14px;gap:10px;font-size:14px}
   #sysPanel .sys-grid.quick-toggles .sysbtn .ic{width:22px;height:22px}
-  #sysMediaGrid{min-height:62px;padding:4px 10px}
+  #sysMediaGrid{min-height:60px;padding:4px 10px}
   #sysPanel #sysMediaGrid .sysbtn{min-height:52px}
   #sysPanel #sysMediaGrid .sysbtn .ic{width:22px;height:22px}
   #sysPanel #sysMediaGrid .sysbtn.sys-play{flex-basis:64px;min-height:56px}
 }
 @media (orientation:landscape) and (max-height:440px){
   #sysPanel .sheet-h{padding:8px 18px 4px}
-  #sysPanel .sheet-h h2{font-size:18px}
+  #sysPanel .sheet-h h2{font-size:18px;padding-left:36px}
   #sysPanel .sheet-h .ibtn{width:36px;height:36px}
   #sysPanel .scroll{padding:2px 18px 8px}
   .sys-levels{gap:0;padding:4px 12px}
   .sys-row{min-height:44px;gap:10px}
   #sysPanel .sys-row .ic{width:20px;height:20px}
   #sysPanel .sys-row input[type=range]{height:26px;margin:0}
-  #sysPanel .sys-vol-toggle{width:34px;height:34px}
+  #sysPanel .sys-row input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:2px}
+  #sysPanel .sys-row input[type=range]::-webkit-slider-thumb{width:18px;height:18px;margin-top:-7px}
+  #sysPanel .sys-vol-toggle,#sysPanel .sys-ico-box{width:34px;height:34px}
   .sys-levels .sys-row+.sys-row{padding-top:2px}
   #sysPanel .sys-h{padding:8px 4px 5px}
   #sysPanel .sys-grid{gap:6px}
-  #sysPanel .sys-grid.quick-toggles .sysbtn{min-height:50px;padding:0 16px;gap:10px;font-size:13px}
+  #sysPanel .sys-grid.quick-toggles .sysbtn{min-height:50px;padding:0 14px;gap:10px;font-size:13px}
   #sysPanel .sys-grid.quick-toggles .sysbtn .ic{width:21px;height:21px}
   #sysMediaGrid{min-height:56px;padding:4px 10px}
   #sysPanel #sysMediaGrid .sysbtn{min-height:48px}
@@ -444,8 +501,9 @@ body.clip-open #scrim{display:none}
 
 /* ---------- Pair screen ---------- */
 #pair{position:fixed;inset:0;z-index:250;display:none;flex-direction:column;align-items:center;justify-content:center;padding:calc(var(--sat) + 18px) 22px calc(var(--sab) + 18px);
-  overflow-y:auto;touch-action:pan-y;text-align:center;
+  overflow-y:auto;scrollbar-width:none;-ms-overflow-style:none;touch-action:pan-y;text-align:center;
   background:radial-gradient(70% 50% at 50% 0%,rgba(52,211,153,.14),transparent 70%),radial-gradient(60% 40% at 50% 100%,rgba(99,102,241,.14),transparent 70%),var(--bg)}
+#pair::-webkit-scrollbar{display:none}
 .pair-inner{width:min(340px,100%);display:flex;flex-direction:column;align-items:center;gap:10px;margin:auto 0}
 .pair-logo{width:76px;height:76px;border-radius:22px;overflow:hidden;border:1px solid rgba(255,255,255,.14);box-shadow:0 18px 44px rgba(0,0,0,.55),0 0 48px var(--accent-a)}
 .pair-logo img{width:100%;height:100%;object-fit:cover;display:block}
@@ -584,7 +642,9 @@ body{overscroll-behavior:none;-webkit-overflow-scrolling:auto}
 /* ---------- Desk / Canvas mode ergonomics ---------- */
 #desk{gap:10px}
 .desk-side{gap:10px}
-.kbbtn{height:44px;padding:0 16px;border-radius:15px;font-size:13px}
+.desk-tabs{padding:0 2px}
+.kbbtn{height:40px;padding:0 11px;gap:5px;border-radius:14px;font-size:12.5px}
+#clipOpen{width:42px;min-width:42px;padding:0}
 .keys{gap:10px;max-height:calc(4*54px + 3*10px);padding:2px 2px 4px}
 .key{height:54px;border-radius:16px;font-size:14px}
 .key:active{background:var(--accent-a)}
@@ -649,7 +709,8 @@ textarea.txt{font-size:16px;min-height:104px}
 /* macro recorder */
 .macro-actions{gap:10px;margin-top:10px}
 .macro-actions .chip{height:44px;font-size:13.5px}
-.macro-steps{gap:6px;max-height:190px;scrollbar-width:none;overscroll-behavior:contain}
+.macro-steps{gap:6px;max-height:190px;scrollbar-width:none;-ms-overflow-style:none;overscroll-behavior:contain}
+.macro-steps::-webkit-scrollbar{display:none}
 .macro-step{padding:6px 8px 6px 10px;border-radius:12px;gap:8px;min-height:40px}
 .macro-step input.macro-ms{width:70px;height:32px;border-radius:9px;font-size:16px}
 .macro-step .ms-btn{min-width:36px;height:32px;padding:0 9px;border-radius:9px;font-size:12px}
@@ -676,6 +737,7 @@ textarea.txt{font-size:16px;min-height:104px}
   #editor.top{bottom:auto;top:calc(var(--sat) + var(--hud-h) + 12px);transform:translate3d(0,-40px,0);max-height:calc(100% - var(--sat) - var(--iy) - var(--hud-h) - 24px)}
   #settings::before,#editor::before{content:"";position:absolute;top:7px;left:50%;width:38px;height:4px;margin-left:-19px;border-radius:3px;background:rgba(255,255,255,.22);pointer-events:none}
   .sheet-h{padding-top:20px}
+  #settings.sub .sheet-h{min-height:48px;padding-top:15px;padding-bottom:8px}
   #kb{left:max(var(--sal),8px);right:max(var(--sar),8px);top:calc(var(--sat) + var(--hud-h) + 6px)}
   #clip{left:max(var(--sal),8px);right:max(var(--sar),8px);top:calc(var(--sat) + var(--hud-h) + 6px)}
 }
@@ -810,9 +872,10 @@ body[data-mode=canvas] #canvas{display:block;overflow:visible}
 body[data-mode=canvas] #canvasSurf{position:absolute;inset:0;min-height:0}
 body[data-mode=canvas] #canvasTools{position:absolute;inset:0;z-index:30;display:block;overflow:visible;padding:0;pointer-events:none}
 .ct-rail{position:absolute;left:10px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;align-items:center;gap:4px;
-  max-height:calc(100% - 32px);overflow-y:auto;scrollbar-width:none;
+  max-height:calc(100% - 32px);overflow-y:auto;scrollbar-width:none;-ms-overflow-style:none;
   padding:6px;border:1px solid var(--stroke);border-radius:24px;background:var(--glass);-webkit-backdrop-filter:blur(20px) saturate(150%);
   backdrop-filter:blur(20px) saturate(150%);box-shadow:0 10px 28px rgba(0,0,0,.35);pointer-events:auto}
+.ct-rail::-webkit-scrollbar{display:none}
 .ct-top-actions{position:absolute;top:8px;right:8px;display:flex;gap:6px;padding:5px;border:1px solid var(--stroke);border-radius:18px;
   background:var(--glass);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);pointer-events:auto}
 .ct-bottom{position:absolute;left:50%;bottom:calc(var(--sab) + 8px);transform:translateX(-50%);display:flex;align-items:center;gap:8px;
@@ -832,9 +895,10 @@ body[data-mode=canvas] #canvasTools .ct-bottom .ctool.ct-type{width:auto;min-wid
 .ct-tool-label{font-size:10px;font-weight:800;letter-spacing:-.3px}
 .ct-more-wrap{position:relative}
 .ct-pop{position:absolute;left:calc(100% + 8px);bottom:0;z-index:40;width:min(300px,calc(100vw - 96px));max-height:min(70vh,560px);
-  overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:2px;padding:6px;pointer-events:auto;
+  overflow-y:auto;scrollbar-width:none;-ms-overflow-style:none;overscroll-behavior:contain;display:flex;flex-direction:column;gap:2px;padding:6px;pointer-events:auto;
   background:var(--sheet);-webkit-backdrop-filter:blur(24px);backdrop-filter:blur(24px);border:1px solid var(--stroke);border-radius:20px;
   box-shadow:0 18px 44px rgba(0,0,0,.55)}
+.ct-pop::-webkit-scrollbar{display:none}
 .ct-pop-h{padding:9px 10px 5px;color:var(--muted);font-size:10.5px;font-weight:800;letter-spacing:.8px;text-transform:uppercase}
 .ct-opt{display:flex;align-items:center;justify-content:space-between;gap:12px;height:50px;padding:0 14px;border-radius:14px;font-size:14px;
   font-weight:650;text-align:left;touch-action:manipulation}
@@ -847,23 +911,114 @@ body[data-mode=canvas] #canvasTools .ct-bottom .ctool.ct-type{width:auto;min-wid
 }
 
 /* ---------- PC window buttons (close / minimise / maximise) ---------- */
-#winBtns{position:fixed;z-index:40;display:none;align-items:center;padding:0 4px;border-radius:999px;
-  background:var(--glass);border:1px solid var(--stroke);box-shadow:0 8px 20px rgba(0,0,0,.35)}
+#winBtns{position:fixed;z-index:40;display:none;align-items:center;gap:2px;padding:0 5px;border-radius:999px;
+  background:var(--glass);-webkit-backdrop-filter:blur(18px) saturate(150%);backdrop-filter:blur(18px) saturate(150%);
+  border:1px solid var(--stroke);box-shadow:0 8px 20px rgba(0,0,0,.35)}
 body.winbtns:not(.coop):not(.editing):not(.macro-rec) #winBtns{display:flex}
-#winBtns button{width:36px;height:34px;display:flex;align-items:center;justify-content:center;touch-action:none}
-#winBtns i{width:15px;height:15px;border-radius:50%;background:#ff5f57;transition:transform .1s,box-shadow .15s}
-#winBtns [data-win=min] i{background:#febc2e}
-#winBtns [data-win=max] i{background:#28c840}
-#winBtns button.down i{transform:scale(.8)}
-#winBtns button.armed i{box-shadow:0 0 0 4px rgba(255,95,87,.45)}
+#winBtns button{position:relative;width:30px;height:32px;display:flex;align-items:center;justify-content:center;touch-action:none}
+#winBtns button::before{content:"";position:absolute;inset:-4px -1px}
+#winBtns i{width:16px;height:16px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+  background:radial-gradient(circle at 35% 30%,#ff7a72,#ff5f57 65%,#e1463e);color:rgba(77,0,0,.85);
+  box-shadow:inset 0 0 0 .5px rgba(0,0,0,.28),inset 0 1px 0 rgba(255,255,255,.32);transition:transform .1s,box-shadow .15s}
+#winBtns i svg{width:10px;height:10px;display:block;filter:drop-shadow(0 .5px 0 rgba(255,255,255,.26))}
+#winBtns [data-win=min] i{background:radial-gradient(circle at 35% 30%,#ffd059,#febc2e 65%,#df9d16);color:rgba(98,54,0,.86)}
+#winBtns [data-win=max] i{background:radial-gradient(circle at 35% 30%,#44dc5b,#28c840 65%,#1aa630);color:rgba(0,58,10,.88)}
+#winBtns button.down i{transform:scale(.82)}
+#winBtns button.armed i{box-shadow:0 0 0 3.5px rgba(255,95,87,.5),inset 0 0 0 .5px rgba(0,0,0,.28)}
 #winBtns[data-pos^=t]{top:calc(var(--sat) + var(--hud-h) + 10px)}
 #winBtns[data-pos^=b]{bottom:calc(var(--iy) + 8px)}
 #winBtns[data-pos$=l]{left:var(--ix)}
 #winBtns[data-pos$=r]{right:max(var(--sar),12px)}
 #winBtns[data-pos$=c]{left:50%;transform:translateX(-50%)}
+#deskPad #winBtns{position:absolute;z-index:5;background:rgba(12,15,22,.6);transform:none}
+#deskPad #winBtns[data-pos^=t]{top:10px;bottom:auto}
+#deskPad #winBtns[data-pos^=b]{bottom:10px;top:auto}
+#deskPad #winBtns[data-pos$=l]{left:10px;right:auto}
+#deskPad #winBtns[data-pos$=r]{right:10px;left:auto}
+#deskPad #winBtns[data-pos$=c]{left:50%;right:auto;transform:translateX(-50%)}
 /* keep clear of the canvas toolbars */
 body[data-mode=canvas] #winBtns[data-pos=tr]{top:calc(var(--sat) + var(--hud-h) + 70px)}
 body[data-mode=canvas] #winBtns[data-pos^=b]{bottom:calc(var(--iy) + 80px)}
+
+/* ---------- In-app confirm / prompt modal ---------- */
+#uiModal{position:fixed;inset:0;z-index:110;display:none;align-items:center;justify-content:center;padding:20px;
+  background:rgba(6,8,13,.56);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+#uiModal.show{display:flex}
+.ui-dialog{width:min(360px,100%);padding:18px;border-radius:22px;background:var(--sheet);
+  -webkit-backdrop-filter:blur(26px) saturate(160%);backdrop-filter:blur(26px) saturate(160%);
+  border:1px solid var(--stroke);box-shadow:0 24px 60px rgba(0,0,0,.65);display:flex;flex-direction:column;gap:14px}
+.ui-dialog-msg{font-size:15px;font-weight:650;line-height:1.45;color:var(--text)}
+.ui-dialog-acts{display:flex;gap:10px;justify-content:flex-end}
+.ui-dialog-acts button{flex:1;height:44px;border-radius:14px;font-size:14.5px;font-weight:750;background:rgba(255,255,255,.08);color:var(--text)}
+.ui-dialog-acts button.ok{background:var(--accent);color:var(--accent-ink)}
+.ui-dialog-acts button.ok.danger{background:rgba(251,113,133,.18);color:var(--danger);border:1px solid rgba(251,113,133,.35)}
+
+/* ---------- Editor position nudge + Desk customizer ---------- */
+.nudge-pad{display:flex;align-items:center;gap:6px;flex:none}
+.nudge-col{display:flex;flex-direction:column;gap:6px}
+.nudge-btn{width:38px;height:36px;border-radius:11px;background:rgba(255,255,255,.07);border:1px solid var(--stroke);color:var(--text);font-size:16px;font-weight:750;display:flex;align-items:center;justify-content:center;touch-action:none;transition:background .1s,transform .08s}
+.nudge-btn:active,.nudge-btn.down{background:var(--accent-a);border-color:var(--accent);color:var(--accent);transform:scale(.92)}
+.desk-set-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 14px;min-height:52px}
+.desk-set-row+.desk-set-row{border-top:1px solid var(--stroke)}
+.desk-set-main{flex:1;min-width:0}
+.desk-set-main .l{font-size:14.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.desk-set-main .s{font-size:11.5px;color:var(--muted);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.desk-set-acts{display:flex;align-items:center;gap:6px;flex:none}
+.desk-mini{height:32px;padding:0 10px;border-radius:10px;background:rgba(255,255,255,.08);color:var(--text);font-size:12px;font-weight:700}
+.desk-mini.on{background:var(--accent-a);color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.desk-mini.del{background:rgba(251,113,133,.12);color:var(--danger)}
+.desk-mini:disabled{opacity:.35;pointer-events:none}
+.desk-drag-handle{flex:none;width:28px;height:36px;margin:-4px 0 -4px -6px;display:flex;align-items:center;justify-content:center;color:var(--muted);cursor:grab;touch-action:none;border-radius:8px;transition:color .12s,background .12s}
+.desk-drag-handle:active,.desk-set-row.dragging .desk-drag-handle{color:var(--accent);cursor:grabbing;background:var(--accent-a)}
+.desk-drag-handle.off{opacity:.25;pointer-events:none}
+.desk-sorting .desk-set-row[data-drag]{transition:transform .16s cubic-bezier(.2,.8,.2,1)}
+.desk-set-row.dragging{transition:none !important;position:relative;z-index:5;background:rgba(30,36,50,.96);box-shadow:0 8px 24px rgba(0,0,0,.45),inset 0 0 0 1px var(--accent);border-radius:12px}
+#deskBtnModal{position:fixed;inset:0;z-index:105;display:none;align-items:center;justify-content:center;padding:16px;
+  background:rgba(6,8,13,.58);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+#deskBtnModal.show{display:flex}
+.desk-modal{width:min(390px,100%);max-height:90vh;overflow-y:auto;scrollbar-width:none;padding:18px;border-radius:22px;background:var(--sheet);
+  -webkit-backdrop-filter:blur(26px) saturate(160%);backdrop-filter:blur(26px) saturate(160%);
+  border:1px solid var(--stroke);box-shadow:0 24px 60px rgba(0,0,0,.65);display:flex;flex-direction:column;gap:12px}
+.desk-modal::-webkit-scrollbar{display:none}
+.desk-modal h3{margin:0;font-size:17px;font-weight:800}
+.desk-field{display:flex;flex-direction:column;gap:5px}
+.desk-field label{font-size:12px;font-weight:700;color:var(--muted)}
+.desk-mods{display:flex;gap:6px;flex-wrap:wrap}
+.desk-mods button{height:30px;padding:0 10px;border-radius:9px;background:rgba(255,255,255,.07);border:1px solid var(--stroke);color:var(--text);font-size:12px;font-weight:700}
+.desk-mods button.on{background:var(--accent-a);border-color:var(--accent);color:var(--accent)}
+.desk-chord-hint{font-size:11.5px;color:var(--muted);min-height:16px}
+.desk-chord-hint.bad{color:var(--danger)}
+.desk-rep-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 0}
+
+/* ---------- Now Playing card (System panel media) ---------- */
+.np-card{position:relative;overflow:hidden;border:1px solid var(--stroke);border-radius:22px;
+  background:rgba(255,255,255,.04);box-shadow:inset 0 1px 0 rgba(255,255,255,.045)}
+.np-ambient{position:absolute;inset:-42% -18%;background-position:center;background-size:cover;
+  filter:blur(26px) saturate(160%);opacity:.45;transition:opacity .35s;pointer-events:none}
+.np-card.noart .np-ambient{background:radial-gradient(110% 150% at 30% 0%,var(--accent-a),transparent 62%);opacity:.5}
+.np-main{position:relative;display:flex;align-items:center;gap:12px;padding:12px 13px 9px}
+.np-art{width:48px;height:48px;border-radius:12px;flex:none;overflow:hidden;position:relative;
+  display:flex;align-items:center;justify-content:center;color:var(--muted);
+  background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.09);box-shadow:0 6px 16px rgba(0,0,0,.4)}
+.np-art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+.np-art .ic{width:22px;height:22px;opacity:.75}
+.np-meta{flex:1;min-width:0}
+.np-title{font-size:14.5px;font-weight:800;letter-spacing:.2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.np-sub{font-size:11.5px;font-weight:600;color:var(--muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.np-eq{display:flex;align-items:flex-end;gap:2.5px;height:15px;flex:none;opacity:.3;color:var(--muted);
+  transition:opacity .25s,color .25s}
+.np-eq i{width:3px;border-radius:99px;background:currentColor;height:35%;transition:height .25s}
+.np-card.playing .np-eq{opacity:1;color:var(--accent)}
+.np-card.playing .np-eq i{animation:npEq 1.05s ease-in-out infinite}
+.np-card.playing .np-eq i:nth-child(2){animation-delay:-.35s}
+.np-card.playing .np-eq i:nth-child(3){animation-delay:-.7s}
+@keyframes npEq{0%,100%{height:30%}50%{height:100%}}
+.np-card #sysMediaGrid{border:0;background:none;border-radius:0;box-shadow:none}
+@media (orientation:portrait){
+  .np-main{padding:10px 12px 8px}
+  .np-art{width:44px;height:44px;border-radius:11px}
+  .np-title{font-size:13.5px}
+}
 </style>
 </head>
 <body data-mode="game">
@@ -903,6 +1058,7 @@ body[data-mode=canvas] #winBtns[data-pos^=b]{bottom:calc(var(--iy) + 80px)}
   <symbol id="i-back10" viewBox="0 0 24 24"><path d="M12 5.6a6.8 6.8 0 1 0 6.8 6.8"/><path d="M15.5 2.3 12 5.6l3.5 3.3"/><text x="12" y="14.9" text-anchor="middle" font-size="7" font-weight="800" fill="currentColor" stroke="none">10</text></symbol>
   <symbol id="i-fwd10" viewBox="0 0 24 24"><path d="M12 5.6a6.8 6.8 0 1 1-6.8 6.8"/><path d="M8.5 2.3 12 5.6 8.5 8.9"/><text x="12" y="14.9" text-anchor="middle" font-size="7" font-weight="800" fill="currentColor" stroke="none">10</text></symbol>
   <symbol id="i-playpause" viewBox="0 0 24 24"><path d="M6 5.5v13M11.2 5.5v13" stroke-width="2.4"/><path d="M15 5.5l6 6.5-6 6.5z" fill="currentColor" stroke-width="1.2"/></symbol>
+  <symbol id="i-note" viewBox="0 0 24 24"><path d="M8.6 18.4V6l9.4-2v12.2"/><circle cx="6.2" cy="18.4" r="2.5"/><circle cx="15.6" cy="16.2" r="2.5"/></symbol>
 </defs></svg>
 
 <div id="app">
@@ -967,9 +1123,9 @@ body[data-mode=canvas] #winBtns[data-pos^=b]{bottom:calc(var(--iy) + 80px)}
   </div>
 
   <div id="winBtns" role="group" aria-label="PC window controls" data-pos="tr">
-    <button type="button" data-win="close" aria-label="Close PC window"><i></i></button>
-    <button type="button" data-win="min" aria-label="Minimise PC window"><i></i></button>
-    <button type="button" data-win="max" aria-label="Maximise PC window"><i></i></button>
+    <button type="button" data-win="close" aria-label="Close PC window"><i><svg viewBox="0 0 12 12"><path d="M3.2 3.2L8.8 8.8M8.8 3.2L3.2 8.8" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round"/></svg></i></button>
+    <button type="button" data-win="min" aria-label="Minimise PC window"><i><svg viewBox="0 0 12 12"><path d="M2.8 6h6.4" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round"/></svg></i></button>
+    <button type="button" data-win="max" aria-label="Maximise PC window"><i><svg viewBox="0 0 12 12"><path d="M4.6 2.8H9.2V7.4Z M2.8 4.6V9.2H7.4Z" fill="currentColor"/></svg></i></button>
   </div>
 
   <div id="editBar">
@@ -996,8 +1152,12 @@ body[data-mode=canvas] #winBtns[data-pos^=b]{bottom:calc(var(--iy) + 80px)}
 
   <!-- Settings -->
   <aside class="sheet" id="settings" aria-label="Settings">
-    <div class="sheet-h"><h2>Settings</h2><button class="ibtn" id="settingsClose" aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button></div>
-    <div class="sheet-tabs"><div class="seg" id="setTabs"></div></div>
+    <div class="sheet-h">
+      <button type="button" class="sheet-back" id="settingsBack" aria-label="Back to Settings"><svg class="ic"><use href="#i-chev"/></svg><span>Settings</span></button>
+      <h2 id="settingsTitle">Settings</h2>
+      <button class="ibtn" id="settingsClose" aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button>
+    </div>
+    <div class="sheet-tabs" id="setTabsWrap" hidden><div class="seg" id="setTabs"></div></div>
     <div class="scroll" id="setBody"></div>
   </aside>
 
@@ -1025,10 +1185,26 @@ body[data-mode=canvas] #winBtns[data-pos^=b]{bottom:calc(var(--iy) + 80px)}
           <div class="top"><div class="l">Alternate macro steps</div><div class="v" id="edAltMacroCount"></div></div>
           <textarea class="txt" id="edAltMacro" rows="3" maxlength="4000" placeholder="ctrl+z&#10;wait 100" autocomplete="off" autocapitalize="none" spellcheck="false"></textarea>
           <div class="s" id="edAltMacroHint">One step per line: ctrl+s · wait 150 · click left · pad A</div>
+          <div class="macro-actions">
+            <button type="button" class="chip rec" id="edAltMacroRec">● Record Macro</button>
+            <button type="button" class="chip" id="edAltMacroPlay">▶ Replay</button>
+          </div>
+          <div class="macro-steps" id="edAltMacroSteps"></div>
         </div>
         <div class="row only-btn"><div class="l">Shape</div><div class="seg" id="edShape"><button data-v="circle" class="on">Circle</button><button data-v="square">Square</button></div></div>
         <div class="row stack"><div class="top"><div class="l" id="edSizeL">Size</div><div class="v" id="edSizeV">80</div></div><input type="range" id="edSize" min="40" max="320" step="2"></div>
         <div class="row stack only-slide"><div class="top"><div class="l">Width</div><div class="v" id="edWidthV">72</div></div><input type="range" id="edWidth" min="28" max="150" step="2"></div>
+        <div class="row" id="edNudgeRow">
+          <div><div class="l">Position</div><div class="s" id="edPosV">50% · 50%</div></div>
+          <div class="nudge-pad" role="group" aria-label="Nudge position">
+            <button type="button" class="nudge-btn" data-dx="-1" data-dy="0" aria-label="Nudge left">←</button>
+            <div class="nudge-col">
+              <button type="button" class="nudge-btn" data-dx="0" data-dy="-1" aria-label="Nudge up">↑</button>
+              <button type="button" class="nudge-btn" data-dx="0" data-dy="1" aria-label="Nudge down">↓</button>
+            </div>
+            <button type="button" class="nudge-btn" data-dx="1" data-dy="0" aria-label="Nudge right">→</button>
+          </div>
+        </div>
         <div class="row only-btn"><div class="l">Color</div><div class="swatches" id="edColors"></div></div>
         <div class="row only-btn"><div><div class="l">Latch</div><div class="s">Tap once to hold, tap again to release</div></div><div class="sw" id="edLatch"></div></div>
         <div class="row only-btn"><div><div class="l">Turbo / Auto-repeat</div><div class="s">Hold to repeatedly fire action</div></div><div class="sw" id="edTurbo"></div></div>
@@ -1072,9 +1248,9 @@ body[data-mode=canvas] #winBtns[data-pos^=b]{bottom:calc(var(--iy) + 80px)}
             <span class="sys-val" id="sysVolV">50%</span>
           </div>
           <div class="sys-row" id="sysBriRow">
-            <svg class="ic"><use href="#i-sun"/></svg>
+            <span class="sys-ico-box" aria-hidden="true"><svg class="ic"><use href="#i-sun"/></svg></span>
             <input type="range" id="sysBri" min="0" max="100" step="1" value="50" aria-label="PC screen brightness">
-            <span class="sys-val" id="sysBriV"></span>
+            <span class="sys-val" id="sysBriV">50%</span>
           </div>
           <div class="sys-uns" id="sysBriUn" hidden><svg class="ic"><use href="#i-sun"/></svg><span>This display doesn’t support brightness control</span></div>
         </div>
@@ -1085,13 +1261,64 @@ body[data-mode=canvas] #winBtns[data-pos^=b]{bottom:calc(var(--iy) + 80px)}
           <button class="sysbtn" id="sysCanvas" type="button" aria-label="Toggle Canvas mode" aria-pressed="false"><svg class="ic"><use href="#i-pen"/></svg><span>Canvas</span></button>
         </div>
         <div class="sys-h">Media</div>
-        <div class="sys-grid m5" id="sysMediaGrid"></div>
+        <div class="np-card noart" id="npCard" aria-live="polite">
+          <div class="np-ambient" id="npAmbient" aria-hidden="true"></div>
+          <div class="np-main">
+            <div class="np-art" id="npArt" aria-hidden="true"><svg class="ic"><use href="#i-note"/></svg></div>
+            <div class="np-meta">
+              <div class="np-title" id="npTitle">No media info yet</div>
+              <div class="np-sub" id="npSub">Transport buttons always work</div>
+            </div>
+            <div class="np-eq" id="npEq" aria-hidden="true"><i></i><i></i><i></i></div>
+          </div>
+          <div class="sys-grid m5" id="sysMediaGrid"></div>
+        </div>
       </div>
     </aside>
   </div>
 
   <div id="pause"><button class="cta" id="resumeBtn">Resume</button><p>Input is paused — nothing is sent to your PC</p></div>
   <div id="radialOverlay" aria-hidden="true"><div id="radialWheel"><svg id="radialSvg" viewBox="-136 -136 272 272"></svg></div></div>
+  <div id="uiModal" aria-hidden="true" role="dialog" aria-modal="true">
+    <div class="ui-dialog">
+      <div class="ui-dialog-msg" id="uiModalMsg"></div>
+      <input class="txt" id="uiModalInp" type="text" autocomplete="off" hidden>
+      <div class="ui-dialog-acts">
+        <button type="button" id="uiModalCancel">Cancel</button>
+        <button type="button" class="ok" id="uiModalOk">OK</button>
+      </div>
+    </div>
+  </div>
+  <div id="deskBtnModal" aria-hidden="true" role="dialog" aria-modal="true">
+    <div class="desk-modal">
+      <h3 id="deskBtnTitle">Edit shortcut</h3>
+      <div class="desk-field"><label for="deskBtnName">Label</label><input class="txt" id="deskBtnName" maxlength="16" placeholder="e.g. Screenshot" autocomplete="off"></div>
+      <div class="desk-field"><label for="deskBtnSub">Sub-label (optional)</label><input class="txt" id="deskBtnSub" maxlength="16" placeholder="Auto from shortcut" autocomplete="off"></div>
+      <div class="desk-field">
+        <label for="deskBtnPreset">Quick preset</label>
+        <select class="txt" id="deskBtnPreset"></select>
+      </div>
+      <div class="desk-field">
+        <label for="deskBtnKeys">Shortcut keys</label>
+        <input class="txt" id="deskBtnKeys" maxlength="60" placeholder="e.g. ctrl+shift+s or f11" autocomplete="off" autocapitalize="none" spellcheck="false">
+        <div class="desk-mods" id="deskBtnMods">
+          <button type="button" data-mod="ctrl">+Ctrl</button>
+          <button type="button" data-mod="shift">+Shift</button>
+          <button type="button" data-mod="alt">+Alt</button>
+          <button type="button" data-mod="win">+Win</button>
+        </div>
+        <div class="desk-chord-hint" id="deskBtnHint">Example: ctrl+c · alt+tab · win+d · volup · f5</div>
+      </div>
+      <div class="desk-rep-row">
+        <div><div class="l" style="font-size:14px;font-weight:600">Repeat while held</div><div class="s" style="font-size:11.5px;color:var(--muted)">Good for volume, arrows, or Backspace</div></div>
+        <div class="sw" id="deskBtnRep"></div>
+      </div>
+      <div class="ui-dialog-acts">
+        <button type="button" id="deskBtnCancel">Cancel</button>
+        <button type="button" class="ok" id="deskBtnSave">Save</button>
+      </div>
+    </div>
+  </div>
   <div id="toast"></div>
   <button id="zoomReset" type="button" aria-label="Reset view"><svg class="ic" style="width:15px;height:15px"><use href="#i-refresh"/></svg><span>Reset view</span></button>
 
@@ -1101,8 +1328,8 @@ body[data-mode=canvas] #winBtns[data-pos^=b]{bottom:calc(var(--iy) + 80px)}
       <h2>Pair with PC</h2>
       <p id="pairInfo">Enter the 6-digit PIN shown on your PC</p>
       <div class="pin-wrap" id="pinWrap">
-        <div class="pin-box active">0</div><div class="pin-box">0</div><div class="pin-box">0</div>
-        <div class="pin-box">0</div><div class="pin-box">0</div><div class="pin-box">0</div>
+        <div class="pin-box active"></div><div class="pin-box"></div><div class="pin-box"></div>
+        <div class="pin-box"></div><div class="pin-box"></div><div class="pin-box"></div>
         <input id="pairPin" type="tel" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="one-time-code" aria-label="6-digit pairing PIN">
       </div>
       <div id="pairErr">Invalid PIN</div>
@@ -1157,18 +1384,30 @@ const K_SET = 'gp2_settings', K_LAY = 'gp2_layouts', K_MODE = 'gp2_mode', K_PROF
 function loadJSON(k, d) { try { const r = localStorage.getItem(k); if (r) return JSON.parse(r); } catch (e) {} return d; }
 function saveJSON(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
 function merge(base, over) {
-  const out = clone(base);
+  const out = (base && typeof base === 'object') ? clone(base) : {};
   if (over && typeof over === 'object') for (const k in over) {
-    if (over[k] && typeof over[k] === 'object' && !Array.isArray(over[k]) && typeof out[k] === 'object') out[k] = merge(out[k], over[k]);
+    if (over[k] && typeof over[k] === 'object' && !Array.isArray(over[k]) && out[k] && typeof out[k] === 'object' && !Array.isArray(out[k])) out[k] = merge(out[k], over[k]);
     else out[k] = over[k];
   }
   return out;
 }
 
+const DESK_DEFAULTS = {
+  Edit: [['Copy','Ctrl C',[0x11,0x43]],['Paste','Ctrl V',[0x11,0x56]],['Cut','Ctrl X',[0x11,0x58]],['Undo','Ctrl Z',[0x11,0x5A]],
+         ['Redo','Ctrl Y',[0x11,0x59]],['Select all','Ctrl A',[0x11,0x41]],['Find','Ctrl F',[0x11,0x46]],['Save','Ctrl S',[0x11,0x53]]],
+  Media: [['Vol −','',[0xAE],1],['Vol +','',[0xAF],1],['Mute','',[0xAD]],['Play / Pause','',[0xB3]],
+          ['Previous','',[0xB1]],['Next','',[0xB0]],['Screenshot','Win ⇧ S',[0x5B,0x10,0x53]],['Desktop','Win D',[0x5B,0x44]]],
+  Window: [['Switch app','Alt Tab',[0x12,0x09]],['Start','Win',[0x5B]],['Task view','Win Tab',[0x5B,0x09]],['Desktop','Win D',[0x5B,0x44]],
+           ['Back','Alt ←',[0x12,0x25]],['Forward','Alt →',[0x12,0x27]],['New tab','Ctrl T',[0x11,0x54]],['Close tab','Ctrl W',[0x11,0x57]],
+           ['Refresh','F5',[0x74]],['Full screen','F11',[0x7A]]],
+  Keys: [['Esc','',[0x1B]],['Tab','',[9]],['Enter','',[13]],['⌫','Backspace',[8],1],['←','',[0x25],1],['↑','',[0x26],1],['↓','',[0x28],1],['→','',[0x27],1],
+         ['Del','',[0x2E],1],['Home','',[0x24]],['End','',[0x23]],['PgUp','',[0x21],1],['PgDn','',[0x22],1]],
+};
+let deskTab = 'Edit';
 const DEF = {
   accent: 'mint',
   gyroOn: { game: true, pad: false, desk: false, drive: true, canvas: false },
-  gyroAct: 'always', gyroAxis: 'classic', gyroSens: 0.85, gyroRatio: 1, gyroSmooth: 0.1, gyroDz: 0.35,
+  gyroAct: 'always', gyroAxis: 'classic', gyroCurve: 'linear', gyroSens: 0.85, gyroRatio: 1, gyroSmooth: 0.1, gyroDz: 0.35,
   invX: false, invY: false, bias: { a: 0, b: 0, g: 0 },
   touchLook: true, touchSens: 1.8, lookArea: 'right', lookOut: 'mouse', rsGain: 1,
   floatStick: false, autoSprint: true, btnScale: 1, haptics: true,
@@ -1182,8 +1421,41 @@ const DEF = {
   drive: { steerMode: 'tilt', steerSens: 1, steerDz: 0.12, steerSmooth: 0.15, steerInv: false, steerRange: 35, forceLandscape: true },
   wheelSlices: { game: [], desk: [], drive: [] },
   canvas: { drawMode: 'draw', coordMode: 'abs', ink: true, penOnly: false, aspect: true, penBtn: 'right', app: 'art' },
+  desk: null,
 };
 let S = merge(DEF, loadJSON(K_SET, {}));
+function ensureDeskConfig() {
+  if (!S.desk || typeof S.desk !== 'object') {
+    S.desk = { sections: clone(DESK_DEFAULTS), active: Object.keys(DESK_DEFAULTS).slice(0, 4) };
+  }
+  const rawSec = (S.desk.sections && typeof S.desk.sections === 'object') ? S.desk.sections : {};
+  const sections = {};
+  Object.keys(rawSec).forEach(k => {
+    const cleanName = String(k || '').trim().slice(0, 14);
+    if (!cleanName || !Array.isArray(rawSec[k])) return;
+    sections[cleanName] = rawSec[k].map(it => {
+      if (!Array.isArray(it)) return null;
+      const name = String(it[0] || '').trim().slice(0, 16);
+      const sub = String(it[1] || '').trim().slice(0, 16);
+      const vks = Array.isArray(it[2]) ? it[2].map(n => +n | 0).filter(n => n > 0 && n <= 255).slice(0, 6) : [];
+      if (!name || !vks.length) return null;
+      return it[3] ? [name, sub, vks, 1] : [name, sub, vks];
+    }).filter(Boolean);
+  });
+  if (!Object.keys(sections).length) Object.assign(sections, clone(DESK_DEFAULTS));
+  S.desk.sections = sections;
+  const allKeys = Object.keys(sections);
+  const active = [];
+  if (Array.isArray(S.desk.active)) {
+    S.desk.active.forEach(k => {
+      if (sections[k] && !active.includes(k) && active.length < 4) active.push(k);
+    });
+  }
+  if (!active.length) active.push(allKeys[0]);
+  S.desk.active = active;
+  if (!active.includes(deskTab)) deskTab = active[0];
+}
+ensureDeskConfig();
 const saveS = () => saveJSON(K_SET, S);
 let LAY = loadJSON(K_LAY, {});
 let PROFILES = loadJSON(K_PROF, null);
@@ -1214,7 +1486,13 @@ function applyLookArea() { document.body.classList.toggle('look-full', S.lookAre
 function applyBgPad() { document.body.classList.toggle('no-bgpad', !S.bgPad); }
 function applyWinBtns() {
   document.body.classList.toggle('winbtns', !!S.winBtns);
-  $('winBtns').dataset.pos = S.winBtnsPos;
+  const wb = $('winBtns');
+  wb.dataset.pos = S.winBtnsPos;
+  const host = (mode === 'desk') ? $('deskPad') : $('app');
+  if (host && wb.parentElement !== host) {
+    if (host === $('app') && $('bar') && $('bar').nextSibling) host.insertBefore(wb, $('bar').nextSibling);
+    else host.appendChild(wb);
+  }
 }
 function updatePlayerTag() {
   const tag = $('playerTag');
@@ -1513,6 +1791,7 @@ function renderStatus() {
   const dotCol = wsState === 'live' ? 'var(--accent)' : wsState === 'off' ? 'var(--danger)' : 'var(--warn)';
   $('startDot').style.background = dotCol; $('startDot').style.color = dotCol; // color drives the glow (currentColor)
   $('startInfo').textContent = wsState === 'live' ? 'Ready' : wsState === 'connecting' ? 'Connecting to PC…' : 'Waiting for PC…';
+  if (typeof sysSyncConn === 'function' && sysOpen) sysSyncConn();
 }
 function showPair(err) {
   if (previewMode) {
@@ -1640,6 +1919,7 @@ function connectWS() {
       }
       else if (m.t === 'sysstate') { if (typeof sysApplyState === 'function') sysApplyState(m); }
       else if (m.t === 'sysack') { if (typeof sysApplyAck === 'function') sysApplyAck(m); }
+      else if (m.t === 'media') { if (typeof sysApplyMedia === 'function') sysApplyMedia(m); }
     } catch (e) {}
   };
   sock.onclose = ev => {
@@ -1756,7 +2036,18 @@ function onMotion(e) {
   if (Math.abs(pitch) < dz) pitch = 0;
   const k = 1 - S.gyroSmooth;
   sm.x += (yaw - sm.x) * k; sm.y += (pitch - sm.y) * k;
-  const gain = dt * 8.4 * S.gyroSens;
+  let curveScale = 1;
+  if (S.gyroCurve && S.gyroCurve !== 'linear') {
+    const mag = Math.hypot(sm.x, sm.y);
+    if (S.gyroCurve === 'precision') {
+      const t = clamp(mag / 70, 0, 1);
+      curveScale = 0.45 + 0.7 * (t * t * (3 - 2 * t));
+    } else if (S.gyroCurve === 'flick') {
+      const t = clamp((mag - 35) / 130, 0, 1);
+      curveScale = 1 + 0.85 * (t * t * (3 - 2 * t));
+    }
+  }
+  const gain = dt * 8.4 * S.gyroSens * curveScale;
   let dx = sm.x * gain, dy = sm.y * gain * S.gyroRatio;
   if (S.invX) dx = -dx; if (S.invY) dy = -dy;
   addLook(dx, dy);
@@ -2306,7 +2597,7 @@ function attachPad(surf, hintEl, background) {
   const mouseUp = b => send({ t: 'mouse_up', b });
   const click = b => { mouseDown(b); mouseUp(b); haptic(); };
   surf.addEventListener('pointerdown', e => {
-    if (editMode || paused || (background && (!S.bgPad || S.coop))) return; e.preventDefault();
+    if (editMode || paused || (background && (!S.bgPad || S.coop)) || e.target.closest('#winBtns')) return; e.preventDefault();
     // A fresh primary touch means every previous touch has ended. If an up
     // event was ever missed, discard the stale pointers instead of treating
     // this new touch as a second finger (which used to stop mouse movement).
@@ -2506,7 +2797,21 @@ function renderCanvasTools() {
       saveS(); renderCanvasTools();
       toast({ right: 'Stylus button: Right-click', pan: 'Stylus button: Hold to Pan', alt: 'Stylus button: Alt / Eyedropper' }[c.penBtn]);
     });
-    moreWrap.appendChild(pop);
+    pop.style.right = 'auto'; pop.style.bottom = 'auto';
+    box.appendChild(pop);
+    const positionPop = () => {
+      const br = box.getBoundingClientRect();
+      if (!br.width || !br.height) return;
+      const rr = rail.getBoundingClientRect(), mr = more.getBoundingClientRect();
+      const left = Math.min(Math.max(8, rr.right - br.left + 8), Math.max(8, br.width - pop.offsetWidth - 8));
+      const desiredTop = (mr.bottom - br.top) - pop.offsetHeight;
+      const top = clamp(desiredTop, 8, Math.max(8, br.height - pop.offsetHeight - 8));
+      pop.style.left = Math.round(left) + 'px';
+      pop.style.top = Math.round(top) + 'px';
+    };
+    positionPop();
+    requestAnimationFrame(positionPop);
+    rail.addEventListener('scroll', positionPop, { passive: true });
   }
 }
 // Tap anywhere outside the options panel closes it (no re-render, so the tapped button still gets its click)
@@ -2802,33 +3107,76 @@ function attachCanvas(surf, hintEl) {
 /* ================================================================
    Desk shortcuts + typing
 ================================================================ */
-const DESK = {
-  Edit: [['Copy','Ctrl C',[0x11,0x43]],['Paste','Ctrl V',[0x11,0x56]],['Cut','Ctrl X',[0x11,0x58]],['Undo','Ctrl Z',[0x11,0x5A]],
-         ['Redo','Ctrl Y',[0x11,0x59]],['Select all','Ctrl A',[0x11,0x41]],['Find','Ctrl F',[0x11,0x46]],['Save','Ctrl S',[0x11,0x53]]],
-  Media: [['Vol −','',[0xAE],1],['Vol +','',[0xAF],1],['Mute','',[0xAD]],['Play / Pause','',[0xB3]],
-          ['Previous','',[0xB1]],['Next','',[0xB0]],['Screenshot','Win ⇧ S',[0x5B,0x10,0x53]],['Desktop','Win D',[0x5B,0x44]]],
-  Window: [['Switch app','Alt Tab',[0x12,0x09]],['Start','Win',[0x5B]],['Task view','Win Tab',[0x5B,0x09]],['Desktop','Win D',[0x5B,0x44]],
-           ['Back','Alt ←',[0x12,0x25]],['Forward','Alt →',[0x12,0x27]],['New tab','Ctrl T',[0x11,0x54]],['Close tab','Ctrl W',[0x11,0x57]],
-           ['Refresh','F5',[0x74]],['Full screen','F11',[0x7A]]],
-  Keys: [['Esc','',[0x1B]],['Tab','',[9]],['Enter','',[13]],['⌫','Backspace',[8],1],['←','',[0x25],1],['↑','',[0x26],1],['↓','',[0x28],1],['→','',[0x27],1],
-         ['Del','',[0x2E],1],['Home','',[0x24]],['End','',[0x23]],['PgUp','',[0x21],1],['PgDn','',[0x22],1]],
+const VK_LABELS = {
+  0x11:'Ctrl', 0x10:'Shift', 0x12:'Alt', 0x5B:'Win', 0x1B:'Esc', 0x09:'Tab', 0x0D:'Enter',
+  0x20:'Space', 0x08:'Backspace', 0x2E:'Del', 0x2D:'Ins', 0x25:'←', 0x26:'↑', 0x27:'→', 0x28:'↓',
+  0x24:'Home', 0x23:'End', 0x21:'PgUp', 0x22:'PgDn', 0xAF:'Vol+', 0xAE:'Vol−', 0xAD:'Mute',
+  0xB3:'Play/Pause', 0xB1:'Prev', 0xB0:'Next', 0x2C:'PrtSc', 0xBB:'+', 0xBD:'-', 0xBC:',',
+  0xBE:'.', 0xBF:'/', 0xBA:';', 0xDE:"'", 0xC0:'`', 0xDB:'[', 0xDD:']', 0xDC:'\\',
 };
-let deskTab = 'Edit';
+const VK_TOKENS = {
+  0x11:'ctrl', 0x10:'shift', 0x12:'alt', 0x5B:'win', 0x1B:'esc', 0x09:'tab', 0x0D:'enter',
+  0x20:'space', 0x08:'backspace', 0x2E:'del', 0x2D:'ins', 0x25:'left', 0x26:'up', 0x27:'right', 0x28:'down',
+  0x24:'home', 0x23:'end', 0x21:'pgup', 0x22:'pgdn', 0xAF:'volup', 0xAE:'voldown', 0xAD:'mute',
+  0xB3:'playpause', 0xB1:'prevtrack', 0xB0:'nexttrack', 0x2C:'printscreen', 0xBB:'plus', 0xBD:'minus',
+  0xBC:'comma', 0xBE:'period', 0xBF:'slash', 0xBA:'semicolon', 0xDE:'quote', 0xC0:'backtick',
+  0xDB:'bracketleft', 0xDD:'bracketright', 0xDC:'backslash',
+};
+function vkToToken(vk) {
+  if (VK_TOKENS[vk]) return VK_TOKENS[vk];
+  if (vk >= 0x41 && vk <= 0x5A) return String.fromCharCode(vk).toLowerCase();
+  if (vk >= 0x30 && vk <= 0x39) return String.fromCharCode(vk);
+  if (vk >= 0x70 && vk <= 0x7B) return 'f' + (vk - 0x6F);
+  return '';
+}
+function vkToDisplay(vk) {
+  if (VK_LABELS[vk]) return VK_LABELS[vk];
+  if (vk >= 0x41 && vk <= 0x5A) return String.fromCharCode(vk);
+  if (vk >= 0x30 && vk <= 0x39) return String.fromCharCode(vk);
+  if (vk >= 0x70 && vk <= 0x7B) return 'F' + (vk - 0x6F);
+  return '0x' + vk.toString(16).toUpperCase();
+}
+function vksToChord(vks) { return (vks || []).map(vkToToken).filter(Boolean).join('+'); }
+function formatDeskVks(vks) { return (vks || []).map(vkToDisplay).filter(Boolean).join(' '); }
+function parseDeskChord(str) {
+  const parts = String(str || '').trim().toLowerCase().split('+').map(s => s.trim()).filter(Boolean);
+  if (!parts.length) return { error: 'Enter at least one key (e.g. ctrl+s or f11)' };
+  const vks = [];
+  for (const p of parts) {
+    const vk = macroKey(p);
+    if (vk == null) return { error: `Unknown key "${p}"` };
+    vks.push(vk);
+  }
+  if (vks.length > 6) return { error: 'Maximum 6 keys per shortcut' };
+  return { vks };
+}
 const combo = vks => send({ t: 'combo', vks });
 const deskStops = new Set();   // cancel callbacks for the keys currently on screen
 function stopDeskKeys() { deskStops.forEach(fn => fn()); }
 function renderDesk() {
+  ensureDeskConfig();
   stopDeskKeys(); deskStops.clear();
   const tabs = $('deskTabs'); tabs.innerHTML = '';
-  Object.keys(DESK).forEach(n => {
+  S.desk.active.forEach(n => {
     const b = document.createElement('button'); b.textContent = n; b.className = n === deskTab ? 'on' : '';
     b.addEventListener('click', () => { deskTab = n; renderDesk(); haptic(); });
     tabs.appendChild(b);
   });
   const box = $('deskKeys'); box.innerHTML = '';
-  DESK[deskTab].forEach(([name, sub, vks, rep]) => {
+  const items = S.desk.sections[deskTab] || [];
+  if (!items.length) {
+    const empty = document.createElement('button');
+    empty.type = 'button';
+    empty.className = 'desk-empty';
+    empty.textContent = `No shortcuts in "${deskTab}" — tap to add in Settings`;
+    empty.addEventListener('click', () => { deskEditSec = deskTab; openSettings('desk'); });
+    box.appendChild(empty);
+    return;
+  }
+  items.forEach(([name, sub, vks, rep]) => {
     const k = document.createElement('button'); k.className = 'key';
-    k.innerHTML = `<span>${name}</span>${sub ? `<small>${sub}</small>` : ''}`;
+    const sp = document.createElement('span'); sp.textContent = name; k.appendChild(sp);
+    if (sub) { const sm = document.createElement('small'); sm.textContent = sub; k.appendChild(sm); }
     let t1 = null, t2 = null, pid = null, sx = 0, sy = 0;
     const stop = () => { clearTimeout(t1); clearInterval(t2); pid = null; k.classList.remove('down'); };
     deskStops.add(stop);
@@ -2904,6 +3252,13 @@ kbInput.addEventListener('keydown', e => {
   else if (e.key === 'ArrowUp') combo([0x26]);
   else if (e.key === 'ArrowDown') combo([0x28]);
   else if (e.key === 'ArrowRight') combo([0x27]);
+  else if ((e.key === 'Backspace' || e.keyCode === 8) && !e.isComposing && kbInput.selectionStart === 0 && kbInput.selectionEnd === 0) {
+    e.preventDefault();
+    combo(e.ctrlKey ? [0x11, 0x08] : [0x08]);
+  } else if ((e.key === 'Delete' || e.keyCode === 46) && !e.isComposing && kbInput.selectionStart === kbInput.value.length && kbInput.selectionEnd === kbInput.value.length) {
+    e.preventDefault();
+    combo([0x2E]);
+  }
 });
 // Hold-to-repeat quick keys - proper key-down/key-up, not repeated taps:
 // one key-down on press, re-downs every KEY_REPEAT_RATE ms after
@@ -3025,11 +3380,11 @@ clipManual.addEventListener('keydown', e => {
 // Desktop controls.
 const SYS_VK = { up: 0xAF, down: 0xAE, mute: 0xAD, prev: 0xB1, play: 0xB3, next: 0xB0, left: 0x25, right: 0x27 };
 const SYS_POLL_MS = 2000;     // brightness resync while the panel is open
-const SYS_VOL_STEP_MS = 55;   // the Desk keys' hold-to-repeat cadence
+const SYS_VOL_STEP_MS = 20;   // responsive stepping so 0-100 ramps smoothly like PC volume
 const sysOv = $('sysOverlay'), sysSheet = $('sysPanel');
 let sysOpen = false, sysPollT = null;
 let sysBriDrag = false, sysBriSent = null, sysBriBad = false, sysBriDirty = false;
-let sysVolApplied = null, sysVolT = null;   // estimate already stepped to the PC
+let sysVolApplied = null, sysVolOver = 0, sysVolT = null;   // estimate already stepped to the PC
 
 // Brightness throttle: leading-edge + trailing, so the first move of a
 // drag lands on the wire immediately, everything inside the gap coalesces
@@ -3047,12 +3402,17 @@ function makeSysThrottle(gapMs) {
     final(v, fn) { cur = v; clearTimeout(timer); timer = null; fire(fn); },
   };
 }
-const sysBriTh = makeSysThrottle(300);
-const sysSendBri = v => { if (v !== sysBriSent) { sysBriSent = v; send({ t: 'sysbright', v }); } };
+const sysBriTh = makeSysThrottle(90);
+const sysSendBri = v => { if (wsState === 'live' && v !== sysBriSent) { sysBriSent = v; send({ t: 'sysbright', v }); } };
 
 function sysMarkRow(rowId, noteId, bad) {
   $(rowId).classList.toggle('off', !!bad);
   $(noteId).hidden = !bad;
+}
+function sysSyncConn() {
+  const showBad = wsState === 'live' && !!sysBriBad;
+  $('sysBri').disabled = showBad;
+  sysMarkRow('sysBriRow', 'sysBriUn', showBad);
 }
 function sysSetSlider(inpId, v, valId) {
   const inp = $(inpId); inp.value = v; setPct(inp);
@@ -3061,9 +3421,15 @@ function sysSetSlider(inpId, v, valId) {
 
 function sysApplyState(m) {
   if (!sysOpen) return;   // a poll answer that landed after closing: ignore
+  if (typeof m.vol === 'number' && !sysVolT) {
+    sysVolApplied = clamp(Math.round(m.vol / 2) * 2, 0, 100);
+    S.sysVol = sysVolApplied;
+    sysSetSlider('sysVol', sysVolApplied, 'sysVolV');
+  }
+  if (m.media) sysApplyMedia(m.media);   // Now Playing snapshot rides the poll too
   const briOk = typeof m.bri === 'number';
   sysBriBad = !briOk;
-  sysMarkRow('sysBriRow', 'sysBriUn', !briOk);
+  sysSyncConn();
   if (briOk && !sysBriDrag) { sysSetSlider('sysBri', m.bri, 'sysBriV'); if (+$('sysBri').value === m.bri) sysBriDirty = false; }
 }
 
@@ -3075,21 +3441,76 @@ function sysApplyAck(m) {
     sysBriSent = m.bri;
     if (!sysBriDrag) { sysSetSlider('sysBri', m.bri, 'sysBriV'); if (+$('sysBri').value === m.bri) sysBriDirty = false; }
   } else if (m.e !== 'bad_value' && !sysBriBad) {
-    sysBriBad = true; sysMarkRow('sysBriRow', 'sysBriUn', true);
+    sysBriBad = true; sysSyncConn();
   }
 }
 
 function sysRefresh() { if (sysOpen && wsState === 'live') send({ t: 'sys' }); }
+
+/* Now Playing card: the server pushes {t:'media'} on every SMTC change and
+   embeds the same object in sysstate.media. Absent or inactive media never
+   breaks anything - the transport buttons always ride combo(). */
+let npArtUrl = '';
+function npSetArt(url) {
+  if (url === npArtUrl) return;
+  npArtUrl = url;
+  const artEl = $('npArt'), card = $('npCard');
+  if (!url) {
+    artEl.innerHTML = '<svg class="ic"><use href="#i-note"/></svg>';
+    $('npAmbient').style.backgroundImage = '';
+    card.classList.add('noart');
+    return;
+  }
+  const img = document.createElement('img');
+  img.alt = ''; img.decoding = 'async';
+  img.addEventListener('load', () => {
+    $('npAmbient').style.backgroundImage = `url("${url}")`;
+    card.classList.remove('noart');
+  });
+  img.addEventListener('error', () => {
+    img.remove();
+    npArtUrl = '';
+    artEl.innerHTML = '<svg class="ic"><use href="#i-note"/></svg>';
+  });
+  artEl.innerHTML = '';
+  artEl.appendChild(img);
+  img.src = url;
+}
+function npSyncPlayIcon(playing) {
+  const u = document.querySelector('#sysMediaGrid .sys-play use');
+  if (u) u.setAttribute('href', playing ? '#i-pause' : '#i-play');
+}
+function sysApplyMedia(m) {
+  if (!m || typeof m !== 'object') return;
+  const card = $('npCard'); if (!card) return;
+  if (m.active === false) {
+    npSetArt('');
+    card.classList.remove('playing');
+    $('npTitle').textContent = 'Nothing playing';
+    $('npSub').textContent = 'Play something on your PC';
+    npSyncPlayIcon(false);
+    return;
+  }
+  const title = String(m.title || ''), artist = String(m.artist || ''), app = String(m.app || '');
+  $('npTitle').textContent = title || app || 'Now Playing';
+  $('npSub').textContent = [artist, app].filter(Boolean).join(' · ') || 'Media from your PC';
+  if (typeof m.art === 'string') npSetArt(m.art);   // absent field: keep the last art
+  card.classList.toggle('playing', !!m.playing);
+  npSyncPlayIcon(!!m.playing);
+}
 
 function openSysPanel() {
   if (sysOpen || S.coop || !started) return;
   sysOpen = true; uiOpen++;
   sysOv.classList.add('show'); sysOv.setAttribute('aria-hidden', 'false');
   sysSheet.classList.add('open');
+  sysBriBad = false; sysBriDirty = false; sysBriSent = null;
   // Volume is driven through the existing (relative) Desk keys, so the
   // slider shows the phone's own estimate, remembered between sessions.
   sysVolApplied = clamp(Math.round(((typeof S.sysVol === 'number' ? S.sysVol : 50)) / 2) * 2, 0, 100);
   sysSetSlider('sysVol', sysVolApplied, 'sysVolV');
+  sysSetSlider('sysBri', clamp(Math.round(+$('sysBri').value || 50), 0, 100), 'sysBriV');
+  sysSyncConn();
   sysRefresh();
   sysPollT = setInterval(sysRefresh, SYS_POLL_MS);   // pick up brightness changed at the PC
 }
@@ -3097,12 +3518,9 @@ function closeSysPanel() {
   if (!sysOpen) return;
   sysOpen = false; uiOpen = Math.max(0, uiOpen - 1);
   clearInterval(sysPollT); sysPollT = null;
-  clearInterval(sysVolT); sysVolT = null;             // like releasing the Vol key early
   sysBriDrag = false;
-  // Remember only what was actually stepped out, and flush a brightness
-  // drag the user actually made, so closing can never push a phantom value.
   if (sysVolApplied != null && S.sysVol !== sysVolApplied) { S.sysVol = sysVolApplied; saveS(); }
-  if (!sysBriBad && sysBriDirty) sysBriTh.final(+$('sysBri').value, sysSendBri);
+  if (!sysBriBad && sysBriDirty && wsState === 'live' && !paused) sysBriTh.final(+$('sysBri').value, sysSendBri);
   sysOv.classList.remove('show'); sysOv.setAttribute('aria-hidden', 'true');
   sysSheet.classList.remove('open');
 }
@@ -3116,36 +3534,74 @@ sysOv.addEventListener('pointerdown', e => { if (e.target === sysOv) closeSysPan
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && sysOpen) closeSysPanel(); });
 
 // Volume slider -> existing Desk key steps. Windows steps master volume
-// 2% per VK_VOLUME_UP/DOWN press, so the slider uses the same grid and
-// the drain sends one combo() press per step at exactly the cadence the
-// Desk 'Vol +/-' buttons use when held. Releasing the slider lets the
-// drain settle to the chosen value, like a ramp; closing stops it.
+// 2% per VK_VOLUME_UP/DOWN press, so the slider uses the same grid. At
+// 0% and 100% we send full-range overdrive steps so max/mute always hits
+// true PC 100% / 0% even if PC volume had been changed externally.
 const sysVolInp = $('sysVol'), sysBriInp = $('sysBri');
 function sysVolStep() {
-  const target = +sysVolInp.value;
+  if (paused) { sysVolOver = 0; clearInterval(sysVolT); sysVolT = null; return; }
+  const target = clamp(Math.round((+sysVolInp.value) / 2) * 2, 0, 100);
+  if (sysVolApplied == null) sysVolApplied = target;
   const diff = target - sysVolApplied;
-  if (!diff) { clearInterval(sysVolT); sysVolT = null; return; }
-  combo(diff > 0 ? [SYS_VK.up] : [SYS_VK.down]);   // the existing Desktop volume path
-  sysVolApplied += diff > 0 ? 2 : -2;
+  if (diff !== 0) {
+    combo(diff > 0 ? [SYS_VK.up] : [SYS_VK.down]);
+    sysVolApplied += diff > 0 ? 2 : -2;
+    S.sysVol = sysVolApplied;
+  } else if (wsState === 'live' && sysVolOver > 0 && target === 100) {
+    combo([SYS_VK.up]);
+    sysVolOver--;
+  } else if (wsState === 'live' && sysVolOver < 0 && target === 0) {
+    combo([SYS_VK.down]);
+    sysVolOver++;
+  } else {
+    sysVolOver = 0;
+    clearInterval(sysVolT); sysVolT = null;
+    if (S.sysVol !== sysVolApplied) { S.sysVol = sysVolApplied; saveS(); }
+  }
 }
-sysVolInp.addEventListener('input', () => {
-  setPct(sysVolInp); $('sysVolV').textContent = sysVolInp.value + '%';
-  if (sysVolT == null) sysVolT = setInterval(sysVolStep, SYS_VOL_STEP_MS);
-});
+function onSysVolChange() {
+  if (paused) {
+    sysVolOver = 0;
+    if (sysVolT) { clearInterval(sysVolT); sysVolT = null; }
+    if (sysVolApplied != null) sysSetSlider('sysVol', sysVolApplied, 'sysVolV');
+    return;
+  }
+  const target = clamp(Math.round((+sysVolInp.value) / 2) * 2, 0, 100);
+  if (sysVolApplied == null) sysVolApplied = target;
+  setPct(sysVolInp); $('sysVolV').textContent = target + '%';
+  if (target === 100) {
+    const needed = 50 - Math.round((100 - sysVolApplied) / 2);
+    sysVolOver = Math.max(sysVolOver, Math.max(0, needed));
+  } else if (target === 0) {
+    const needed = 50 - Math.round(sysVolApplied / 2);
+    sysVolOver = Math.min(sysVolOver, -Math.max(0, needed));
+  } else {
+    sysVolOver = 0;
+  }
+  if (sysVolT == null) { sysVolStep(); if (sysVolApplied !== target || sysVolOver !== 0) sysVolT = setInterval(sysVolStep, SYS_VOL_STEP_MS); }
+}
+sysVolInp.addEventListener('input', onSysVolChange);
+sysVolInp.addEventListener('change', onSysVolChange);
 
 // Brightness: local UI always moves instantly; only the wire is throttled.
 // While a finger is down, incoming state is ignored so an external change
 // can never yank the thumb out from under the user.
 sysBriInp.addEventListener('pointerdown', () => { sysBriDrag = true; });
 sysBriInp.addEventListener('input', () => {
+  if (sysBriBad || paused) return;
   setPct(sysBriInp); $('sysBriV').textContent = sysBriInp.value + '%';
   sysBriDirty = true;
-  sysBriTh.step(+sysBriInp.value, sysSendBri);
+  if (wsState === 'live') sysBriTh.step(+sysBriInp.value, sysSendBri);
 });
-sysBriInp.addEventListener('change', () => { sysBriDrag = false; sysBriTh.final(+sysBriInp.value, sysSendBri); });
+sysBriInp.addEventListener('change', () => {
+  if (sysBriBad || paused) return;
+  sysBriDrag = false;
+  if (wsState === 'live') sysBriTh.final(+sysBriInp.value, sysSendBri);
+});
 ['pointerup', 'pointercancel'].forEach(ev => sysBriInp.addEventListener(ev, () => {
   if (!sysBriDrag) return;
-  sysBriDrag = false; sysBriTh.final(+sysBriInp.value, sysSendBri);
+  sysBriDrag = false;
+  if (wsState === 'live' && !sysBriBad && !paused) sysBriTh.final(+sysBriInp.value, sysSendBri);
 }));
 
 // Mute, media and seek buttons: the same interaction a Desk shortcut key
@@ -3247,9 +3703,9 @@ function recordBtnTap(b, el) {
   setTimeout(() => el.classList.remove('on'), 130);
   pushMacroRecLines(lines);
 }
-function startMacroRecording(b) {
+function startMacroRecording(b, prop = 'macro') {
   if (!b || macroRec) return;
-  macroRec = { targetId: b.id, lastTs: 0, steps: [] };
+  macroRec = { targetId: b.id, prop, lastTs: 0, steps: [] };
   $('macroRecCount').textContent = '0 steps';
   document.body.classList.add('macro-rec');
   ed.sheet.classList.remove('open');
@@ -3263,7 +3719,7 @@ function stopMacroRecording(apply) {
   document.body.classList.remove('macro-rec');
   const b = getLayout().find(x => x.id === rec.targetId);
   if (apply && b && rec.steps.length) {
-    b.macro = rec.steps.join('\n');
+    b[rec.prop || 'macro'] = rec.steps.join('\n');
     saveLay();
     toast(`Recorded ${rec.steps.length} steps ✓`);
   } else if (apply) {
@@ -3271,24 +3727,38 @@ function stopMacroRecording(apply) {
   }
   if (editMode && b) selectEl(b.id);
 }
+function finishEditDrag(e) {
+  if (!drag || drag.id !== e.pointerId) return;
+  const d = drag;
+  drag = null;
+  saveLay();
+  updateEdPosLabel(d.b);
+  positionEditor();
+  if (d.moved && editMode && selectedId === d.b.id) ed.sheet.classList.add('open');
+}
 function bindEdit(el, b) {
   el.addEventListener('pointerdown', e => {
     e.preventDefault();
     if (macroRec) { recordBtnTap(b, el); return; }
-    selectEl(b.id, false);
+    selectEl(b.id);
     const r = $('stage').getBoundingClientRect();
-    drag = { id: e.pointerId, b, el, ox: r.left + b.cx * r.width - e.clientX, oy: r.top + b.cy * r.height - e.clientY };
+    drag = { id: e.pointerId, b, el, sx: e.clientX, sy: e.clientY, moved: false, ox: r.left + b.cx * r.width - e.clientX, oy: r.top + b.cy * r.height - e.clientY };
     try { el.setPointerCapture(e.pointerId); } catch (x) {}
   });
   el.addEventListener('pointermove', e => {
     if (!drag || drag.id !== e.pointerId) return;
+    if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 4) {
+      drag.moved = true;
+      ed.sheet.classList.remove('open');
+    }
     const r = $('stage').getBoundingClientRect();
     b.cx = +clamp((e.clientX + drag.ox - r.left) / r.width, .02, .98).toFixed(4);
     b.cy = +clamp((e.clientY + drag.oy - r.top) / r.height, .02, .98).toFixed(4);
     placeEl(el, b);
+    updateEdPosLabel(b);
   });
-  const up = e => { if (drag && drag.id === e.pointerId) { drag = null; saveLay(); positionEditor(); } };
-  el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+  el.addEventListener('pointerup', finishEditDrag);
+  el.addEventListener('pointercancel', finishEditDrag);
 }
 const ed = { sheet: $('editor') };
 function curB() { return getLayout().find(x => x.id === selectedId); }
@@ -3297,7 +3767,39 @@ function positionEditor() {
   ed.sheet.classList.toggle('top', orient === 'p' && b.cy > .5);
   ed.sheet.classList.toggle('left', orient === 'l' && b.cx > .5);
 }
-function selectEl(id, rerender = true) {
+function syncAltMacroUI(b) {
+  updateMacroHint('edAltMacro', 'edAltMacroHint', 'edAltMacroCount');
+  renderMacroSteps('edAltMacro', 'edAltMacroSteps', 'altMacro', 'edAltMacroHint', 'edAltMacroCount');
+}
+function syncLayerEditorUI(b) {
+  const isLayer = isLayerKey(b);
+  $('edLayerKey').classList.toggle('on', isLayer);
+  $('edAltActionRow').hidden = isLayer;
+  $('edAltAction').value = isLayer ? '' : (b.altAction || '');
+  const hasAlt = !isLayer && !!b.altAction;
+  $('edAltLabelRow').hidden = !hasAlt;
+  $('edAltLabel').value = b.altLabel || '';
+  const isAltMacro = hasAlt && b.altAction === 'MACRO';
+  $('edAltMacroRow').hidden = !isAltMacro;
+  $('edAltMacro').value = b.altMacro || '';
+  syncAltMacroUI(b);
+}
+function updateEdPosLabel(b) {
+  const el = $('edPosV');
+  if (el && b) el.textContent = Math.round(b.cx * 100) + '% · ' + Math.round(b.cy * 100) + '%';
+}
+function nudgeSel(dx, dy) {
+  const b = curB();
+  const el = document.querySelector(`#els .el[data-id="${selectedId}"]`);
+  if (!b || !el) return;
+  b.cx = +clamp(b.cx + dx * 0.005, .02, .98).toFixed(4);
+  b.cy = +clamp(b.cy + dy * 0.005, .02, .98).toFixed(4);
+  placeEl(el, b);
+  updateEdPosLabel(b);
+  positionEditor();
+  saveLay();
+}
+function selectEl(id) {
   selectedId = id; const b = curB(); if (!b) return;
   document.querySelectorAll('#els .el').forEach(x => x.classList.toggle('sel', x.dataset.id === id));
   ed.sheet.classList.toggle('is-stick', b.type === 'stick' || b.type === 'rstick' || b.type === 'dpad');
@@ -3309,6 +3811,7 @@ function selectEl(id, rerender = true) {
     const w = clamp(+b.w || 72, 28, 150);
     $('edWidth').value = w; $('edWidthV').textContent = w; setPct($('edWidth'));
   }
+  updateEdPosLabel(b);
   if (b.type === 'btn') {
     $('edLabel').value = b.label; $('edAction').value = b.action;
     document.querySelectorAll('#edShape button').forEach(x => x.classList.toggle('on', x.dataset.v === b.shape));
@@ -3323,17 +3826,7 @@ function selectEl(id, rerender = true) {
     $('edMacro').value = b.macro || '';
     updateMacroHint();
     renderMacroSteps();
-    const isFn = b.action === 'LAYER_FN';
-    $('edLayerKey').classList.toggle('on', isLayerKey(b));
-    $('edAltActionRow').hidden = isFn;
-    $('edAltAction').value = isFn ? '' : (b.altAction || '');
-    const hasAlt = !isFn && !!b.altAction;
-    $('edAltLabelRow').hidden = !hasAlt;
-    $('edAltLabel').value = b.altLabel || '';
-    const isAltMacro = hasAlt && b.altAction === 'MACRO';
-    $('edAltMacroRow').hidden = !isAltMacro;
-    $('edAltMacro').value = b.altMacro || '';
-    updateMacroHint('edAltMacro', 'edAltMacroHint', 'edAltMacroCount');
+    syncLayerEditorUI(b);
   } else {
     $('edMacroRow').hidden = true;
     $('edTurboRateRow').hidden = true;
@@ -3359,18 +3852,18 @@ function updateMacroHint(fieldId = 'edMacro', hintId = 'edMacroHint', countId = 
     hint.classList.remove('bad'); count.textContent = parsed.steps.length + ' steps';
   }
 }
-function renderMacroSteps() {
-  const box = $('edMacroSteps'), field = $('edMacro');
+function renderMacroSteps(fieldId = 'edMacro', boxId = 'edMacroSteps', prop = 'macro', hintId = 'edMacroHint', countId = 'edMacroCount') {
+  const box = $(boxId), field = $(fieldId);
   if (!box || !field) return;
   box.innerHTML = '';
   const lines = String(field.value || '').split(/\r?\n/);
   const syncLines = () => {
     const b = curB(); if (!b) return;
     field.value = lines.join('\n');
-    b.macro = field.value;
+    b[prop] = field.value;
     saveLay();
-    updateMacroHint();
-    renderMacroSteps();
+    updateMacroHint(fieldId, hintId, countId);
+    renderMacroSteps(fieldId, boxId, prop, hintId, countId);
   };
   lines.forEach((raw, idx) => {
     const trimmed = raw.trim();
@@ -3404,7 +3897,7 @@ function renderMacroSteps() {
     box.appendChild(row);
   });
 }
-function closeEditor() { ed.sheet.classList.remove('open'); selectedId = null; document.querySelectorAll('#els .el.sel').forEach(x => x.classList.remove('sel')); }
+function closeEditor() { drag = null; ed.sheet.classList.remove('open'); selectedId = null; document.querySelectorAll('#els .el.sel').forEach(x => x.classList.remove('sel')); }
 function repaintSel() {
   const b = curB(), el = document.querySelector(`#els .el[data-id="${selectedId}"]`); if (!b || !el) return;
   if (b.type === 'btn') paintBtn(el, b);
@@ -3433,12 +3926,27 @@ function setPct(inp) { inp.style.setProperty('--pct', ((inp.value - inp.min) / (
   });
   $('edSize').addEventListener('input', e => { const b = curB(); if (!b) return; b.size = +e.target.value; $('edSizeV').textContent = b.size; setPct(e.target); repaintSel(); saveLay(); });
   $('edWidth').addEventListener('input', e => { const b = curB(); if (!b || b.type !== 'slide') return; b.w = +e.target.value; $('edWidthV').textContent = b.w; setPct(e.target); repaintSel(); saveLay(); });
+  document.querySelectorAll('#edNudgeRow .nudge-btn').forEach(btn => {
+    const dx = +btn.dataset.dx, dy = +btn.dataset.dy;
+    let t1 = null, t2 = null, pid = null;
+    const stop = () => { clearTimeout(t1); clearInterval(t2); t1 = null; t2 = null; pid = null; btn.classList.remove('down'); };
+    btn.addEventListener('pointerdown', e => {
+      e.preventDefault(); stop(); pid = e.pointerId; btn.classList.add('down');
+      try { btn.setPointerCapture(e.pointerId); } catch (x) {}
+      haptic();
+      nudgeSel(dx, dy);
+      t1 = setTimeout(() => { t2 = setInterval(() => nudgeSel(dx, dy), 65); }, 320);
+    });
+    ['pointerup', 'pointercancel', 'pointerleave', 'lostpointercapture'].forEach(ev => btn.addEventListener(ev, e => {
+      if (pid === null || pid === e.pointerId) stop();
+    }));
+  });
   $('edLabel').addEventListener('input', e => { const b = curB(); if (!b) return; b.label = e.target.value; repaintSel(); saveLay(); });
   $('edMacro').addEventListener('input', e => {
     const b = curB(); if (!b) return;
     b.macro = e.target.value; saveLay(); updateMacroHint(); renderMacroSteps();
   });
-  $('edMacroRec').addEventListener('click', () => { const b = curB(); if (b) startMacroRecording(b); });
+  $('edMacroRec').addEventListener('click', () => { const b = curB(); if (b) startMacroRecording(b, 'macro'); });
   $('macroRecStop').addEventListener('click', () => stopMacroRecording(true));
   $('edMacroPlay').addEventListener('click', () => {
     const b = curB(); if (!b) return;
@@ -3454,29 +3962,35 @@ function setPct(inp) { inp.style.setProperty('--pct', ((inp.value - inp.min) / (
     b.action = e.target.value; $('edLabel').value = b.label;
     $('edMacroRow').hidden = b.action !== 'MACRO';
     if (b.action === 'MACRO') { $('edMacro').value = b.macro || ''; updateMacroHint(); renderMacroSteps(); }
-    selectEl(b.id, false);
+    selectEl(b.id);
     repaintSel(); saveLay();
   });
   $('edLayerKey').addEventListener('click', () => {
     const b = curB(); if (!b) return;
     if (b.action === 'LAYER_FN') { toast('Fn action is always a Layer key', 1600); return; }
     b.layerKey = !b.layerKey;
-    $('edLayerKey').classList.toggle('on', b.layerKey);
+    syncLayerEditorUI(b);
     saveLay();
   });
   altSel.addEventListener('change', e => {
     const b = curB(); if (!b) return;
     b.altAction = e.target.value || '';
-    const hasAlt = !!b.altAction;
-    $('edAltLabelRow').hidden = !hasAlt;
-    $('edAltMacroRow').hidden = b.altAction !== 'MACRO';
-    if (b.altAction === 'MACRO') { $('edAltMacro').value = b.altMacro || ''; updateMacroHint('edAltMacro', 'edAltMacroHint', 'edAltMacroCount'); }
+    syncLayerEditorUI(b);
     saveLay();
   });
   $('edAltLabel').addEventListener('input', e => { const b = curB(); if (!b) return; b.altLabel = e.target.value; saveLay(); });
   $('edAltMacro').addEventListener('input', e => {
     const b = curB(); if (!b) return;
-    b.altMacro = e.target.value; saveLay(); updateMacroHint('edAltMacro', 'edAltMacroHint', 'edAltMacroCount');
+    b.altMacro = e.target.value; saveLay(); syncAltMacroUI(b);
+  });
+  $('edAltMacroRec').addEventListener('click', () => { const b = curB(); if (b) startMacroRecording(b, 'altMacro'); });
+  $('edAltMacroPlay').addEventListener('click', () => {
+    const b = curB(); if (!b) return;
+    if (!ws || ws.readyState !== 1) { toast('Connect to PC to replay macro', 2000); return; }
+    const parsed = parseMacro(b.altMacro);
+    if (parsed.error) { toast(parsed.error, 2200); return; }
+    toast('Replaying macro ▶', 1400);
+    runMacro(b, b.altMacro);
   });
   document.querySelectorAll('#edShape button').forEach(x => x.addEventListener('click', () => { const b = curB(); if (!b) return; b.shape = x.dataset.v; saveLay(); selectEl(b.id); repaintSel(); }));
   $('edLatch').addEventListener('click', () => { const b = curB(); if (!b) return; b.latch = !b.latch; $('edLatch').classList.toggle('on', b.latch); saveLay(); });
@@ -3512,7 +4026,7 @@ function setPct(inp) { inp.style.setProperty('--pct', ((inp.value - inp.min) / (
   $('editAddDpad').addEventListener('click', () => {
     const l = editableLayout(); const n = { id: 'dp' + Date.now(), type: 'dpad', cx: .5, cy: .5, size: 148 }; l.push(n); saveLay(); renderEls(); selectEl(n.id);
   });
-  $('editReset').addEventListener('click', () => { if (!confirm('Reset this layout to default?')) return; if (LAY[mode]) delete LAY[mode][orient]; saveLay(); closeEditor(); renderEls(); });
+  $('editReset').addEventListener('click', async () => { if (!(await uiConfirm('Reset this layout to default?', { ok: 'Reset', danger: true }))) return; if (LAY[mode]) delete LAY[mode][orient]; saveLay(); closeEditor(); renderEls(); });
   $('editDone').addEventListener('click', () => setEdit(false));
 })();
 function setEdit(on) {
@@ -3528,6 +4042,52 @@ function setEdit(on) {
 function updateEditInfo() { $('editInfo').textContent = (mode === 'game' ? 'Game' : mode === 'drive' ? 'Drive' : 'Pad') + ' · ' + (orient === 'l' ? 'Landscape' : 'Portrait'); }
 
 /* ================================================================
+   In-app confirm / prompt modal
+================================================================ */
+const uiModal = $('uiModal'), uiModalMsg = $('uiModalMsg'), uiModalInp = $('uiModalInp'), uiModalOk = $('uiModalOk'), uiModalCancel = $('uiModalCancel');
+let uiModalResolve = null;
+function closeUiModal(val) {
+  if (!uiModalResolve) return;
+  const resolve = uiModalResolve;
+  uiModalResolve = null;
+  uiModal.classList.remove('show');
+  uiModal.setAttribute('aria-hidden', 'true');
+  uiModalInp.blur();
+  uiOpen = Math.max(0, uiOpen - 1);
+  resolve(val);
+}
+function openUiModal({ msg, promptMode = false, defVal = '', ok = 'OK', danger = false }) {
+  if (uiModalResolve) closeUiModal(promptMode ? null : false);
+  return new Promise(resolve => {
+    uiModalResolve = resolve;
+    uiOpen++;
+    uiModalMsg.textContent = msg;
+    uiModalOk.textContent = ok;
+    uiModalOk.classList.toggle('danger', !!danger && !promptMode);
+    uiModalInp.hidden = !promptMode;
+    uiModalInp.value = promptMode ? String(defVal == null ? '' : defVal) : '';
+    uiModal.classList.add('show');
+    uiModal.setAttribute('aria-hidden', 'false');
+    setTimeout(() => {
+      if (promptMode) { try { uiModalInp.focus(); uiModalInp.select(); } catch (e) {} }
+      else { try { uiModalOk.focus(); } catch (e) {} }
+    }, 30);
+  });
+}
+function uiConfirm(msg, opts) { return openUiModal(Object.assign({ msg, promptMode: false }, opts || {})); }
+function uiPrompt(msg, defVal, opts) { return openUiModal(Object.assign({ msg, promptMode: true, defVal }, opts || {})); }
+uiModalCancel.addEventListener('click', () => closeUiModal(uiModalInp.hidden ? false : null));
+uiModalOk.addEventListener('click', () => closeUiModal(uiModalInp.hidden ? true : uiModalInp.value));
+uiModal.addEventListener('pointerdown', e => { if (e.target === uiModal) closeUiModal(uiModalInp.hidden ? false : null); });
+uiModalInp.addEventListener('keydown', e => {
+  if (e.key === 'Enter') { e.preventDefault(); closeUiModal(uiModalInp.value); }
+  else if (e.key === 'Escape') { e.preventDefault(); closeUiModal(null); }
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && uiModalResolve) { e.preventDefault(); closeUiModal(uiModalInp.hidden ? false : null); }
+});
+
+/* ================================================================
    Game layout profiles
 ================================================================ */
 function switchProfile(name) {
@@ -3540,8 +4100,8 @@ function switchProfile(name) {
   if (settingsOpen) renderSettings();
   toast('Profile: ' + name);
 }
-function newProfile() {
-  const raw = prompt('New Game profile name:', 'Profile ' + (Object.keys(PROFILES.list).length + 1));
+async function newProfile() {
+  const raw = await uiPrompt('New Game profile name:', 'Profile ' + (Object.keys(PROFILES.list).length + 1), { ok: 'Create' });
   const name = raw ? raw.trim() : '';
   if (!name) return;
   if (PROFILES.list[name]) { toast('Profile already exists'); return; }
@@ -3554,11 +4114,11 @@ function newProfile() {
   if (settingsOpen) renderSettings();
   toast('Created profile: ' + name);
 }
-function renameProfile() {
+async function renameProfile() {
   const cur = PROFILES.active;
-  const raw = prompt('Rename profile "' + cur + '" to:', cur);
+  const raw = await uiPrompt('Rename profile "' + cur + '" to:', cur, { ok: 'Rename' });
   const name = raw ? raw.trim() : '';
-  if (!name || name === cur) return;
+  if (!name || name === cur || !PROFILES.list[cur]) return;
   if (PROFILES.list[name]) { toast('Profile already exists'); return; }
   PROFILES.list[name] = PROFILES.list[cur];
   delete PROFILES.list[cur];
@@ -3567,11 +4127,12 @@ function renameProfile() {
   if (settingsOpen) renderSettings();
   toast('Renamed to ' + name);
 }
-function deleteProfile() {
+async function deleteProfile() {
   const names = Object.keys(PROFILES.list);
   if (names.length <= 1) { toast('Keep at least one profile'); return; }
   const cur = PROFILES.active;
-  if (!confirm('Delete Game profile "' + cur + '"?')) return;
+  if (!(await uiConfirm('Delete Game profile "' + cur + '"?', { ok: 'Delete', danger: true }))) return;
+  if (!PROFILES.list[cur] || Object.keys(PROFILES.list).length <= 1) return;
   delete PROFILES.list[cur];
   const next = Object.keys(PROFILES.list)[0];
   PROFILES.active = next;
@@ -3585,7 +4146,7 @@ function deleteProfile() {
 /* ================================================================
    Settings sheet (data-driven)
 ================================================================ */
-const sheet = $('settings'); let settingsOpen = false, setTab = 'aim';
+const sheet = $('settings'); let settingsOpen = false, setTab = 'home', setHomeScroll = 0;
 const get = k => k.split('.').reduce((o, p) => o[p], S);
 const put = (k, v) => { const p = k.split('.'); const last = p.pop(); p.reduce((o, x) => o[x], S)[last] = v; };
 const SCHEMA = {
@@ -3596,6 +4157,7 @@ const SCHEMA = {
       { t: 'toggle', k: 'gyroOn.desk', l: 'Gyro in Desk' },
       { t: 'seg', k: 'gyroAct', l: 'Activation', o: [['always', 'Always'], ['touch', 'On touch']] },
       { t: 'seg', k: 'gyroAxis', l: 'Axis mapping', o: [['classic', 'Classic'], ['auto', 'Auto']], s: 'Auto follows gravity so aiming works at any tilt and in both orientations' },
+      { t: 'seg', k: 'gyroCurve', l: 'Response curve', o: [['linear', 'Linear'], ['precision', 'Precision'], ['flick', 'Flick']], s: 'Linear is 1:1 (default). Precision steadies tiny micro-aim; Flick boosts fast wrist turns' },
       { t: 'slider', k: 'gyroSens', l: 'Sensitivity', min: .1, max: 2.5, step: .05, f: 2 },
       { t: 'slider', k: 'gyroRatio', l: 'Vertical ratio', min: .4, max: 1.6, step: .05, f: 2 },
       { t: 'slider', k: 'gyroSmooth', l: 'Smoothing', min: 0, max: .9, step: .05, f: 2 },
@@ -3676,17 +4238,435 @@ const SCHEMA = {
       { t: 'btn', l: 'Import from file', s: 'Replaces this phone’s layouts and settings', a: () => importBackup() },
     ] },
     { h: 'Reset', items: [
-      { t: 'btn', l: 'Reset all layouts', cls: 'danger', a: () => { if (confirm('Reset every layout to default?')) { LAY = {}; saveLay(); renderEls(); toast('Layouts reset'); } } },
-      { t: 'btn', l: 'Reset all settings', cls: 'danger', a: () => { if (confirm('Reset all settings?')) { S = merge(DEF, {}); saveS(); applyAccent(); applyScale(); applyLookArea(); applyBgPad(); applyWinBtns(); applyCoop(); renderEls(); renderBar(); renderSettings(); toast('Settings reset'); } } },
+      { t: 'btn', l: 'Reset all layouts', cls: 'danger', a: async () => { if (await uiConfirm('Reset every layout to default?', { ok: 'Reset', danger: true })) { LAY = {}; saveLay(); renderEls(); toast('Layouts reset'); } } },
+      { t: 'btn', l: 'Reset all settings', cls: 'danger', a: async () => { if (await uiConfirm('Reset all settings?', { ok: 'Reset', danger: true })) { S = merge(DEF, {}); ensureDeskConfig(); saveS(); applyAccent(); applyScale(); applyLookArea(); applyBgPad(); applyWinBtns(); applyCoop(); renderEls(); renderBar(); renderDesk(); renderSettings(); toast('Settings reset'); } } },
     ] },
   ],
 };
-let wheelEditMode = null;
-const TABS = [['aim', 'Aim'], ['game', 'Game'], ['wheels', 'Wheels'], ['ctrl', 'Controls'], ['sys', 'System']];
-function renderSettings() {
-  const tabs = $('setTabs'); tabs.innerHTML = '';
-  TABS.forEach(([k, n]) => { const b = document.createElement('button'); b.textContent = n; b.className = k === setTab ? 'on' : ''; b.onclick = () => { setTab = k; renderSettings(); $('setBody').scrollTop = 0; }; tabs.appendChild(b); });
+let wheelEditMode = null, deskEditSec = null, deskBtnState = null;
+const DESK_PRESETS = [
+  ['', 'Choose preset…', '', 0],
+  ['Copy', 'Ctrl C', 'ctrl+c', 0], ['Paste', 'Ctrl V', 'ctrl+v', 0], ['Cut', 'Ctrl X', 'ctrl+x', 0],
+  ['Undo', 'Ctrl Z', 'ctrl+z', 0], ['Redo', 'Ctrl Y', 'ctrl+y', 0], ['Save', 'Ctrl S', 'ctrl+s', 0],
+  ['Select all', 'Ctrl A', 'ctrl+a', 0], ['Find', 'Ctrl F', 'ctrl+f', 0],
+  ['Vol −', '', 'voldown', 1], ['Vol +', '', 'volup', 1], ['Mute', '', 'mute', 0],
+  ['Play / Pause', '', 'playpause', 0], ['Previous', '', 'prevtrack', 0], ['Next', '', 'nexttrack', 0],
+  ['Screenshot', 'Win ⇧ S', 'win+shift+s', 0], ['Switch app', 'Alt Tab', 'alt+tab', 0],
+  ['Task view', 'Win Tab', 'win+tab', 0], ['Desktop', 'Win D', 'win+d', 0],
+  ['New tab', 'Ctrl T', 'ctrl+t', 0], ['Close tab', 'Ctrl W', 'ctrl+w', 0], ['Reopen tab', 'Ctrl ⇧ T', 'ctrl+shift+t', 0],
+  ['Refresh', 'F5', 'f5', 0], ['Full screen', 'F11', 'f11', 0], ['Task Mgr', 'Ctrl ⇧ Esc', 'ctrl+shift+esc', 0],
+  ['Esc', '', 'esc', 0], ['Enter', '', 'enter', 0], ['Space', '', 'space', 0], ['⌫', 'Backspace', 'backspace', 1],
+];
+(function initDeskBtnModal() {
+  const modal = $('deskBtnModal'), nameInp = $('deskBtnName'), subInp = $('deskBtnSub'),
+    presetSel = $('deskBtnPreset'), keysInp = $('deskBtnKeys'), hintEl = $('deskBtnHint'), repSw = $('deskBtnRep');
+  DESK_PRESETS.forEach((p, idx) => {
+    const o = document.createElement('option');
+    o.value = String(idx);
+    o.textContent = idx === 0 ? p[1] : `${p[0]} (${p[1] || formatDeskVks(parseDeskChord(p[2]).vks || [])})`;
+    presetSel.appendChild(o);
+  });
+  const syncChordUI = () => {
+    const raw = keysInp.value;
+    const parts = raw.toLowerCase().split('+').map(s => s.trim()).filter(Boolean);
+    document.querySelectorAll('#deskBtnMods button').forEach(b => b.classList.toggle('on', parts.includes(b.dataset.mod)));
+    if (!raw.trim()) {
+      hintEl.textContent = 'Example: ctrl+c · alt+tab · win+d · volup · f5';
+      hintEl.classList.remove('bad');
+      return;
+    }
+    const parsed = parseDeskChord(raw);
+    if (parsed.error) { hintEl.textContent = parsed.error; hintEl.classList.add('bad'); }
+    else { hintEl.textContent = 'Sends: ' + formatDeskVks(parsed.vks); hintEl.classList.remove('bad'); }
+  };
+  presetSel.addEventListener('change', () => {
+    const p = DESK_PRESETS[+presetSel.value];
+    if (!p || !p[2]) return;
+    if (!nameInp.value.trim()) nameInp.value = p[0];
+    subInp.value = p[1];
+    keysInp.value = p[2];
+    repSw.classList.toggle('on', !!p[3]);
+    syncChordUI();
+    presetSel.value = '0';
+  });
+  document.querySelectorAll('#deskBtnMods button').forEach(b => {
+    b.addEventListener('click', () => {
+      const mod = b.dataset.mod;
+      const mods = ['ctrl', 'shift', 'alt', 'win'];
+      const parts = keysInp.value.toLowerCase().split('+').map(s => s.trim()).filter(Boolean);
+      const has = parts.includes(mod);
+      const nextMods = mods.filter(m => m === mod ? !has : parts.includes(m));
+      const rest = parts.filter(p => !mods.includes(p));
+      keysInp.value = nextMods.concat(rest).join('+');
+      syncChordUI();
+      try { keysInp.focus(); } catch (e) {}
+    });
+  });
+  keysInp.addEventListener('input', syncChordUI);
+  repSw.addEventListener('click', () => repSw.classList.toggle('on'));
+  const close = () => {
+    if (!deskBtnState) return;
+    deskBtnState = null;
+    modal.classList.remove('show');
+    modal.setAttribute('aria-hidden', 'true');
+    uiOpen = Math.max(0, uiOpen - 1);
+  };
+  $('deskBtnCancel').addEventListener('click', close);
+  modal.addEventListener('pointerdown', e => { if (e.target === modal) close(); });
+  $('deskBtnSave').addEventListener('click', () => {
+    if (!deskBtnState) return;
+    const name = nameInp.value.trim().slice(0, 16);
+    if (!name) { toast('Enter a button label'); try { nameInp.focus(); } catch (e) {} return; }
+    const parsed = parseDeskChord(keysInp.value);
+    if (parsed.error) { toast(parsed.error); try { keysInp.focus(); } catch (e) {} return; }
+    const sub = subInp.value.trim().slice(0, 16);
+    const rep = repSw.classList.contains('on') ? 1 : 0;
+    const entry = rep ? [name, sub, parsed.vks, 1] : [name, sub, parsed.vks];
+    ensureDeskConfig();
+    const list = S.desk.sections[deskBtnState.sec];
+    if (!list) { close(); return; }
+    if (deskBtnState.idx >= 0 && deskBtnState.idx < list.length) list[deskBtnState.idx] = entry;
+    else list.push(entry);
+    saveS(); renderDesk(); if (settingsOpen) renderSettings();
+    close();
+    toast('Shortcut saved ✓');
+  });
+  window._openDeskBtnModal = (sec, idx) => {
+    ensureDeskConfig();
+    const list = S.desk.sections[sec];
+    if (!list) return;
+    const item = idx >= 0 ? list[idx] : null;
+    $('deskBtnTitle').textContent = item ? `Edit "${item[0]}"` : `Add shortcut to ${sec}`;
+    nameInp.value = item ? item[0] : '';
+    subInp.value = item ? (item[1] || '') : '';
+    keysInp.value = item ? vksToChord(item[2]) : '';
+    repSw.classList.toggle('on', !!(item && item[3]));
+    presetSel.value = '0';
+    syncChordUI();
+    if (!deskBtnState) uiOpen++;
+    deskBtnState = { sec, idx };
+    modal.classList.add('show');
+    modal.setAttribute('aria-hidden', 'false');
+    setTimeout(() => { try { nameInp.focus(); } catch (e) {} }, 40);
+  };
+  window._closeDeskBtnModal = close;
+})();
+const TABS = [['aim', 'Aim & Gyro'], ['game', 'Game & Drive'], ['desk', 'Desk Shortcuts'], ['wheels', 'Radial Wheels'], ['ctrl', 'Controls & Pad'], ['sys', 'System & Backup']];
+const TAB_TITLES = Object.fromEntries(TABS);
+function makeDragHandle(disabled) {
+  const h = document.createElement('div');
+  h.className = 'desk-drag-handle' + (disabled ? ' off' : '');
+  h.setAttribute('aria-label', 'Drag to reorder');
+  h.innerHTML = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
+  return h;
+}
+function enableListDrag(container, selector, onReorder) {
+  container.querySelectorAll(selector).forEach(row => {
+    const handle = row.querySelector('.desk-drag-handle');
+    if (!handle || handle.classList.contains('off')) return;
+    let pid = null, rows = [], rects = [], startIdx = -1, curIdx = -1, startY = 0;
+    const reset = () => {
+      pid = null;
+      container.classList.remove('desk-sorting');
+      row.classList.remove('dragging');
+      rows.forEach(r => { r.style.transform = ''; });
+    };
+    handle.addEventListener('pointerdown', e => {
+      rows = [...container.querySelectorAll(selector)];
+      startIdx = rows.indexOf(row);
+      if (startIdx < 0 || rows.length < 2) return;
+      e.preventDefault();
+      e.stopPropagation();
+      pid = e.pointerId;
+      curIdx = startIdx;
+      startY = e.clientY;
+      rects = rows.map(r => r.getBoundingClientRect());
+      try { handle.setPointerCapture(pid); } catch (_) {}
+      container.classList.add('desk-sorting');
+      row.classList.add('dragging');
+      haptic();
+    });
+    handle.addEventListener('pointermove', e => {
+      if (pid !== e.pointerId) return;
+      const minDy = rects[0].top - rects[startIdx].top;
+      const maxDy = rects[rects.length - 1].bottom - rects[startIdx].bottom;
+      const dy = clamp(e.clientY - startY, minDy, maxDy);
+      row.style.transform = `translateY(${dy}px) scale(1.015)`;
+      const dragMid = (rects[startIdx].top + rects[startIdx].bottom) / 2 + dy;
+      let targetIdx = startIdx;
+      if (dy < 0) {
+        for (let i = 0; i < startIdx; i++) {
+          if (dragMid < (rects[i].top + rects[i].bottom) / 2) { targetIdx = i; break; }
+        }
+      } else if (dy > 0) {
+        for (let i = startIdx + 1; i < rects.length; i++) {
+          if (dragMid > (rects[i].top + rects[i].bottom) / 2) targetIdx = i;
+        }
+      }
+      if (targetIdx !== curIdx) {
+        curIdx = targetIdx;
+        const shift = rects[startIdx].height;
+        rows.forEach((r, i) => {
+          if (i === startIdx) return;
+          if (startIdx < curIdx && i > startIdx && i <= curIdx) r.style.transform = `translateY(${-shift}px)`;
+          else if (startIdx > curIdx && i >= curIdx && i < startIdx) r.style.transform = `translateY(${shift}px)`;
+          else r.style.transform = '';
+        });
+        haptic();
+      }
+    });
+    const finish = e => {
+      if (pid !== e.pointerId) return;
+      const from = startIdx, to = curIdx;
+      reset();
+      if (from !== to && from >= 0 && to >= 0) onReorder(from, to);
+    };
+    handle.addEventListener('pointerup', finish);
+    handle.addEventListener('pointercancel', finish);
+  });
+}
+function renderSettings(animDir) {
   const body = $('setBody'); const keep = body.scrollTop; body.innerHTML = '';
+  const ttlEl = $('settingsTitle');
+  body.classList.remove('anim-fwd', 'anim-back');
+  ttlEl.classList.remove('anim-title');
+  const isSub = setTab !== 'home' && !!TAB_TITLES[setTab];
+  sheet.classList.toggle('sub', isSub);
+  ttlEl.textContent = isSub ? TAB_TITLES[setTab] : 'Settings';
+  if (animDir === 'fwd' || animDir === 'back') {
+    void body.offsetWidth;
+    body.classList.add(animDir === 'fwd' ? 'anim-fwd' : 'anim-back');
+    ttlEl.classList.add('anim-title');
+  }
+  if (!isSub) {
+    ensureDeskConfig();
+    const groups = [
+      {
+        h: 'Input & Modes',
+        items: [
+          { k: 'aim', l: 'Aim & Gyro', s: 'Gyro aim, sensitivity, smoothing & touch look', ic: '#i-gyro', bg: 'rgba(52,211,153,.16)', fg: '#34d399' },
+          { k: 'game', l: 'Game & Drive', s: `Profile: ${PROFILES.active} · Tilt steering`, ic: '#i-game', bg: 'rgba(96,165,250,.16)', fg: '#60a5fa' },
+          { k: 'desk', l: 'Desk Shortcuts', s: `${S.desk.active.length}/4 active tabs · Custom sections & keys`, ic: '#i-desk', bg: 'rgba(192,132,252,.16)', fg: '#c084fc' },
+          { k: 'wheels', l: 'Radial Wheels', s: 'Quick action slices per mode', ic: '#i-radial', bg: 'rgba(251,191,36,.16)', fg: '#fbbf24' },
+        ],
+      },
+      {
+        h: 'Controller & Device',
+        items: [
+          { k: 'ctrl', l: 'Controls & Pad', s: 'Control size, touchpad, haptics & accent color', ic: '#i-pad', bg: 'rgba(244,114,182,.16)', fg: '#f472b6' },
+          { k: 'sys', l: 'System & Backup', s: 'Wake lock, window buttons, export/import & reset', ic: '#i-sliders', bg: 'rgba(148,163,184,.16)', fg: '#cbd5e1' },
+        ],
+      },
+    ];
+    groups.forEach(g => {
+      const h = document.createElement('div'); h.className = 'group-h'; h.textContent = g.h; body.appendChild(h);
+      const grp = document.createElement('div'); grp.className = 'group'; body.appendChild(grp);
+      g.items.forEach(it => {
+        const row = document.createElement('div'); row.className = 'set-nav-row';
+        row.setAttribute('role', 'button'); row.tabIndex = 0;
+        const ico = document.createElement('div'); ico.className = 'set-ico';
+        ico.style.background = it.bg; ico.style.color = it.fg;
+        ico.innerHTML = `<svg class="ic"><use href="${it.ic}"/></svg>`;
+        const txt = document.createElement('div'); txt.className = 'set-nav-txt';
+        const ttl = document.createElement('div'); ttl.className = 'l'; ttl.textContent = it.l;
+        const sub = document.createElement('div'); sub.className = 's'; sub.textContent = it.s;
+        txt.append(ttl, sub);
+        const chev = document.createElement('div');
+        chev.innerHTML = '<svg class="ic set-chev"><use href="#i-chev"/></svg>';
+        row.append(ico, txt, chev.firstChild);
+        row.addEventListener('click', () => {
+          setHomeScroll = body.scrollTop;
+          setTab = it.k;
+          renderSettings('fwd');
+          body.scrollTop = 0;
+        });
+        grp.appendChild(row);
+      });
+    });
+    const f = document.createElement('div'); f.className = 'foot';
+    f.textContent = 'Zynk · Orientation: ' + (orient === 'l' ? 'landscape' : 'portrait');
+    body.appendChild(f);
+    body.scrollTop = keep;
+    return;
+  }
+  if (setTab === 'desk') {
+    ensureDeskConfig();
+    const secs = Object.keys(S.desk.sections);
+    if (!deskEditSec || !S.desk.sections[deskEditSec]) deskEditSec = S.desk.active[0] || secs[0];
+
+    const h1 = document.createElement('div'); h1.className = 'group-h';
+    h1.textContent = `Active Desk tabs (${S.desk.active.length}/4 max)`;
+    body.appendChild(h1);
+    const g1 = document.createElement('div'); g1.className = 'group'; body.appendChild(g1);
+    const orderedSecs = [...S.desk.active.filter(s => S.desk.sections[s]), ...secs.filter(s => !S.desk.active.includes(s))];
+    orderedSecs.forEach(sec => {
+      const items = S.desk.sections[sec] || [];
+      const tabIdx = S.desk.active.indexOf(sec);
+      const isAct = tabIdx >= 0;
+      const row = document.createElement('div'); row.className = 'desk-set-row';
+      if (isAct) {
+        row.dataset.drag = '1';
+        row.appendChild(makeDragHandle(S.desk.active.length < 2));
+      }
+      const main = document.createElement('div'); main.className = 'desk-set-main';
+      const ttl = document.createElement('div'); ttl.className = 'l'; ttl.textContent = sec;
+      const sub = document.createElement('div'); sub.className = 's';
+      sub.textContent = `${items.length} ${items.length === 1 ? 'shortcut' : 'shortcuts'} · ${isAct ? `Tab ${tabIdx + 1} in Desk` : 'Hidden from Desk'}`;
+      main.append(ttl, sub);
+      const acts = document.createElement('div'); acts.className = 'desk-set-acts';
+      const edBtn = document.createElement('button'); edBtn.type = 'button';
+      edBtn.className = 'desk-mini' + (sec === deskEditSec ? ' on' : '');
+      edBtn.textContent = sec === deskEditSec ? 'Editing' : 'Edit';
+      edBtn.addEventListener('click', () => { deskEditSec = sec; renderSettings(); });
+      const sw = document.createElement('div'); sw.className = 'sw' + (isAct ? ' on' : '');
+      sw.setAttribute('role', 'switch'); sw.setAttribute('aria-checked', String(isAct));
+      sw.addEventListener('click', () => {
+        if (isAct) {
+          if (S.desk.active.length <= 1) { toast('Keep at least 1 active Desk tab'); return; }
+          S.desk.active = S.desk.active.filter(x => x !== sec);
+        } else {
+          if (S.desk.active.length >= 4) { toast('Max 4 active tabs in Desk — turn one off first'); return; }
+          S.desk.active.push(sec);
+          deskTab = sec;
+        }
+        ensureDeskConfig(); saveS(); renderDesk(); renderSettings();
+      });
+      acts.append(edBtn, sw);
+      row.append(main, acts);
+      g1.appendChild(row);
+    });
+    enableListDrag(g1, '.desk-set-row[data-drag]', (from, to) => {
+      const [item] = S.desk.active.splice(from, 1);
+      S.desk.active.splice(to, 0, item);
+      saveS(); renderDesk(); renderSettings();
+    });
+    const addSecRow = document.createElement('div'); addSecRow.className = 'row btnrow';
+    addSecRow.innerHTML = '<div class="l">+ New section</div>';
+    addSecRow.addEventListener('click', async () => {
+      const raw = await uiPrompt('New Desk section name (up to 14 chars):', '', { ok: 'Create' });
+      const name = raw ? raw.trim().slice(0, 14) : '';
+      if (!name) return;
+      if (Object.keys(S.desk.sections).some(k => k.toLowerCase() === name.toLowerCase())) { toast('Section already exists'); return; }
+      S.desk.sections[name] = [];
+      deskEditSec = name;
+      if (S.desk.active.length < 4) {
+        S.desk.active.push(name);
+        deskTab = name;
+        toast(`Created "${name}" ✓`);
+      } else {
+        toast(`Created "${name}" — turn off a tab above to show it in Desk`);
+      }
+      ensureDeskConfig(); saveS(); renderDesk(); renderSettings();
+    });
+    g1.appendChild(addSecRow);
+
+    const h2 = document.createElement('div'); h2.className = 'group-h';
+    h2.textContent = `Section: ${deskEditSec}`;
+    body.appendChild(h2);
+    const g2 = document.createElement('div'); g2.className = 'group'; body.appendChild(g2);
+
+    const optRow = document.createElement('div'); optRow.className = 'desk-set-row';
+    const optMain = document.createElement('div'); optMain.className = 'desk-set-main';
+    const optL = document.createElement('div'); optL.className = 'l'; optL.textContent = 'Manage section';
+    const optS = document.createElement('div'); optS.className = 's';
+    optS.textContent = DESK_DEFAULTS[deskEditSec] ? 'Built-in section (customizable)' : 'Custom section';
+    optMain.append(optL, optS);
+    const optActs = document.createElement('div'); optActs.className = 'desk-set-acts';
+    const renBtn = document.createElement('button'); renBtn.type = 'button'; renBtn.className = 'desk-mini'; renBtn.textContent = 'Rename';
+    renBtn.addEventListener('click', async () => {
+      const oldName = deskEditSec;
+      const raw = await uiPrompt(`Rename "${oldName}" to:`, oldName, { ok: 'Rename' });
+      const newName = raw ? raw.trim().slice(0, 14) : '';
+      if (!newName || newName === oldName) return;
+      if (Object.keys(S.desk.sections).some(k => k.toLowerCase() === newName.toLowerCase())) { toast('Section already exists'); return; }
+      const rebuilt = {};
+      Object.keys(S.desk.sections).forEach(k => { rebuilt[k === oldName ? newName : k] = S.desk.sections[k]; });
+      S.desk.sections = rebuilt;
+      S.desk.active = S.desk.active.map(k => k === oldName ? newName : k);
+      if (deskTab === oldName) deskTab = newName;
+      deskEditSec = newName;
+      ensureDeskConfig(); saveS(); renderDesk(); renderSettings();
+      toast(`Renamed to "${newName}"`);
+    });
+    optActs.appendChild(renBtn);
+    if (DESK_DEFAULTS[deskEditSec]) {
+      const rstSec = document.createElement('button'); rstSec.type = 'button'; rstSec.className = 'desk-mini'; rstSec.textContent = 'Reset';
+      rstSec.addEventListener('click', async () => {
+        if (!(await uiConfirm(`Reset "${deskEditSec}" shortcuts to default?`, { ok: 'Reset', danger: true }))) return;
+        S.desk.sections[deskEditSec] = clone(DESK_DEFAULTS[deskEditSec]);
+        ensureDeskConfig(); saveS(); renderDesk(); renderSettings();
+        toast(`"${deskEditSec}" reset`);
+      });
+      optActs.appendChild(rstSec);
+    }
+    if (secs.length > 1) {
+      const delSec = document.createElement('button'); delSec.type = 'button'; delSec.className = 'desk-mini del'; delSec.textContent = 'Delete';
+      delSec.addEventListener('click', async () => {
+        if (!(await uiConfirm(`Delete Desk section "${deskEditSec}"?`, { ok: 'Delete', danger: true }))) return;
+        delete S.desk.sections[deskEditSec];
+        S.desk.active = S.desk.active.filter(k => k !== deskEditSec);
+        deskEditSec = null;
+        ensureDeskConfig(); saveS(); renderDesk(); renderSettings();
+        toast('Section deleted');
+      });
+      optActs.appendChild(delSec);
+    }
+    optRow.append(optMain, optActs);
+    g2.appendChild(optRow);
+
+    const list = S.desk.sections[deskEditSec] || [];
+    if (!list.length) {
+      const emp = document.createElement('div'); emp.className = 'desk-set-row';
+      emp.innerHTML = '<div class="desk-set-main"><div class="s">No shortcuts yet — tap "+ Add shortcut" below</div></div>';
+      g2.appendChild(emp);
+    }
+    list.forEach(([name, sub, vks, rep], idx) => {
+      const row = document.createElement('div'); row.className = 'desk-set-row';
+      row.dataset.drag = '1';
+      const main = document.createElement('div'); main.className = 'desk-set-main';
+      const ttl = document.createElement('div'); ttl.className = 'l'; ttl.textContent = name;
+      const desc = document.createElement('div'); desc.className = 's';
+      const keyTxt = formatDeskVks(vks);
+      desc.textContent = (sub && sub !== keyTxt ? sub + ' · ' : '') + keyTxt + (rep ? ' · Repeat' : '');
+      main.append(ttl, desc);
+      const acts = document.createElement('div'); acts.className = 'desk-set-acts';
+      const edB = document.createElement('button'); edB.type = 'button'; edB.className = 'desk-mini'; edB.textContent = 'Edit';
+      edB.addEventListener('click', () => window._openDeskBtnModal(deskEditSec, idx));
+      const dlB = document.createElement('button'); dlB.type = 'button'; dlB.className = 'desk-mini del'; dlB.textContent = '×';
+      dlB.addEventListener('click', () => { list.splice(idx, 1); saveS(); renderDesk(); renderSettings(); });
+      acts.append(edB, dlB);
+      row.append(makeDragHandle(list.length < 2), main, acts);
+      g2.appendChild(row);
+    });
+    enableListDrag(g2, '.desk-set-row[data-drag]', (from, to) => {
+      const [item] = list.splice(from, 1);
+      list.splice(to, 0, item);
+      saveS(); renderDesk(); renderSettings();
+    });
+    const addBtnRow = document.createElement('div'); addBtnRow.className = 'row btnrow';
+    addBtnRow.innerHTML = '<div class="l">+ Add shortcut</div>';
+    addBtnRow.addEventListener('click', () => window._openDeskBtnModal(deskEditSec, -1));
+    g2.appendChild(addBtnRow);
+
+    const h3 = document.createElement('div'); h3.className = 'group-h'; h3.textContent = 'Reset'; body.appendChild(h3);
+    const g3 = document.createElement('div'); g3.className = 'group'; body.appendChild(g3);
+    const rstAll = document.createElement('div'); rstAll.className = 'row btnrow danger';
+    rstAll.innerHTML = '<div class="l">Reset all Desk sections</div>';
+    rstAll.addEventListener('click', async () => {
+      if (!(await uiConfirm('Restore default Desk sections (Edit, Media, Window, Keys)?', { ok: 'Reset', danger: true }))) return;
+      S.desk = { sections: clone(DESK_DEFAULTS), active: Object.keys(DESK_DEFAULTS) };
+      deskEditSec = 'Edit'; deskTab = 'Edit';
+      ensureDeskConfig(); saveS(); renderDesk(); renderSettings();
+      toast('Desk sections reset');
+    });
+    g3.appendChild(rstAll);
+
+    const foot = document.createElement('div'); foot.className = 'foot';
+    foot.textContent = 'Choose up to 4 active tabs for Desk mode. The touchpad resizes automatically to fit your shortcut grid.';
+    body.appendChild(foot);
+    body.scrollTop = keep;
+    return;
+  }
   if (setTab === 'wheels') {
     // Radial wheel: pick a mode, then edit that mode's wheel
     const modeNames = { game: 'Game', pad: 'Pad', desk: 'Desk', drive: 'Drive' };
@@ -3728,9 +4708,20 @@ function renderSettings() {
     });
     grp.appendChild(cntRow);
     for (let i = 0; i < arr.length; i++) {
-      const row = document.createElement('div'); row.className = 'row';
-      row.innerHTML = `<div><div class="l">Slice ${i + 1}</div></div><select class="txt" style="width:62%"></select>`;
-      const sel = row.querySelector('select');
+      const row = document.createElement('div'); row.className = 'wheel-slice';
+      const top = document.createElement('div'); top.className = 'wheel-slice-top';
+      const idxEl = document.createElement('span'); idxEl.className = 'wheel-slice-idx'; idxEl.textContent = i + 1;
+      const curAction = (arr[i] && arr[i].action) || '';
+      const curAct = ACTIONS[curAction];
+      const lblInp = document.createElement('input');
+      lblInp.type = 'text'; lblInp.className = 'txt wheel-slice-lbl'; lblInp.maxLength = 10;
+      lblInp.autocomplete = 'off'; lblInp.autocapitalize = 'off';
+      lblInp.placeholder = curAct ? curAct.short : 'Label (auto)';
+      lblInp.value = (arr[i] && arr[i].label) || '';
+      lblInp.setAttribute('aria-label', `Slice ${i + 1} label`);
+      top.append(idxEl, lblInp);
+      const sel = document.createElement('select'); sel.className = 'txt';
+      sel.setAttribute('aria-label', `Slice ${i + 1} action`);
       const oNone = document.createElement('option'); oNone.value = ''; oNone.textContent = 'None'; sel.appendChild(oNone);
       Object.keys(ACTIONS).forEach(k => {
         // Hold-style actions do nothing as a one-shot, and the wheel has no macro editor.
@@ -3739,8 +4730,22 @@ function renderSettings() {
         const o = document.createElement('option');
         o.value = k; o.textContent = ACTIONS[k].label; sel.appendChild(o);
       });
-      sel.value = (arr[i] && arr[i].action) || '';
-      sel.addEventListener('change', () => { arr[i] = Object.assign({}, arr[i], { action: sel.value }); saveS(); renderRadialWheel(); });
+      sel.value = curAction;
+      sel.addEventListener('change', () => {
+        arr[i] = Object.assign({}, arr[i], { action: sel.value });
+        const nextAct = ACTIONS[sel.value];
+        lblInp.placeholder = nextAct ? nextAct.short : 'Label (auto)';
+        saveS(); renderRadialWheel();
+      });
+      lblInp.addEventListener('input', () => {
+        const next = Object.assign({}, arr[i]);
+        const v = lblInp.value;
+        if (v.trim()) next.label = v;
+        else delete next.label;
+        arr[i] = next;
+        saveS(); renderRadialWheel();
+      });
+      row.append(top, sel);
       grp.appendChild(row);
     }
     const rst = document.createElement('div'); rst.className = 'row btnrow danger';
@@ -3760,37 +4765,92 @@ function renderSettings() {
     const grp = document.createElement('div'); grp.className = 'group'; body.appendChild(grp);
     g.items.forEach(it => grp.appendChild(buildRow(it)));
   });
-  if (setTab === 'sys') { const f = document.createElement('div'); f.className = 'foot'; f.innerHTML = 'Zynk · connected to <b>' + location.host + '</b><br>Orientation: ' + (orient === 'l' ? 'landscape' : 'portrait'); body.appendChild(f); }
+  if (setTab === 'sys') { const f = document.createElement('div'); f.className = 'foot'; f.textContent = 'Zynk · Orientation: ' + (orient === 'l' ? 'landscape' : 'portrait'); body.appendChild(f); }
   body.scrollTop = keep;
 }
 function buildRow(it) {
-  const row = document.createElement('div'); row.className = 'row';
-  const label = `<div><div class="l">${it.l}</div>${it.s ? `<div class="s">${it.s}</div>` : ''}</div>`;
+  const row = document.createElement('div');
+  row.className = 'row' + (it.s ? ' has-info' : '');
+  const mkLabel = () => {
+    const wrap = document.createElement('div');
+    wrap.className = 'l-wrap';
+    const l = document.createElement('div');
+    l.className = 'l';
+    l.textContent = it.l;
+    wrap.appendChild(l);
+    if (it.s) {
+      const ib = document.createElement('button');
+      ib.type = 'button';
+      ib.className = 'info-btn';
+      ib.setAttribute('aria-label', `About ${it.l}`);
+      ib.setAttribute('aria-expanded', 'false');
+      ib.innerHTML = '<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.4" stroke-width="1.35"/><path d="M8 7.3v3.5" stroke-width="1.5" stroke-linecap="round"/><circle cx="8" cy="4.9" r=".8" fill="currentColor" stroke="none"/></svg>';
+      ib.addEventListener('pointerdown', e => e.stopPropagation());
+      ib.addEventListener('click', e => {
+        e.stopPropagation();
+        const open = row.classList.toggle('info-open');
+        ib.setAttribute('aria-expanded', String(open));
+      });
+      wrap.appendChild(ib);
+    }
+    return wrap;
+  };
+  const appendInfo = () => {
+    if (!it.s) return;
+    const wrap = document.createElement('div');
+    wrap.className = 'row-info-wrap';
+    const info = document.createElement('div');
+    info.className = 'row-info';
+    const inner = document.createElement('div');
+    inner.className = 'row-info-inner';
+    inner.textContent = it.s;
+    info.appendChild(inner);
+    wrap.appendChild(info);
+    row.appendChild(wrap);
+  };
   const changed = () => { saveS(); if (it.after) it.after(); };
   if (it.t === 'toggle') {
-    row.innerHTML = label + '<div class="sw"></div>'; const sw = row.querySelector('.sw'); sw.classList.toggle('on', !!get(it.k));
+    const sw = document.createElement('div');
+    sw.className = 'sw' + (get(it.k) ? ' on' : '');
+    row.append(mkLabel(), sw);
+    appendInfo();
     row.onclick = () => { const v = !get(it.k); put(it.k, v); sw.classList.toggle('on', v); if (it.k.startsWith('gyroOn.') && v) ensureMotion(); changed(); renderBar(); };
   } else if (it.t === 'seg') {
-    row.innerHTML = label + '<div class="seg"></div>'; const seg = row.querySelector('.seg');
+    const seg = document.createElement('div');
+    seg.className = 'seg';
     it.o.forEach(([v, n]) => { const b = document.createElement('button'); b.textContent = n; b.className = get(it.k) === v ? 'on' : ''; b.onclick = () => { put(it.k, v); seg.querySelectorAll('button').forEach(x => x.classList.remove('on')); b.classList.add('on'); changed(); }; seg.appendChild(b); });
-    if (it.s) row.style.alignItems = 'flex-start';
+    row.append(mkLabel(), seg);
+    appendInfo();
   } else if (it.t === 'slider') {
     row.classList.add('stack');
-    row.innerHTML = `<div class="top"><div class="l">${it.l}</div><div class="v"></div></div><input type="range" min="${it.min}" max="${it.max}" step="${it.step}">`;
-    const inp = row.querySelector('input'), v = row.querySelector('.v'); inp.value = get(it.k); v.textContent = (+get(it.k)).toFixed(it.f); setPct(inp);
+    const top = document.createElement('div'); top.className = 'top';
+    const v = document.createElement('div'); v.className = 'v';
+    top.append(mkLabel(), v);
+    const inp = document.createElement('input');
+    inp.type = 'range'; inp.min = it.min; inp.max = it.max; inp.step = it.step;
+    inp.value = get(it.k); v.textContent = (+get(it.k)).toFixed(it.f); setPct(inp);
     inp.addEventListener('input', () => { put(it.k, +inp.value); v.textContent = (+inp.value).toFixed(it.f); setPct(inp); changed(); });
+    row.append(top, inp);
+    appendInfo();
   } else if (it.t === 'select') {
     row.classList.add('stack');
-    row.innerHTML = label + '<select class="txt" style="margin-top:6px"></select>';
-    const sel = row.querySelector('select');
+    const sel = document.createElement('select');
+    sel.className = 'txt'; sel.style.marginTop = '6px';
     const cur = it.get();
     it.opts().forEach(opt => { const [v, text] = Array.isArray(opt) ? opt : [opt, opt]; const o = document.createElement('option'); o.value = v; o.textContent = text; if (v === cur) o.selected = true; sel.appendChild(o); });
     sel.addEventListener('change', () => it.set(sel.value));
+    row.append(mkLabel(), sel);
+    appendInfo();
   } else if (it.t === 'btn') {
-    row.classList.add('btnrow'); if (it.cls) row.classList.add(it.cls); row.innerHTML = label; row.onclick = it.a;
+    row.classList.add('btnrow'); if (it.cls) row.classList.add(it.cls);
+    row.append(mkLabel());
+    appendInfo();
+    row.onclick = it.a;
   } else if (it.t === 'swatch') {
-    row.innerHTML = `<div class="l">${it.l}</div><div class="swatches"></div>`; const box = row.querySelector('.swatches');
+    const l = document.createElement('div'); l.className = 'l'; l.textContent = it.l;
+    const box = document.createElement('div'); box.className = 'swatches';
     Object.keys(ACCENTS).forEach(k => { const d = document.createElement('div'); d.className = 'sw-c' + (S.accent === k ? ' on' : ''); d.style.background = ACCENTS[k][0]; d.onclick = () => { S.accent = k; saveS(); applyAccent(); box.querySelectorAll('.sw-c').forEach(x => x.classList.remove('on')); d.classList.add('on'); }; box.appendChild(d); });
+    row.append(l, box);
   }
   return row;
 }
@@ -3822,7 +4882,7 @@ async function exportBackup() {
 }
 function applyBackup(data) {
   if (!data || typeof data !== 'object' || (!data.settings && !data.layouts)) return false;
-  if (data.settings && typeof data.settings === 'object') { S = merge(DEF, data.settings); saveS(); }
+  if (data.settings && typeof data.settings === 'object') { S = merge(DEF, data.settings); ensureDeskConfig(); saveS(); }
   if (data.layouts && typeof data.layouts === 'object') {
     const clean = {};
     ['game', 'pad', 'desk', 'drive', 'canvas'].forEach(m => { if (data.layouts[m] && typeof data.layouts[m] === 'object') clean[m] = data.layouts[m]; });
@@ -3837,7 +4897,7 @@ function applyBackup(data) {
   }
   if (S.keepAwake) setWake();
   if (mode === 'drive') { driveZeroSet = false; driveZeroAcc = 0; driveZeroN = 0; driveSteerVal = 0; }
-  renderEls(); renderBar(); renderSettings();
+  renderEls(); renderBar(); renderDesk(); renderSettings();
   return true;
 }
 function importBackup() {
@@ -3846,11 +4906,11 @@ function importBackup() {
   inp.onchange = () => {
     const f = inp.files && inp.files[0]; if (!f) return;
     const fr = new FileReader();
-    fr.onload = () => {
+    fr.onload = async () => {
       let data;
       try { data = JSON.parse(fr.result); } catch (e) { toast('That file is not valid JSON'); return; }
       if (!data || typeof data !== 'object' || (!data.settings && !data.layouts)) { toast('Not a Zynk backup file'); return; }
-      if (!confirm('Import will replace this phone’s layouts and settings. Continue?')) return;
+      if (!(await uiConfirm('Import will replace this phone’s layouts and settings. Continue?', { ok: 'Import', danger: true }))) return;
       toast(applyBackup(data) ? 'Backup imported ✓' : 'Not a Zynk backup file');
     };
     fr.onerror = () => toast('Could not read that file');
@@ -3858,9 +4918,18 @@ function importBackup() {
   };
   inp.click();
 }
-function openSettings() { if (settingsOpen) return; releaseAll(); settingsOpen = true; uiOpen++; renderSettings(); sheet.classList.add('open'); $('scrim').classList.add('show'); }
-function closeSettings() { if (!settingsOpen) return; settingsOpen = false; uiOpen = Math.max(0, uiOpen - 1); sheet.classList.remove('open'); $('scrim').classList.remove('show'); if (mode === 'drive') { driveZeroSet = false; driveZeroAcc = 0; driveZeroN = 0; driveSteerVal = 0; } }
-$('menuBtn').addEventListener('click', () => (settingsOpen ? closeSettings() : openSettings()));
+function openSettings(tab = 'home') {
+  setTab = TAB_TITLES[tab] ? tab : 'home';
+  if (settingsOpen) { renderSettings(); $('setBody').scrollTop = 0; return; }
+  releaseAll(); settingsOpen = true; uiOpen++; renderSettings(); $('setBody').scrollTop = 0; sheet.classList.add('open'); $('scrim').classList.add('show');
+}
+function closeSettings() { if (!settingsOpen) return; settingsOpen = false; setTab = 'home'; uiOpen = Math.max(0, uiOpen - 1); sheet.classList.remove('open'); $('scrim').classList.remove('show'); if (mode === 'drive') { driveZeroSet = false; driveZeroAcc = 0; driveZeroN = 0; driveSteerVal = 0; } }
+$('settingsBack').addEventListener('click', () => {
+  setTab = 'home';
+  renderSettings('back');
+  $('setBody').scrollTop = setHomeScroll || 0;
+});
+$('menuBtn').addEventListener('click', () => (settingsOpen ? closeSettings() : openSettings('home')));
 $('settingsClose').addEventListener('click', closeSettings);
 $('scrim').addEventListener('click', closeSettings);
 
@@ -3887,6 +4956,7 @@ function setMode(m) {
   if (m === 'drive') { driveZeroSet = false; driveZeroAcc = 0; driveZeroN = 0; driveSteerVal = 0; sliderSteerHeld = false; }
   const no = getOrient(); if (no !== orient) orient = no;
   document.body.dataset.mode = m;
+  applyWinBtns();
   if (m === 'pad' || m === 'desk') $('padHint').classList.remove('gone');
   if (m === 'canvas') $('canvasHint').classList.remove('gone');
   renderEls(); renderBar(); if (m === 'desk') renderDesk(); if (m === 'canvas') { renderCanvasTools(); requestAnimationFrame(updateCanvasBox); }
@@ -3910,7 +4980,7 @@ function toggleCanvas() {
 }
 $('canvasBtn').addEventListener('click', toggleCanvas);
 function setPaused(p) {
-  paused = p; if (p) releaseAll(); $('pause').classList.toggle('show', p);
+  paused = p; if (p) { sysVolOver = 0; if (sysVolT) { clearInterval(sysVolT); sysVolT = null; } releaseAll(); } $('pause').classList.toggle('show', p);
   $('pauseBtn').classList.toggle('on', p); $('pauseBtn').innerHTML = `<svg class="ic"><use href="#i-${p ? 'play' : 'pause'}"/></svg>`;
   send({ t: 'p', p });
 }
@@ -3923,15 +4993,16 @@ $('bar').addEventListener('pointerdown', wakeBar);
 /* ================================================================
    Global behaviour
 ================================================================ */
-document.addEventListener('touchmove', e => { if (!e.target.closest('.scroll, .keys, #bar, #editBar, #macroRecBar, #canvasTools, .macro-steps, #pair')) e.preventDefault(); }, { passive: false });
-// A fresh primary touch means every older touch has ended. Self-heal any
-// control whose pointer up/cancel event was missed, so it cannot stay stuck.
+document.addEventListener('touchmove', e => { if (!e.target.closest('.scroll, .keys, #bar, #editBar, #macroRecBar, #canvasTools, .macro-steps, #pair, .sheet-tabs .seg, .desk-modal')) e.preventDefault(); }, { passive: false });
+// Self-heal only a matching pointerId if an earlier pointerup/cancel was ever
+// missed and the OS reused that id, without disturbing other active touches.
 window.addEventListener('pointerdown', e => {
-  if (!e.isPrimary) return;
-  document.querySelectorAll('.slide').forEach(el => { if (el._slideReset) el._slideReset(); });
-  document.querySelectorAll('.stick').forEach(el => { if (el._stickReset) el._stickReset(); });
-  document.querySelectorAll('.dpad').forEach(el => { if (el._dpadReset) el._dpadReset(); });
-  slidePointers.clear(); stickPointers.clear(); dpadPointers.clear(); sliderSteerHeld = false;
+  document.querySelectorAll('.slide, .btn, .stick, .dpad').forEach(el => {
+    if (el._slideReset) el._slideReset(e.pointerId);
+    else if (el._btnReset) el._btnReset(e.pointerId);
+    else if (el._stickReset) el._stickReset(e.pointerId);
+    else if (el._dpadReset) el._dpadReset(e.pointerId);
+  });
 }, true);
 window.addEventListener('pointermove', e => {
   const s = slidePointers.get(e.pointerId); if (s) s.apply(s.fromEvent(e));
@@ -3945,7 +5016,7 @@ window.addEventListener('pointermove', e => {
     else if (el._stickReset) el._stickReset(e.pointerId);
     else if (el._dpadReset) el._dpadReset(e.pointerId);
   });
-  if (drag && drag.id === e.pointerId) { drag = null; saveLay(); positionEditor(); }
+  finishEditDrag(e);
 }));
 ['gesturestart', 'gesturechange', 'gestureend', 'contextmenu', 'dragstart'].forEach(ev => document.addEventListener(ev, e => e.preventDefault()));
 document.addEventListener('touchmove', e => { if (e.scale && e.scale !== 1) e.preventDefault(); }, { passive: false });
@@ -4220,7 +5291,7 @@ function syncPinBoxes() {
   const focused = document.activeElement === $('pairPin');
   pinBoxes.forEach((b, i) => {
     const ch = val[i];
-    b.textContent = ch != null ? ch : '0';
+    b.textContent = ch != null ? ch : '';
     b.classList.toggle('filled', ch != null);
     b.classList.toggle('active', focused && (i === Math.min(val.length, 5)));
   });
@@ -4423,10 +5494,11 @@ $('pairOk').addEventListener('click', () => {
 /* ---- PC window buttons: standard Windows shortcuts over the existing "combo" message ---- */
 const WIN_KEYS = { close: [0x12, 0x73], min: [0x5B, 0x28], max: [0x5B, 0x26] };   // Alt+F4, Win+Down, Win+Up
 let closeArmed = 0, closeT;
+$('winBtns').addEventListener('pointerdown', e => { e.stopPropagation(); });
 document.querySelectorAll('#winBtns button').forEach(btn => {
   let pid = null;
   const clear = () => { pid = null; btn.classList.remove('down'); };
-  btn.addEventListener('pointerdown', e => { e.preventDefault(); pid = e.pointerId; btn.classList.add('down'); });
+  btn.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); pid = e.pointerId; btn.classList.add('down'); });
   // pointerup, not click: it also works while another finger is holding a stick.
   btn.addEventListener('pointerup', e => {
     if (pid !== e.pointerId) return;

@@ -1,5 +1,7 @@
 import asyncio
+import base64
 import ctypes
+import importlib
 import ipaddress
 import json
 import os
@@ -1461,9 +1463,337 @@ else:
 
 
 def sys_state_snapshot():
-    """One-shot brightness snapshot for the panel (always run in the
-    executor). A None value means 'this control is unavailable here'."""
-    return {"bri": sys_brightness_state()}
+    """One-shot snapshot for the panel (always run in the executor): the
+    blocking WMI brightness read plus the cached Now Playing state - a
+    dict copy, never a WinRT call, so this stays instant. A None bri
+    means 'this control is unavailable here'."""
+    return {"bri": sys_brightness_state(), "media": MEDIA.snapshot()}
+
+
+# ------------------------------------------------------- Now Playing (SMTC)
+# Windows "Now Playing" for the phone's System panel: what is playing and
+# from which app, read straight from the System Media Transport Controls
+# (the same source the OS media overlay uses). Optional by design: it
+# needs a WinRT projection package (winsdk, or the newer winrt-* modules)
+# and without one the panel simply keeps its always-working media keys.
+#
+# Cost discipline, matching the rest of the server:
+#   * one daemon thread with its own tiny event loop; every WinRT call,
+#     the thumbnail decode and the JPEG encode happen there
+#   * changes arrive as WinRT events (no polling); a burst of events
+#     coalesces into a single refresh
+#   * updates cross into the server loop only as a put_nowait on a
+#     per-connection queue, so pad / touchpad / gyro frames never wait
+#     on media work
+#   * album art is downscaled once per track to a <=96px JPEG (~4-6 KB as
+#     base64) and cached as that string; no bitmaps are retained
+
+
+def _load_smtc_projection():
+    """(control, streams) modules for whichever WinRT projection package
+    is installed, or (None, None). Imported lazily on the SMTC thread so
+    startup never pays for it and non-Windows never touches WinRT."""
+    if not IS_WINDOWS:
+        return None, None
+    for ns in ("winsdk", "winrt"):
+        try:
+            control = importlib.import_module(ns + ".windows.media.control")
+            streams = importlib.import_module(ns + ".windows.storage.streams")
+            if hasattr(control, "GlobalSystemMediaTransportControlsSessionManager"):
+                return control, streams
+        except Exception:
+            continue
+    return None, None
+
+
+def _app_display_name(aumid):
+    """Best-effort friendly name from a SourceAppUserModelId such as
+    'C:\\...\\chrome.exe' or 'SpotifyAB.SpotifyMusic-1a2b3c!Spotify'."""
+    s = str(aumid or "")
+    if "!" in s:                     # packaged apps: keep the family, drop the page
+        s = s.split("!")[0]
+    s = s.replace("\\", "/").rsplit("/", 1)[-1]
+    if s.lower().endswith(".exe"):
+        s = s[:-4]
+    if "-" in s:                      # packaged apps: 'Company.App-<hash>'
+        head, tail = s.split("-", 1)
+        if "." in head and len(tail) >= 8:
+            s = head
+    s = s.strip(".") or "Media"
+    return (s[:1].upper() + s[1:])[:24]
+
+
+def _encode_art_jpeg(raw, max_px=96):
+    """Raw image bytes -> 'data:image/jpeg;base64,...' at <=max_px, or
+    None. Pillow is already a dependency of qrcode[pil]; any decode or
+    memory hiccup just omits the art for that track."""
+    try:
+        from io import BytesIO
+        from PIL import Image
+        img = Image.open(BytesIO(raw))
+        img.thumbnail((max_px, max_px), getattr(Image, "Resampling", Image).LANCZOS)
+        if img.mode not in ("RGB", "L"):
+            img = img.convert("RGB")
+        out = BytesIO()
+        img.save(out, "JPEG", quality=72, optimize=True)
+        data = out.getvalue()
+    except Exception:
+        return None
+    if not (0 < len(data) <= 64 * 1024):
+        return None
+    return "data:image/jpeg;base64," + base64.b64encode(data).decode("ascii")
+
+
+class _NowPlaying:
+    """Event-driven SMTC bridge. The server loop only ever sees
+    non-blocking calls: snapshot() copies a cached dict, attach/detach
+    shuffle a queue, request_refresh() sets a flag. Everything WinRT
+    lives on one daemon thread, so media can never add latency to input."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.state = {"active": False}
+        self.clients = set()          # per-connection asyncio.Queue objects
+        self.loop0 = None             # the aiohttp loop (for thread-safe puts)
+        self.smtc_loop = None         # the SMTC thread's loop (kicks/diagnostics)
+        self._dirty = None            # asyncio.Event on the SMTC loop
+        self.thread = None
+        self.started = False
+        self._control = self._streams = None
+        self._manager = None
+        self._session = None
+        self._tokens = {}             # (id(obj), event name) -> (obj, name, token)
+        self._playing_status = 4     # ...SessionPlaybackStatus.playing
+        self._art_sig = None          # (title, artist, album) the cached art is for
+        self._art_cache = None        # small base64 data URL for that track
+
+    # ---- aiohttp-loop side (all non-blocking) ----
+    def start(self, loop0):
+        """Remember the server loop and spawn the SMTC thread once."""
+        if self.started:
+            return
+        self.started = True
+        self.loop0 = loop0
+        if IS_WINDOWS:
+            self.thread = threading.Thread(target=self._thread_main,
+                                           name="zynk-smtc", daemon=True)
+            self.thread.start()
+
+    def attach(self, q):
+        """Register a phone's queue and hand it the current state."""
+        with self.lock:
+            self.clients.add(q)
+            state = dict(self.state)
+        try:
+            q.put_nowait(json.dumps({"t": "media", **state}, separators=(",", ":")))
+        except Exception:
+            pass
+
+    def detach(self, q):
+        with self.lock:
+            self.clients.discard(q)
+
+    def snapshot(self):
+        with self.lock:
+            return dict(self.state)
+
+    def request_refresh(self):
+        """Ask the SMTC thread for a fresh pass (used by the 'sys' poll)."""
+        self._kick_threadsafe()
+
+    def _kick_threadsafe(self):
+        """Wake the SMTC worker from any thread (WinRT event callbacks, the
+        server loop). Never blocks and never parks a pooled executor
+        thread, so process shutdown is never held up by a waiter."""
+        loop, ev = self.smtc_loop, self._dirty
+        if loop is None or ev is None:
+            return
+        try:
+            loop.call_soon_threadsafe(ev.set)
+        except RuntimeError:
+            pass                      # loop already closed
+
+    # ---- SMTC thread side ----
+    def _thread_main(self):
+        loop = asyncio.new_event_loop()
+        self.smtc_loop = loop
+        try:
+            asyncio.set_event_loop(loop)
+            with _Apartment():
+                loop.run_until_complete(self._worker())
+        except Exception as exc:
+            print(f"[!] Now Playing disabled: {exc!r}")
+        finally:
+            try:
+                loop.close()
+            except Exception:
+                pass
+
+    async def _worker(self):
+        control, streams = _load_smtc_projection()
+        if control is None:
+            print("[i] Now Playing: no WinRT package installed (winsdk / winrt-*) - "
+                  "media buttons work, track info does not")
+            return
+        self._control, self._streams = control, streams
+        try:
+            status_cls = control.GlobalSystemMediaTransportControlsSessionPlaybackStatus
+            self._playing_status = int(status_cls.playing)
+        except Exception:
+            pass
+        self._dirty = asyncio.Event()
+        self._manager = await control.GlobalSystemMediaTransportControlsSessionManager.request_async()
+        self._hook(self._manager, "current_session_changed")
+        print("[+] Now Playing enabled (Windows SMTC)")
+        self._kick_threadsafe()             # build the first snapshot
+        while True:
+            await self._dirty.wait()
+            self._dirty.clear()
+            await asyncio.sleep(0.15)       # coalesce an event burst into one pass
+            try:
+                await self._refresh()
+            except Exception as exc:
+                print(f"[!] Now Playing refresh failed: {exc!r}")
+                await asyncio.sleep(2.0)
+
+    def _hook(self, obj, name):
+        """Register a WinRT event, tolerating projection naming variants.
+        Failure only disables live push; snapshot refresh still works."""
+        try:
+            add = getattr(obj, "add_" + name, None)
+            if callable(add):
+                token = add(lambda *a: self._kick_threadsafe())
+                self._tokens[(id(obj), name)] = (obj, name, token)
+        except Exception as exc:
+            print(f"[i] SMTC event '{name}' unavailable: {exc!r}")
+
+    def _unhook(self, obj, name):
+        entry = self._tokens.pop((id(obj), name), None)
+        if entry is None:
+            return
+        _, _, token = entry
+        try:
+            remove = getattr(entry[0], "remove_" + name, None)
+            if callable(remove):
+                remove(token)
+        except Exception:
+            pass
+
+    def _current_session(self):
+        mgr = self._manager
+        try:
+            get = getattr(mgr, "get_current_session", None)
+            if callable(get):
+                return get()
+            return mgr.current_session
+        except Exception:
+            return None
+
+    async def _bind_session(self):
+        """Follow the active session and re-target its events on change."""
+        s = self._current_session()
+        if s is self._session:
+            return
+        if self._session is not None:
+            self._unhook(self._session, "media_properties_changed")
+            self._unhook(self._session, "playback_info_changed")
+        self._session = s
+        if s is not None:
+            self._hook(s, "media_properties_changed")
+            self._hook(s, "playback_info_changed")
+
+    async def _fetch_art(self, thumb):
+        """Thumbnail -> <=96px JPEG data URL, or None. Runs on the SMTC
+        thread only; the bytes never reach the server loop."""
+        if thumb is None:
+            return None
+        try:
+            stream = await thumb.open_read_async()
+            try:
+                size = int(getattr(stream, "size", 0) or 0)
+                if not (0 < size <= 4 * 1024 * 1024):
+                    return None
+                reader = self._streams.DataReader(stream.get_input_stream_at(0))
+                await reader.load_async(size)
+                buf = bytearray(size)   # this projection fills a buffer in place
+                reader.read_bytes(buf)
+                raw = bytes(buf)
+            finally:
+                try:
+                    stream.close()
+                except Exception:
+                    pass
+        except Exception:
+            return None
+        return _encode_art_jpeg(raw)
+
+    async def _refresh(self):
+        state = {"active": False}
+        try:
+            await self._bind_session()
+            s = self._session
+            if s is not None:
+                playing = False
+                try:
+                    info = s.get_playback_info()
+                    playing = int(getattr(info, "playback_status", 3) or 3) == self._playing_status
+                except Exception:
+                    pass
+                state = {
+                    "active": True,
+                    "title": "",
+                    "artist": "",
+                    "app": _app_display_name(getattr(s, "source_app_user_model_id", "")),
+                    "playing": bool(playing),
+                }
+                try:
+                    props = await s.try_get_media_properties_async()
+                except Exception:
+                    props = None
+                if props is not None:
+                    title = str(getattr(props, "title", "") or "")[:80]
+                    artist = str(getattr(props, "artist", "") or "")[:80]
+                    album = str(getattr(props, "album_title", "") or "")[:80]
+                    state["title"], state["artist"] = title, artist
+                    sig = (title, artist, album)
+                    if sig != self._art_sig:        # only touch art on a track change
+                        self._art_sig = sig
+                        self._art_cache = await self._fetch_art(getattr(props, "thumbnail", None))
+                    if self._art_cache:
+                        state["art"] = self._art_cache
+        except Exception as exc:
+            state = {"active": False}
+            print(f"[!] Now Playing state failed: {exc!r}")
+        with self.lock:
+            self.state = state
+        self._broadcast({"t": "media", **state})
+
+    def _broadcast(self, payload):
+        """One JSON frame to every phone's queue. Runs on the SMTC thread;
+        the puts themselves happen on the server loop (thread-safe)."""
+        loop0 = self.loop0
+        if loop0 is None or loop0.is_closed():
+            return
+        data = json.dumps(payload, separators=(",", ":"))
+
+        def _fan():
+            with self.lock:
+                queues = list(self.clients)
+            for q in queues:
+                if q.qsize() >= 2:    # slow phone: skip, next frame is a full state anyway
+                    continue
+                try:
+                    q.put_nowait(data)
+                except Exception:
+                    pass
+
+        try:
+            loop0.call_soon_threadsafe(_fan)
+        except RuntimeError:
+            pass                      # server shutting down
+
+
+MEDIA = _NowPlaying()
 
 
 # ------------------------------------------------------------------- Gamepad
@@ -1952,6 +2282,8 @@ async def ws_handler(request):
     last_pen_y = 0.5
     macro_task = None
     wd_task = None
+    media_q = None        # Now Playing push queue (created after pairing)
+    media_pump = None     # task that drains it, so the input loop never sends here
     last_activity = time.monotonic()
 
     # NOTE: every helper below must be defined BEFORE it is used (the old code
@@ -2008,6 +2340,17 @@ async def ws_handler(request):
         }))
         print(f"[+] Phone connected (player {slot.index + 1}).")
         wd_task = asyncio.create_task(_watchdog_wd())
+        # Now Playing: SMTC pushes land in this queue and go out through a
+        # dedicated task, so media never blocks or interleaves with the
+        # request/response traffic the input loop itself writes.
+        media_q = asyncio.Queue(maxsize=4)
+        MEDIA.attach(media_q)
+
+        async def _media_pump():
+            while True:
+                await ws.send_str(await media_q.get())
+
+        media_pump = asyncio.create_task(_media_pump())
         async for msg in ws:
             if msg.type != web.WSMsgType.TEXT:
                 continue
@@ -2026,6 +2369,10 @@ async def ws_handler(request):
                         rem_x = rem_y = rem_wx = rem_wy = 0.0
                         await cancel_macro()
                         release_everything()
+                        if media_q is not None:
+                            MEDIA.detach(media_q)   # a co-op phone is a pad only
+                    elif media_q is not None:
+                        MEDIA.attach(media_q)
                     print("[+] Co-op pad" if coop else "[+] Co-op pad off")
                     continue
 
@@ -2069,6 +2416,7 @@ async def ws_handler(request):
                         except Exception as exc:
                             print(f"[!] sys snapshot failed: {exc!r}")
                         await ws.send_str(json.dumps({"t": "sysstate", **snap}))
+                        MEDIA.request_refresh()   # follow with a fresh 'media' push
                     else:  # sysbright
                         pct = _clamp_pct(data.get("v"))
                         if pct is None:
@@ -2235,6 +2583,10 @@ async def ws_handler(request):
             except Exception as e:  # never let one bad message drop the connection
                 print(f"[!] bad message ignored: {e!r}")
     finally:
+        if media_q is not None:
+            MEDIA.detach(media_q)
+        if media_pump is not None:
+            media_pump.cancel()
         if wd_task is not None and not wd_task.done():
             wd_task.cancel()
         await cancel_macro()
@@ -2546,6 +2898,7 @@ async def _serve_forever(ssl_ctx, ready, bound_pair):
     site = web.TCPSite(runner, "0.0.0.0", PORT, ssl_context=ssl_ctx)
     _SERVER_STOP_EVENT = asyncio.Event()
     await site.start()
+    MEDIA.start(asyncio.get_running_loop())   # optional Now Playing bridge
     ready.set()
     watcher = asyncio.create_task(_tls_swap_watcher(runner, site, bound_pair))
     try:
