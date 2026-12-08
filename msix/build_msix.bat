@@ -16,8 +16,9 @@ REM Optional argument:
 REM   build_msix.bat --sign-test
 REM     creates (or reuses) a local self-signed certificate whose subject
 REM     matches the manifest Publisher, signs the package with signtool,
-REM     and trusts the certificate for the current user so the package
-REM     can be installed with Add-AppxPackage for local testing.
+REM     and trusts the certificate in the machine's TrustedPeople store
+REM     (one admin UAC prompt) so the package installs with
+REM     Add-AppxPackage for local testing.
 REM
 REM The package never carries the ViGEmBus driver installer:
 REM ZYNK_MSIX_BUILD=1 makes zynk.spec bundle only the ViGEm client DLL,
@@ -248,12 +249,25 @@ if errorlevel 1 (
     exit /b 1
 )
 
-REM Trust the test certificate for the current user (no admin needed) so
-REM Add-AppxPackage accepts the locally signed package.
-powershell -NoProfile -Command "$ErrorActionPreference='Stop'; Import-Certificate -FilePath '%CERT_CER%' -CertStoreLocation 'Cert:\CurrentUser\TrustedPeople' | Out-Null"
+REM Trust the test certificate so Add-AppxPackage accepts the package.
+REM The deployment stack validates the signature's root chain, so the
+REM self-signed cert must be in the LOCAL MACHINE TrustedPeople store
+REM (the documented MSIX test-signing recipe). A per-user import is NOT
+REM enough: Add-AppxPackage fails with 0x800B0109 "root certificate must
+REM be trusted". The import needs an administrator - try it directly,
+REM then via a single UAC prompt, and print the manual command if both
+REM fail.
+powershell -NoProfile -Command ^
+  "$ErrorActionPreference='Stop';" ^
+  "if (-not (Get-ChildItem 'Cert:\LocalMachine\TrustedPeople' | Where-Object { $_.Subject -eq '%MSIX_PUBLISHER%' })) {" ^
+  "  try { Import-Certificate -FilePath '%CERT_CER%' -CertStoreLocation 'Cert:\LocalMachine\TrustedPeople' | Out-Null }" ^
+  "  catch { Start-Process powershell -Verb RunAs -Wait -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-Command','Import-Certificate -FilePath ''%CERT_CER%'' -CertStoreLocation ''Cert:\LocalMachine\TrustedPeople'' | Out-Null' }" ^
+  "}" ^
+  "if (-not (Get-ChildItem 'Cert:\LocalMachine\TrustedPeople' | Where-Object { $_.Subject -eq '%MSIX_PUBLISHER%' })) { exit 1 }"
 if errorlevel 1 (
-    echo Could not trust the test certificate automatically.
-    echo Import %CERT_CER% into CurrentUser\TrustedPeople manually.
+    echo Could not trust the test certificate: LocalMachine\TrustedPeople needs an administrator.
+    echo Run this once from an elevated PowerShell, then install:
+    echo    Import-Certificate -FilePath "%CERT_CER%" -CertStoreLocation Cert:\LocalMachine\TrustedPeople
 )
 
 copy /y "%MSIX%" "dist\Zynk-Store.msix" >nul
