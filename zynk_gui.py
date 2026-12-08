@@ -4,6 +4,7 @@ Shows the pairing QR code, PIN, address and live phone status. The HTTPS
 server runs on a background thread from server.py.
 """
 
+import ctypes
 import os
 import queue
 import sys
@@ -63,6 +64,74 @@ def _vigem_driver_installed():
     return os.path.isfile(driver)
 
 
+# Inbound port the server listens on (server.py).
+SERVER_PORT = 8000
+
+# Store-build firewall fix: broaden the desktop build's "Zynk Receiver" rule
+# to every network profile, or create it when missing. One elevated
+# PowerShell command, so the user sees a single UAC prompt. Public networks
+# (phone hotspots) would otherwise silently drop the phone's connection,
+# and the Store package must never touch firewall settings on its own - so
+# this only runs when the user clicks the footer link and consents.
+_FIREWALL_FIX = (
+    "if (Get-NetFirewallRule -DisplayName 'Zynk Receiver' -ErrorAction "
+    "SilentlyContinue) { Set-NetFirewallRule -DisplayName 'Zynk Receiver' "
+    "-Profile Any } else { New-NetFirewallRule -DisplayName 'Zynk Receiver' "
+    f"-Direction Inbound -Action Allow -Protocol TCP -LocalPort {SERVER_PORT} "
+    "-Profile Any | Out-Null }"
+)
+
+
+class _SHELLEXECUTEINFOW(ctypes.Structure):
+    """Minimal ShellExecuteExW structure (mirrors zynk.py)."""
+
+    _fields_ = [
+        ("cbSize", ctypes.c_ulong),
+        ("fMask", ctypes.c_ulong),
+        ("hwnd", ctypes.c_void_p),
+        ("lpVerb", ctypes.c_wchar_p),
+        ("lpFile", ctypes.c_wchar_p),
+        ("lpParameters", ctypes.c_wchar_p),
+        ("lpDirectory", ctypes.c_wchar_p),
+        ("nShow", ctypes.c_int),
+        ("hInstApp", ctypes.c_void_p),
+        ("lpIDList", ctypes.c_void_p),
+        ("lpClass", ctypes.c_wchar_p),
+        ("hkeyClass", ctypes.c_void_p),
+        ("dwHotKey", ctypes.c_ulong),
+        ("hIcon", ctypes.c_void_p),
+        ("hProcess", ctypes.c_void_p),
+    ]
+
+
+def _allow_local_network_rule():
+    """Elevate once so inbound TCP 8000 is allowed on every network profile.
+
+    Returns True when the user accepted the UAC prompt and the elevated
+    command finished successfully. Blocks while the prompt is open, so it
+    must be called from a worker thread.
+    """
+    sei = _SHELLEXECUTEINFOW()
+    sei.cbSize = ctypes.sizeof(sei)
+    sei.fMask = 0x00000040 | 0x00000100  # NOCLOSEPROCESS | NOASYNC
+    sei.lpVerb = "runas"
+    sei.lpFile = "powershell.exe"
+    sei.lpParameters = f'-NoProfile -Command "{_FIREWALL_FIX}"'
+    sei.nShow = 0  # SW_HIDE
+
+    if not ctypes.windll.shell32.ShellExecuteExW(ctypes.byref(sei)):
+        return False  # UAC declined
+    if not sei.hProcess:
+        return False
+    try:
+        ctypes.windll.kernel32.WaitForSingleObject(sei.hProcess, 60 * 1000)
+        code = ctypes.c_ulong(0)
+        ctypes.windll.kernel32.GetExitCodeProcess(sei.hProcess, ctypes.byref(code))
+        return int(code.value) == 0
+    finally:
+        ctypes.windll.kernel32.CloseHandle(sei.hProcess)
+
+
 def _resource(*parts):
     return os.path.join(server.RESOURCE_DIR, *parts)
 
@@ -74,6 +143,7 @@ class ZynkApp(tk.Tk):
         self.info = info
         self._msix = msix_mode()
         self._driver_banner = None
+        self._firewall_busy = False
         self._qr_photo = None
         self._icon_photo = None
         self._status_text = None
@@ -222,6 +292,17 @@ class ZynkApp(tk.Tk):
                 footer, text="Updates via Microsoft Store", bg=BG, fg=MUTED,
                 font=(FONT, 8),
             ).pack(side="right")
+            # Public/hotspot networks have no firewall rule for the packaged
+            # exe; offer an explicit, consented one-click fix instead of the
+            # silent netsh call the desktop build attempts.
+            self.network_label = tk.Label(
+                footer, text="Phone can't connect?", bg=BG, fg=MUTED,
+                font=(FONT, 8, "underline"), cursor="hand2",
+            )
+            self.network_label.pack(side="right")
+            self.network_label.bind(
+                "<Button-1>", lambda _e: self._allow_local_network()
+            )
         else:
             self.update_label = tk.Label(
                 footer, text="Check for updates", bg=BG, fg=MUTED,
@@ -306,6 +387,36 @@ class ZynkApp(tk.Tk):
         else:
             self.status_label.configure(text="ViGEmBus is still missing", fg=RED)
             self.after(1800, self._reset_status)
+
+    # ------------------------------------------------- local network fix
+    def _allow_local_network(self):
+        """Store build: open inbound :8000 after one consented UAC prompt."""
+        if self._firewall_busy:
+            return
+        self._firewall_busy = True
+        self.status_label.configure(
+            text="Waiting for administrator permission...", fg=ACCENT
+        )
+
+        def worker():
+            ok = _allow_local_network_rule()
+            self._post(lambda: self._firewall_done(ok))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _firewall_done(self, ok):
+        self._firewall_busy = False
+        if self._closed:
+            return
+        if ok:
+            self.status_label.configure(
+                text="Local network allowed - try your phone now", fg=ACCENT
+            )
+        else:
+            self.status_label.configure(
+                text="Administrator permission was declined", fg=RED
+            )
+        self.after(4000, self._reset_status)
 
     # -------------------------------------------------------------- data
     def _refresh_pairing(self):
