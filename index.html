@@ -367,38 +367,50 @@ body.clip-open #scrim{display:none}
 @media (orientation:landscape){#clip{left:calc(var(--sal) + 8px);right:calc(var(--sar) + 8px)}}
 
 /* system control panel (small remote that floats over any mode) */
-#sysOverlay{position:fixed;inset:0;z-index:96;display:none;background:rgba(6,8,13,.32);
-  -webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px)}
+#sysOverlay{position:fixed;inset:0;z-index:96;display:none;background:rgba(6,8,13,.38);
+  -webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
 #sysOverlay.show{display:block}
 #sysPanel{left:8px;right:8px;bottom:calc(var(--sab) + 8px);max-height:calc(88% - var(--sat));min-width:280px;
-  transform:translateY(40px);border-radius:24px}
+  transform:translateY(40px);border-radius:32px;
+  background:rgba(24,27,30,.86);border:1px solid rgba(255,255,255,.14);
+  -webkit-backdrop-filter:blur(28px) saturate(140%);backdrop-filter:blur(28px) saturate(140%);
+  box-shadow:0 24px 60px rgba(0,0,0,.6),inset 0 1px 0 rgba(255,255,255,.12)}
 #sysPanel.open{transform:none}
 @media (orientation:landscape) and (min-width:740px){
-  #sysPanel{left:auto;right:calc(var(--sar) + 12px);top:50%;bottom:auto;width:min(440px,calc(50vw - 24px));
+  #sysPanel{left:auto;right:calc(var(--sar) + 12px);top:50%;bottom:auto;width:min(420px,calc(50vw - 24px));
     max-height:calc(100vh - var(--sat) - var(--sab) - 24px);margin:0;transform:translate(40px,-50%)}
   #sysPanel.open{transform:translateY(-50%)}
 }
-#sysPanel .sheet-h{padding:18px 24px 10px;position:relative}
-#sysPanel .sheet-h h2{font-size:22px;text-align:center;padding-left:46px}
-#sysPanel .sheet-h .ibtn{width:46px;height:46px;border-radius:50%;background:rgba(255,255,255,.1)}
-#sysPanel .scroll{padding:4px 24px calc(20px + var(--sab))}
-.sys-levels{display:grid;gap:4px;padding:12px 18px;border:1px solid var(--stroke);border-radius:22px;
-  background:rgba(255,255,255,.045);box-shadow:inset 0 1px 0 rgba(255,255,255,.035)}
-.sys-row{display:flex;align-items:center;gap:14px;min-height:56px}
-.sys-levels .sys-row+.sys-row{border-top:1px solid rgba(255,255,255,.07);padding-top:4px}
-.sys-row .ic{width:22px;height:22px;color:var(--muted);flex:none}
-.sys-row input[type=range]{flex:1}
-.sys-val{min-width:44px;text-align:right;font-variant-numeric:tabular-nums;font-weight:750;color:var(--accent);font-size:13.5px}
-.sys-vol-toggle,.sys-ico-box{width:38px;height:38px;display:flex;align-items:center;justify-content:center;flex:none;border-radius:12px;
-  background:transparent;color:var(--muted)}
-.sys-vol-toggle{touch-action:manipulation}
-.sys-vol-toggle .ic,.sys-ico-box .ic{width:22px;height:22px}
-.sys-vol-toggle:active,.sys-vol-toggle.down{background:var(--accent-a);color:var(--accent)}
-.sys-uns{display:flex;align-items:center;justify-content:center;gap:8px;font-size:12px;color:var(--muted);padding:8px 2px 2px;text-align:center}
+#sysPanel .sheet-h{padding:18px 20px 12px;position:relative}
+#sysPanel .sheet-h h2{font-size:21px;font-weight:700;text-align:center;padding-left:40px;color:#fff}
+#sysPanel .sheet-h .ibtn{width:40px;height:40px;border-radius:50%;background:rgba(255,255,255,.1);
+  border:1px solid rgba(255,255,255,.16);color:rgba(255,255,255,.9)}
+#sysPanel .scroll{padding:4px 20px calc(20px + var(--sab))}
+.sys-levels{display:flex;flex-direction:column;gap:12px;padding:0;border:0;background:none;box-shadow:none}
+.sys-row{position:relative;display:flex;align-items:center;justify-content:space-between;gap:12px;
+  height:52px;min-height:52px;padding:0 18px 0 14px;border-radius:999px;overflow:hidden;
+  background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.14);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.08)}
+.sys-row::before{content:"";position:absolute;left:0;top:0;bottom:0;width:var(--pct,50%);
+  border-radius:999px;background:rgba(238,240,244,.95);pointer-events:none;transition:width .04s linear}
+.sys-row .ic{width:22px;height:22px;color:inherit;flex:none}
+.sys-row input[type=range]{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer;z-index:2;
+  -webkit-appearance:none;appearance:none;touch-action:pan-y}
+.sys-val{position:relative;z-index:1;pointer-events:none;min-width:44px;text-align:right;
+  font-variant-numeric:tabular-nums;font-weight:600;color:rgba(255,255,255,.88);font-size:15px;transition:color .12s}
+.sys-vol-toggle,.sys-ico-box{position:relative;width:36px;height:36px;display:flex;align-items:center;justify-content:center;
+  flex:none;border-radius:999px;background:transparent;color:#4b5059;transition:color .12s}
+.sys-vol-toggle{z-index:3;touch-action:manipulation}
+.sys-ico-box{z-index:1;pointer-events:none}
+.sys-row.low-fill .sys-vol-toggle,.sys-row.low-fill .sys-ico-box{color:rgba(255,255,255,.78)}
+.sys-row.high-fill .sys-val{color:#2c3038}
+.sys-vol-toggle .ic,.sys-ico-box .ic{width:21px;height:21px}
+.sys-vol-toggle:active,.sys-vol-toggle.down{background:rgba(0,0,0,.12)}
+.sys-uns{display:flex;align-items:center;justify-content:center;gap:8px;font-size:12px;color:var(--muted);padding:4px 2px 0;text-align:center}
 #sysBriUn[hidden]{display:none}
 .sys-uns .ic{width:15px;height:15px;flex:none}
-.sys-h{font-size:12px;font-weight:800;letter-spacing:.9px;text-transform:uppercase;color:var(--muted);padding:18px 4px 10px;text-align:center}
-.sys-grid{display:grid;gap:8px}
+.sys-h{font-size:12px;font-weight:700;letter-spacing:1.4px;text-transform:uppercase;color:rgba(255,255,255,.55);padding:18px 4px 10px;text-align:center}
+.sys-grid{display:grid;gap:12px}
 .sys-grid.quick-toggles{grid-template-columns:repeat(2,minmax(0,1fr))}
 .sysbtn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;min-height:54px;
   border-radius:15px;background:rgba(255,255,255,.06);border:1px solid var(--stroke);color:var(--text);
@@ -408,67 +420,59 @@ body.clip-open #scrim{display:none}
 .sysbtn:active,.sysbtn.down{background:var(--accent-a);color:var(--accent);transform:scale(.97)}
 .sysbtn.on{background:var(--accent-a);border-color:var(--accent);color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent-a)}
 .sysbtn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-#sysPanel .sys-grid.quick-toggles .sysbtn{flex-direction:row;justify-content:center;gap:11px;min-height:70px;padding:0 16px;
-  border-radius:999px;background:rgba(255,255,255,.035);font-size:15px}
-#sysPanel .sys-grid.quick-toggles .sysbtn .ic{width:24px;height:24px}
-#sysPanel .sys-grid.quick-toggles .sysbtn.on{background:var(--accent-a)}
-#sysMediaGrid{display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:82px;padding:6px 12px;
-  border:1px solid var(--stroke);border-radius:999px;background:rgba(255,255,255,.045)}
-#sysPanel #sysMediaGrid .sysbtn{flex:1;min-width:0;min-height:64px;border:0;border-radius:999px;background:transparent;color:var(--muted)}
-#sysPanel #sysMediaGrid .sysbtn .ic{width:24px;height:24px}
-#sysPanel #sysMediaGrid .sysbtn:active,#sysPanel #sysMediaGrid .sysbtn.down{background:rgba(255,255,255,.08);color:var(--text);transform:none}
-#sysPanel #sysMediaGrid .sysbtn.sys-play{flex:0 0 80px;min-height:72px;background:var(--accent);color:var(--accent-ink)}
-#sysPanel #sysMediaGrid .sysbtn.sys-play:active,#sysPanel #sysMediaGrid .sysbtn.sys-play.down{background:var(--accent);color:var(--accent-ink);transform:scale(.97)}
+#sysPanel .sys-grid.quick-toggles .sysbtn{flex-direction:row;justify-content:center;gap:10px;min-height:58px;padding:0 16px;
+  border-radius:999px;background:linear-gradient(180deg,rgba(255,255,255,.09) 0%,rgba(255,255,255,.04) 100%);
+  border:1px solid rgba(255,255,255,.16);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.12),0 6px 18px rgba(0,0,0,.22);
+  color:#f3f5f8;font-size:15px;font-weight:650}
+#sysPanel .sys-grid.quick-toggles .sysbtn .ic{width:22px;height:22px}
+#sysPanel .sys-grid.quick-toggles .sysbtn.on{background:rgba(255,255,255,.22);border-color:rgba(255,255,255,.38);color:#fff;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 6px 18px rgba(0,0,0,.25)}
+#sysMediaGrid{display:flex;align-items:center;justify-content:space-between;gap:4px;min-height:50px;padding:6px 2px 0;
+  border:0;border-radius:0;background:none}
+#sysPanel #sysMediaGrid .sysbtn{flex:1;min-width:0;min-height:46px;border:0;border-radius:14px;background:transparent;
+  color:rgba(255,255,255,.92);-webkit-backdrop-filter:none;backdrop-filter:none;box-shadow:none}
+#sysPanel #sysMediaGrid .sysbtn .ic{width:23px;height:23px}
+#sysPanel #sysMediaGrid .sysbtn:active,#sysPanel #sysMediaGrid .sysbtn.down{background:rgba(255,255,255,.12);color:#fff;transform:scale(.93)}
+#sysPanel #sysMediaGrid .sysbtn.sys-play{flex:1;min-height:48px;background:transparent;color:#fff}
+#sysPanel #sysMediaGrid .sysbtn.sys-play .ic{width:32px;height:32px}
+#sysPanel #sysMediaGrid .sysbtn.sys-play:active,#sysPanel #sysMediaGrid .sysbtn.sys-play.down{background:rgba(255,255,255,.12);color:#fff;transform:scale(.93)}
 .sys-row.off,.sys-row.off .ic{opacity:.45}
 .sys-row.off input[type=range],.sys-row.off button{pointer-events:none}
 @media (orientation:portrait){
-  /* Airy Control Center: the sheet may take up to ~60% of the screen
-     (520px cap) instead of a hard 420px, and the sliders slim down to a
-     4px track with an 18px knob - comfortable modules, no cramming. */
-  #sysPanel{max-height:min(520px,calc(84vh - var(--sat) - var(--sab)))}
-  #sysPanel .sheet-h{padding:8px 18px 4px;min-height:52px}
-  #sysPanel .sheet-h h2{font-size:20px;padding-left:40px}
+  #sysPanel{max-height:min(560px,calc(86vh - var(--sat) - var(--sab)))}
+  #sysPanel .sheet-h{padding:14px 18px 8px;min-height:52px}
+  #sysPanel .sheet-h h2{font-size:20px;padding-left:38px}
   #sysPanel .sheet-h .ibtn{width:38px;height:38px}
-  #sysPanel .scroll{padding:2px 16px calc(12px + var(--sab))}
-  #sysPanel .sys-h{padding:9px 4px 5px}
-  .sys-levels{gap:0;padding:8px 14px}
-  .sys-row{min-height:46px;gap:10px}
-  #sysPanel .sys-row .ic{width:20px;height:20px}
-  #sysPanel .sys-vol-toggle,#sysPanel .sys-ico-box{width:34px;height:34px}
-  .sys-levels .sys-row+.sys-row{padding-top:2px}
-  /* thin sliders: light track + small knob, still a 26px touch row */
-  #sysPanel .sys-row input[type=range]{height:26px;margin:0}
-  #sysPanel .sys-row input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:2px}
-  #sysPanel .sys-row input[type=range]::-webkit-slider-thumb{width:18px;height:18px;margin-top:-7px;box-shadow:0 1px 6px rgba(0,0,0,.55)}
-  #sysPanel .sys-grid{gap:8px}
-  #sysPanel .sys-grid.quick-toggles .sysbtn{min-height:56px;padding:0 14px;gap:10px;font-size:14px}
-  #sysPanel .sys-grid.quick-toggles .sysbtn .ic{width:22px;height:22px}
-  #sysMediaGrid{min-height:60px;padding:4px 10px}
-  #sysPanel #sysMediaGrid .sysbtn{min-height:52px}
+  #sysPanel .scroll{padding:4px 18px calc(16px + var(--sab))}
+  #sysPanel .sys-h{padding:14px 4px 8px}
+  .sys-levels{gap:10px}
+  .sys-row{height:48px;min-height:48px;padding:0 16px 0 12px}
+  #sysPanel .sys-row input[type=range]{height:100%;margin:0}
+  #sysPanel .sys-grid{gap:10px}
+  #sysPanel .sys-grid.quick-toggles .sysbtn{min-height:54px;padding:0 14px;gap:10px;font-size:14.5px}
+  #sysMediaGrid{min-height:48px;padding:4px 0 0}
+  #sysPanel #sysMediaGrid .sysbtn{min-height:44px}
   #sysPanel #sysMediaGrid .sysbtn .ic{width:22px;height:22px}
-  #sysPanel #sysMediaGrid .sysbtn.sys-play{flex-basis:64px;min-height:56px}
+  #sysPanel #sysMediaGrid .sysbtn.sys-play{min-height:46px}
+  #sysPanel #sysMediaGrid .sysbtn.sys-play .ic{width:30px;height:30px}
 }
 @media (orientation:landscape) and (max-height:440px){
-  #sysPanel .sheet-h{padding:8px 18px 4px}
+  #sysPanel .sheet-h{padding:10px 18px 6px}
   #sysPanel .sheet-h h2{font-size:18px;padding-left:36px}
   #sysPanel .sheet-h .ibtn{width:36px;height:36px}
-  #sysPanel .scroll{padding:2px 18px 8px}
-  .sys-levels{gap:0;padding:4px 12px}
-  .sys-row{min-height:44px;gap:10px}
-  #sysPanel .sys-row .ic{width:20px;height:20px}
-  #sysPanel .sys-row input[type=range]{height:26px;margin:0}
-  #sysPanel .sys-row input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:2px}
-  #sysPanel .sys-row input[type=range]::-webkit-slider-thumb{width:18px;height:18px;margin-top:-7px}
-  #sysPanel .sys-vol-toggle,#sysPanel .sys-ico-box{width:34px;height:34px}
-  .sys-levels .sys-row+.sys-row{padding-top:2px}
-  #sysPanel .sys-h{padding:8px 4px 5px}
-  #sysPanel .sys-grid{gap:6px}
-  #sysPanel .sys-grid.quick-toggles .sysbtn{min-height:50px;padding:0 14px;gap:10px;font-size:13px}
-  #sysPanel .sys-grid.quick-toggles .sysbtn .ic{width:21px;height:21px}
-  #sysMediaGrid{min-height:56px;padding:4px 10px}
-  #sysPanel #sysMediaGrid .sysbtn{min-height:48px}
-  #sysPanel #sysMediaGrid .sysbtn .ic{width:21px;height:21px}
-  #sysPanel #sysMediaGrid .sysbtn.sys-play{flex-basis:60px;min-height:52px}
+  #sysPanel .scroll{padding:2px 18px 10px}
+  .sys-levels{gap:8px}
+  .sys-row{height:44px;min-height:44px;padding:0 14px 0 10px}
+  #sysPanel .sys-row input[type=range]{height:100%;margin:0}
+  #sysPanel .sys-h{padding:10px 4px 6px}
+  #sysPanel .sys-grid{gap:8px}
+  #sysPanel .sys-grid.quick-toggles .sysbtn{min-height:48px;padding:0 14px;gap:8px;font-size:13.5px}
+  #sysMediaGrid{min-height:44px;padding:4px 0 0}
+  #sysPanel #sysMediaGrid .sysbtn{min-height:40px}
+  #sysPanel #sysMediaGrid .sysbtn .ic{width:20px;height:20px}
+  #sysPanel #sysMediaGrid .sysbtn.sys-play{min-height:42px}
+  #sysPanel #sysMediaGrid .sysbtn.sys-play .ic{width:28px;height:28px}
 }
 
 /* pause + toast + start */
@@ -991,33 +995,46 @@ body[data-mode=canvas] #winBtns[data-pos^=b]{bottom:calc(var(--iy) + 80px)}
 .desk-rep-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 0}
 
 /* ---------- Now Playing card (System panel media) ---------- */
-.np-card{position:relative;overflow:hidden;border:1px solid var(--stroke);border-radius:22px;
-  background:rgba(255,255,255,.04);box-shadow:inset 0 1px 0 rgba(255,255,255,.045)}
+.np-card{position:relative;overflow:hidden;border:1px solid rgba(255,255,255,.16);border-radius:26px;
+  padding:14px 16px 12px;
+  background:rgba(255,255,255,.05);box-shadow:inset 0 1px 0 rgba(255,255,255,.1),0 12px 30px rgba(0,0,0,.28)}
 .np-ambient{position:absolute;inset:-42% -18%;background-position:center;background-size:cover;
-  filter:blur(26px) saturate(160%);opacity:.45;transition:opacity .35s;pointer-events:none}
-.np-card.noart .np-ambient{background:radial-gradient(110% 150% at 30% 0%,var(--accent-a),transparent 62%);opacity:.5}
-.np-main{position:relative;display:flex;align-items:center;gap:12px;padding:12px 13px 9px}
+  filter:blur(32px) saturate(170%);opacity:.6;transition:opacity .35s;pointer-events:none}
+.np-card.noart .np-ambient{background:radial-gradient(120% 140% at 35% 15%,rgba(20,140,125,.42),rgba(10,45,42,.25) 60%,transparent 100%);opacity:.85}
+.np-main{position:relative;display:flex;align-items:center;gap:12px;padding:0 0 12px}
 .np-art{width:48px;height:48px;border-radius:12px;flex:none;overflow:hidden;position:relative;
   display:flex;align-items:center;justify-content:center;color:var(--muted);
-  background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.09);box-shadow:0 6px 16px rgba(0,0,0,.4)}
+  background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.12);box-shadow:0 6px 16px rgba(0,0,0,.4)}
 .np-art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
 .np-art .ic{width:22px;height:22px;opacity:.75}
 .np-meta{flex:1;min-width:0}
-.np-title{font-size:14.5px;font-weight:800;letter-spacing:.2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.np-sub{font-size:11.5px;font-weight:600;color:var(--muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.np-eq{display:flex;align-items:flex-end;gap:2.5px;height:15px;flex:none;opacity:.3;color:var(--muted);
+.np-title{font-size:15px;font-weight:700;letter-spacing:.15px;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.np-sub{font-size:13px;font-weight:500;color:rgba(255,255,255,.64);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.np-eq{display:flex;align-items:center;gap:2.5px;height:16px;flex:none;opacity:.4;color:rgba(255,255,255,.75);
   transition:opacity .25s,color .25s}
-.np-eq i{width:3px;border-radius:99px;background:currentColor;height:35%;transition:height .25s}
-.np-card.playing .np-eq{opacity:1;color:var(--accent)}
+.np-eq i{width:2.5px;border-radius:99px;background:currentColor;height:35%;transition:height .25s}
+.np-eq i:nth-child(2),.np-eq i:nth-child(4){height:65%}
+.np-eq i:nth-child(3){height:95%}
+.np-card.playing .np-eq{opacity:1;color:#fff}
 .np-card.playing .np-eq i{animation:npEq 1.05s ease-in-out infinite}
-.np-card.playing .np-eq i:nth-child(2){animation-delay:-.35s}
-.np-card.playing .np-eq i:nth-child(3){animation-delay:-.7s}
+.np-card.playing .np-eq i:nth-child(2){animation-delay:-.2s}
+.np-card.playing .np-eq i:nth-child(3){animation-delay:-.45s}
+.np-card.playing .np-eq i:nth-child(4){animation-delay:-.7s}
+.np-card.playing .np-eq i:nth-child(5){animation-delay:-.9s}
 @keyframes npEq{0%,100%{height:30%}50%{height:100%}}
+.np-prog{position:relative;padding:2px 0 6px}
+.np-bar{position:relative;height:4px;border-radius:999px;background:rgba(255,255,255,.22);margin-bottom:6px}
+.np-bar-fill{height:100%;width:var(--prog,0%);border-radius:999px;background:rgba(255,255,255,.88)}
+.np-bar-dot{position:absolute;top:50%;left:var(--prog,0%);width:10px;height:10px;border-radius:50%;background:#fff;
+  transform:translate(-50%,-50%);box-shadow:0 1px 4px rgba(0,0,0,.45)}
+.np-times{display:flex;justify-content:space-between;font-size:12px;font-weight:500;font-variant-numeric:tabular-nums;color:rgba(255,255,255,.65)}
 .np-card #sysMediaGrid{border:0;background:none;border-radius:0;box-shadow:none}
 @media (orientation:portrait){
-  .np-main{padding:10px 12px 8px}
+  .np-card{padding:12px 14px 10px}
+  .np-main{padding:0 0 10px}
   .np-art{width:44px;height:44px;border-radius:11px}
-  .np-title{font-size:13.5px}
+  .np-title{font-size:14px}
+  .np-sub{font-size:12px}
 }
 </style>
 </head>
@@ -1053,8 +1070,9 @@ body[data-mode=canvas] #winBtns[data-pos^=b]{bottom:calc(var(--iy) + 80px)}
   <symbol id="i-vol" viewBox="0 0 24 24"><path d="M4 9.3v5.4h3.2l4.3 3.7V5.6L7.2 9.3H4z"/><path d="M15.2 9a4.3 4.3 0 0 1 0 6M17.8 6.6a7.8 7.8 0 0 1 0 10.8"/></symbol>
   <symbol id="i-volx" viewBox="0 0 24 24"><path d="M4 9.3v5.4h3.2l4.3 3.7V5.6L7.2 9.3H4z"/><path d="M15.5 9.5l5 5M20.5 9.5l-5 5"/></symbol>
   <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M18.5 5.5l-1.7 1.7M7.2 16.8l-1.7 1.7"/></symbol>
-  <symbol id="i-prev" viewBox="0 0 24 24"><path d="M6.8 5.5v13" stroke-width="2.4"/><path d="M18.5 6.3v11.4L9.5 12z" fill="currentColor" stroke-width="1.2"/></symbol>
-  <symbol id="i-next" viewBox="0 0 24 24"><path d="M17.2 5.5v13" stroke-width="2.4"/><path d="M5.5 6.3v11.4L14.5 12z" fill="currentColor" stroke-width="1.2"/></symbol>
+  <symbol id="i-prev" viewBox="0 0 24 24"><path d="M11.5 6.5v11L3.5 12zM20.5 6.5v11L12.5 12z" fill="currentColor" stroke-linejoin="round"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="M3.5 6.5v11L11.5 12zM12.5 6.5v11L20.5 12z" fill="currentColor" stroke-linejoin="round"/></symbol>
+  <symbol id="i-brush" viewBox="0 0 24 24"><path d="M18.37 2.63 14 7l-1.59-1.59a2 2 0 0 0-2.82 0L8 7l9 9 1.59-1.59a2 2 0 0 0 0-2.82L17 10l4.37-4.37a2.12 2.12 0 1 0-3-3Z" fill="currentColor"/><path d="M9 8c-2 3-4 3.5-7 4l8 8c.5-3 1-5 4-7" fill="currentColor"/></symbol>
   <symbol id="i-back10" viewBox="0 0 24 24"><path d="M12 5.6a6.8 6.8 0 1 0 6.8 6.8"/><path d="M15.5 2.3 12 5.6l3.5 3.3"/><text x="12" y="14.9" text-anchor="middle" font-size="7" font-weight="800" fill="currentColor" stroke="none">10</text></symbol>
   <symbol id="i-fwd10" viewBox="0 0 24 24"><path d="M12 5.6a6.8 6.8 0 1 1-6.8 6.8"/><path d="M8.5 2.3 12 5.6 8.5 8.9"/><text x="12" y="14.9" text-anchor="middle" font-size="7" font-weight="800" fill="currentColor" stroke="none">10</text></symbol>
   <symbol id="i-playpause" viewBox="0 0 24 24"><path d="M6 5.5v13M11.2 5.5v13" stroke-width="2.4"/><path d="M15 5.5l6 6.5-6 6.5z" fill="currentColor" stroke-width="1.2"/></symbol>
@@ -1258,7 +1276,7 @@ body[data-mode=canvas] #winBtns[data-pos^=b]{bottom:calc(var(--iy) + 80px)}
         <div class="sys-grid quick-toggles">
           <button class="sysbtn" id="sysGyro" type="button" aria-label="Toggle gyro" aria-pressed="false"><svg class="ic"><use href="#i-gyro"/></svg><span>Gyro</span></button>
           <button class="sysbtn" id="sysDrive" type="button" aria-label="Toggle Drive mode" aria-pressed="false"><svg class="ic"><use href="#i-wheel"/></svg><span>Drive</span></button>
-          <button class="sysbtn" id="sysCanvas" type="button" aria-label="Toggle Canvas mode" aria-pressed="false"><svg class="ic"><use href="#i-pen"/></svg><span>Canvas</span></button>
+          <button class="sysbtn" id="sysCanvas" type="button" aria-label="Toggle Canvas mode" aria-pressed="false"><svg class="ic"><use href="#i-brush"/></svg><span>Canvas</span></button>
         </div>
         <div class="sys-h">Media</div>
         <div class="np-card noart" id="npCard" aria-live="polite">
@@ -1269,7 +1287,11 @@ body[data-mode=canvas] #winBtns[data-pos^=b]{bottom:calc(var(--iy) + 80px)}
               <div class="np-title" id="npTitle">No media info yet</div>
               <div class="np-sub" id="npSub">Transport buttons always work</div>
             </div>
-            <div class="np-eq" id="npEq" aria-hidden="true"><i></i><i></i><i></i></div>
+            <div class="np-eq" id="npEq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+          </div>
+          <div class="np-prog" id="npProg">
+            <div class="np-bar"><div class="np-bar-fill" id="npBarFill"></div><div class="np-bar-dot" id="npBarDot"></div></div>
+            <div class="np-times"><span id="npPos">0:00</span><span id="npRem">--:--</span></div>
           </div>
           <div class="sys-grid m5" id="sysMediaGrid"></div>
         </div>
@@ -3480,6 +3502,25 @@ function npSyncPlayIcon(playing) {
   const u = document.querySelector('#sysMediaGrid .sys-play use');
   if (u) u.setAttribute('href', playing ? '#i-pause' : '#i-play');
 }
+function npFmtTime(sec) {
+  const s = Math.max(0, Math.floor(sec));
+  const m = Math.floor(s / 60), r = s % 60;
+  return m + ':' + (r < 10 ? '0' : '') + r;
+}
+function npSetProgress(pos, dur) {
+  const prog = $('npProg'), posEl = $('npPos'), remEl = $('npRem');
+  if (!prog || !posEl || !remEl) return;
+  if (typeof pos === 'number' && typeof dur === 'number' && dur > 0) {
+    const p = clamp(pos, 0, dur);
+    prog.style.setProperty('--prog', (p / dur * 100) + '%');
+    posEl.textContent = npFmtTime(p);
+    remEl.textContent = '-' + npFmtTime(dur - p);
+  } else {
+    prog.style.setProperty('--prog', '0%');
+    posEl.textContent = '0:00';
+    remEl.textContent = '--:--';
+  }
+}
 function sysApplyMedia(m) {
   if (!m || typeof m !== 'object') return;
   const card = $('npCard'); if (!card) return;
@@ -3488,6 +3529,7 @@ function sysApplyMedia(m) {
     card.classList.remove('playing');
     $('npTitle').textContent = 'Nothing playing';
     $('npSub').textContent = 'Play something on your PC';
+    npSetProgress();
     npSyncPlayIcon(false);
     return;
   }
@@ -3495,6 +3537,9 @@ function sysApplyMedia(m) {
   $('npTitle').textContent = title || app || 'Now Playing';
   $('npSub').textContent = [artist, app].filter(Boolean).join(' · ') || 'Media from your PC';
   if (typeof m.art === 'string') npSetArt(m.art);   // absent field: keep the last art
+  const pos = typeof m.pos === 'number' ? m.pos : m.position;
+  const dur = typeof m.dur === 'number' ? m.dur : m.duration;
+  npSetProgress(pos, dur);
   card.classList.toggle('playing', !!m.playing);
   npSyncPlayIcon(!!m.playing);
 }
@@ -3904,7 +3949,17 @@ function repaintSel() {
   else if (b.type === 'slide') paintSlide(el, b);
   else el.style.setProperty('--s', b.size);
 }
-function setPct(inp) { inp.style.setProperty('--pct', ((inp.value - inp.min) / (inp.max - inp.min) * 100) + '%'); }
+function setPct(inp) {
+  const pct = (inp.value - inp.min) / (inp.max - inp.min) * 100;
+  const pctStr = pct + '%';
+  inp.style.setProperty('--pct', pctStr);
+  const row = inp.closest('.sys-row');
+  if (row) {
+    row.style.setProperty('--pct', pctStr);
+    row.classList.toggle('low-fill', pct < 12);
+    row.classList.toggle('high-fill', pct > 84);
+  }
+}
 (function initEditor() {
   const sel = $('edAction'), altSel = $('edAltAction');
   const noneOpt = document.createElement('option'); noneOpt.value = ''; noneOpt.textContent = 'None (keep normal action)'; altSel.appendChild(noneOpt);

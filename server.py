@@ -1761,6 +1761,20 @@ class _NowPlaying:
                         self._art_cache = await self._fetch_art(getattr(props, "thumbnail", None))
                     if self._art_cache:
                         state["art"] = self._art_cache
+                # Timeline for the phone's Now Playing progress bar: SMTC
+                # reports position / end time as 100-ns ticks. Apps that report
+                # nothing sane (live streams, end_time == 0) omit both fields
+                # and the panel keeps its "0:00 / --:--" placeholder.
+                try:
+                    get_tl = getattr(s, "get_timeline_properties", None)
+                    tl = get_tl() if callable(get_tl) else getattr(s, "timeline_properties", None)
+                    pos_s = int(getattr(tl, "position", 0) or 0) / 1e7
+                    end_s = int(getattr(tl, "end_time", 0) or 0) / 1e7
+                except Exception:
+                    pos_s = end_s = 0.0
+                if 0 < end_s <= 86400:            # a day: some feeds report absurd spans
+                    state["pos"] = round(min(max(pos_s, 0.0), end_s), 1)
+                    state["dur"] = round(end_s, 1)
         except Exception as exc:
             state = {"active": False}
             print(f"[!] Now Playing state failed: {exc!r}")
