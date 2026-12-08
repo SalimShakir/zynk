@@ -22,7 +22,8 @@ Outputs:
 
   Partner Center Store-listing icons (browser upload on the listing page,
   NOT part of the package - Partner Center asks for an exact-size app
-  icon):
+  icon). Both are plain resized copies of icons/icon-512.png, the
+  canonical logo:
     msix/listing/Listing1080x1080.png  1080x1080
     msix/listing/Listing2160x2160.png  2160x2160
 """
@@ -79,27 +80,21 @@ def _source_image():
 
 
 def _listing_image(size):
-    """Crisp native brand art at an arbitrary square size.
+    """The app logo (icons/icon-512.png) composited on the brand background.
 
-    Prefers make_icons.render(), which redraws the vector-style art with
-    supersampling (its PWA icon saves run only under __main__, so the
-    import has no side effects). Falls back to an upscale of the best
-    available bitmap when the import fails.
+    The logo is transparent; the Store listing icon must be a full square,
+    so it is pasted onto the same dark background the package tiles use
+    (BG) instead of flattening transparency to black.
     """
-    if ROOT not in sys.path:
-        sys.path.insert(0, ROOT)
-    try:
-        import make_icons
-    except Exception:
-        make_icons = None
-    if make_icons is not None:
-        # The default 4x supersampling would draw a 8640 px canvas pixel
-        # by pixel in pure Python at 2160 px; 2x is still smooth and runs
-        # about 4 times faster.
-        make_icons.SS = 2
-        return make_icons.render(size)
-    img, _source = _source_image()
-    return img.resize((size, size), Image.LANCZOS)
+    png = os.path.join(ROOT, "icons", "icon-512.png")
+    if not os.path.isfile(png):
+        raise SystemExit("icons/icon-512.png (the app logo) was not found.")
+    logo = Image.open(png).convert("RGBA")
+    if logo.size != (size, size):
+        logo = logo.resize((size, size), Image.LANCZOS)
+    canvas = Image.new("RGB", (size, size), BG)
+    canvas.paste(logo, (0, 0), logo)
+    return canvas
 
 
 def main():
@@ -132,19 +127,10 @@ def main():
 
     if list_missing:
         os.makedirs(LISTING, exist_ok=True)
-        # Render the largest size natively once, then downscale for any
-        # smaller ones (2160 -> 1080 is a clean high-quality 2x step).
-        wanted = sorted(
-            {size for name, size in LISTING_ICONS if name in list_missing},
-            reverse=True,
-        )
-        art = _listing_image(wanted[0])
         for name, size in LISTING_ICONS:
             if name not in list_missing:
                 continue
-            img = art if art.size == (size, size) else art.resize(
-                (size, size), Image.LANCZOS
-            )
+            img = _listing_image(size)
             path = os.path.join(LISTING, name)
             img.save(path, "PNG")
             print("saved", os.path.relpath(path, ROOT), img.size)
