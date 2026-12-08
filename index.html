@@ -845,6 +845,25 @@ body[data-mode=canvas] #canvasTools .ct-bottom .ctool.ct-type{width:auto;min-wid
   .ct-bottom .ct-seg button{padding:0 6px}
   body[data-mode=canvas] #canvasTools .ct-bottom .ctool.ct-type{min-width:56px;padding:0 10px}
 }
+
+/* ---------- PC window buttons (close / minimise / maximise) ---------- */
+#winBtns{position:fixed;z-index:40;display:none;align-items:center;padding:0 4px;border-radius:999px;
+  background:var(--glass);border:1px solid var(--stroke);box-shadow:0 8px 20px rgba(0,0,0,.35)}
+body.winbtns:not(.coop):not(.editing):not(.macro-rec) #winBtns{display:flex}
+#winBtns button{width:36px;height:34px;display:flex;align-items:center;justify-content:center;touch-action:none}
+#winBtns i{width:15px;height:15px;border-radius:50%;background:#ff5f57;transition:transform .1s,box-shadow .15s}
+#winBtns [data-win=min] i{background:#febc2e}
+#winBtns [data-win=max] i{background:#28c840}
+#winBtns button.down i{transform:scale(.8)}
+#winBtns button.armed i{box-shadow:0 0 0 4px rgba(255,95,87,.45)}
+#winBtns[data-pos^=t]{top:calc(var(--sat) + var(--hud-h) + 10px)}
+#winBtns[data-pos^=b]{bottom:calc(var(--iy) + 8px)}
+#winBtns[data-pos$=l]{left:var(--ix)}
+#winBtns[data-pos$=r]{right:max(var(--sar),12px)}
+#winBtns[data-pos$=c]{left:50%;transform:translateX(-50%)}
+/* keep clear of the canvas toolbars */
+body[data-mode=canvas] #winBtns[data-pos=tr]{top:calc(var(--sat) + var(--hud-h) + 70px)}
+body[data-mode=canvas] #winBtns[data-pos^=b]{bottom:calc(var(--iy) + 80px)}
 </style>
 </head>
 <body data-mode="game">
@@ -945,6 +964,12 @@ body[data-mode=canvas] #canvasTools .ct-bottom .ctool.ct-type{width:auto;min-wid
     <button class="ibtn" id="sysBtn" aria-label="System controls"><svg class="ic"><use href="#i-remote"/></svg></button>
     <button class="ibtn" id="pauseBtn" aria-label="Pause"><svg class="ic"><use href="#i-pause"/></svg></button>
     <button class="ibtn" id="menuBtn" aria-label="Settings"><svg class="ic"><use href="#i-sliders"/></svg></button>
+  </div>
+
+  <div id="winBtns" role="group" aria-label="PC window controls" data-pos="tr">
+    <button type="button" data-win="close" aria-label="Close PC window"><i></i></button>
+    <button type="button" data-win="min" aria-label="Minimise PC window"><i></i></button>
+    <button type="button" data-win="max" aria-label="Maximise PC window"><i></i></button>
   </div>
 
   <div id="editBar">
@@ -1151,7 +1176,9 @@ const DEF = {
   sys3Tap: false,
   sysVol: 50,   // panel volume estimate: Desk volume keys are relative (2% steps), so the phone tracks its own best guess
   coop: false,
+  coopAuto: false,   // true when co-op was switched on only because this phone joined as P2+
   keepAwake: true, showPing: true,
+  winBtns: false, winBtnsPos: 'tr',
   drive: { steerMode: 'tilt', steerSens: 1, steerDz: 0.12, steerSmooth: 0.15, steerInv: false, steerRange: 35, forceLandscape: true },
   wheelSlices: { game: [], desk: [], drive: [] },
   canvas: { drawMode: 'draw', coordMode: 'abs', ink: true, penOnly: false, aspect: true, penBtn: 'right', app: 'art' },
@@ -1185,6 +1212,10 @@ function applyAccent() {
 function applyScale() { document.documentElement.style.setProperty('--scale', S.btnScale); }
 function applyLookArea() { document.body.classList.toggle('look-full', S.lookArea === 'full'); }
 function applyBgPad() { document.body.classList.toggle('no-bgpad', !S.bgPad); }
+function applyWinBtns() {
+  document.body.classList.toggle('winbtns', !!S.winBtns);
+  $('winBtns').dataset.pos = S.winBtnsPos;
+}
 function updatePlayerTag() {
   const tag = $('playerTag');
   if (!tag) return;
@@ -1326,7 +1357,7 @@ const DEFAULTS = {
         B('y','Y','Y','#c084fc',.77,.60,62), B('a','A','A','#34d399',.90,.78,92),
         B('b','B','B','#fb7185',.77,.85,64), B('x','X','X','#fbbf24',.64,.86,58)],
     p: [ST(.27,.84,150),
-        B('lb','LB','LB','#94a3b8',.09,.14,52,'square'), B('rb','RB','RB','#94a3b8',.91,.14,52,'square'),
+        B('lb','LB','LB','#94a3b8',.09,.22,52,'square'), B('rb','RB','RB','#94a3b8',.91,.22,52,'square'),
         B('lt','LT','LT','#60a5fa',.13,.46,68), B('rt','RT','RT','#fb7185',.85,.40,80),
         B('y','Y','Y','#c084fc',.85,.60,60), B('x','X','X','#fbbf24',.64,.69,56),
         B('a','A','A','#34d399',.84,.82,90), B('b','B','B','#fb7185',.62,.91,62)],
@@ -1343,7 +1374,7 @@ const DEFAULTS = {
         B('hb','A','A','#fbbf24',.5,.2,62), B('cam','Y','Y','#c084fc',.5,.34,54), B('horn','LS','LS','#f472b6',.78,.34,54),
         B('clu','X','X','#38bdf8',.5,.48,54)],
     p: [SL('brake','brake','#fb7185',.16,.60,170,'v'), SL('throttle','throttle','#34d399',.84,.60,170,'v'), SL('steer','steer','#60a5fa',.5,.9,260,'h'),
-        B('gearup','RB','RB','#94a3b8',.78,.13,50,'square'), B('geardn','LB','LB','#94a3b8',.22,.13,50,'square'),
+        B('gearup','RB','RB','#94a3b8',.78,.22,50,'square'), B('geardn','LB','LB','#94a3b8',.22,.22,50,'square'),
         B('hb','A','A','#fbbf24',.5,.2,58), B('cam','Y','Y','#c084fc',.5,.33,50), B('horn','LS','LS','#f472b6',.74,.33,50),
         B('clu','X','X','#38bdf8',.5,.46,50)],
   },
@@ -1458,11 +1489,21 @@ function sanitizeRemoteHost(value) {
   if (host.includes(':') && !host.startsWith('[')) return '';  // unbracketed IPv6
   return host;
 }
+function isDroppable(o) {
+  switch (o.t) {
+    case 'm': case 'w': case 'ping': return true;
+    case 's': case 'rs': return !!(o.x || o.y);
+    case 'ax': return !!o.v;
+    case 'pen': return !!o.d;
+    default: return false;
+  }
+}
 function send(o) {
   if (!ws || ws.readyState !== 1) return;
   // Backpressure: drop stale intermediate frames if the socket buffer backs up.
   // This prevents the send queue from growing unbounded during fast gyro/touchpad movement.
-  if (ws.bufferedAmount > 60000) return; // ~200ms of frames at typical rates
+  // Only motion frames may be dropped; releases and discrete actions always go.
+  if (ws.bufferedAmount > 60000 && isDroppable(o)) return;
   ws.send(JSON.stringify(o));
 }
 function renderStatus() {
@@ -1535,7 +1576,10 @@ function connectWS() {
         // Handshake accepted: remember any fresh token the PC issued so the
         // next launch reconnects with zero rescanning.
         paired = true; wsRetry = 0;
-        if (m.tok) { deviceToken = m.tok; try { localStorage.setItem(K_TOK, m.tok); } catch (e) {} }
+        if (m.tok) {
+          deviceToken = m.tok; try { localStorage.setItem(K_TOK, m.tok); } catch (e) {}
+          pairingPin = null;   // reconnect with the token: the PIN changes when the PC app restarts
+        }
       }
       else if (m.t === 'hello') {
         if (m.full) {
@@ -1554,10 +1598,15 @@ function connectWS() {
           if (m.ar) { pcAspect = m.ar; if (typeof updateCanvasBox === 'function') updateCanvasBox(); }
           if (typeof m.slot === 'number') {
             playerSlot = m.slot;
-            if (m.slot > 0 && !S.coop) {
+            if (m.slot === 0 && S.coop && S.coopAuto) {
+              S.coop = false; S.coopAuto = false;
+              saveS();
+              applyCoop();
+              toast('Connected as P1 — Co-op pad off', 3000);
+            } else if (m.slot > 0 && !S.coop) {
               // Extra phones are controllers by default so they never fight
               // over the shared mouse cursor.
-              S.coop = true;
+              S.coop = true; S.coopAuto = true;
               saveS();
               applyCoop();
               toast('Connected as P' + (m.slot + 1) + ' — Co-op pad on', 3800);
@@ -1657,7 +1706,6 @@ function screenAngle() {
   if (typeof window.orientation === 'number') return (360 - window.orientation) % 360;
   return 0;
 }
-let lastRaf = 0;
 function onMotion(e) {
   const ag = e.accelerationIncludingGravity;
   if (ag && ag.x != null) {
@@ -1675,9 +1723,8 @@ function onMotion(e) {
     driveSteerVal += (target - driveSteerVal) * (1 - S.drive.steerSmooth);
     if (Math.abs(driveSteerVal) < 0.002) driveSteerVal = 0;
     if (Math.abs(driveSteerVal - prev) > 0.001 || (driveSteerVal === 0 && prev !== 0)) {
-      // Throttle drive steer sends to requestAnimationFrame rate so we don't flood
-      // the WebSocket buffer during fast tilts.
-      if (performance.now() - lastRaf > 16) { send({ t: 'ax', a: 'steer', v: driveSteerVal }); lastRaf = performance.now(); }
+      // Send every change: skipping one can leave the PC holding an old angle.
+      send({ t: 'ax', a: 'steer', v: driveSteerVal });
       updateDriveHud(driveSteerVal);
     }
     return;
@@ -1712,9 +1759,9 @@ function onMotion(e) {
   const gain = dt * 8.4 * S.gyroSens;
   let dx = sm.x * gain, dy = sm.y * gain * S.gyroRatio;
   if (S.invX) dx = -dx; if (S.invY) dy = -dy;
-  // Throttate aim updates to requestAnimationFrame rate so we don't flood the
-  // WebSocket with intermediate frames during fast gyro movement.
-  if (performance.now() - lastRaf > 16) { addLook(dx, dy); lastRaf = performance.now(); }
+  addLook(dx, dy);
+  // Mouse aim goes out as soon as the sensor reports, not at the next screen frame.
+  if (!(mode === 'game' && S.lookOut === 'rs') && (mx || my)) { send({ t: 'm', dx: mx, dy: my }); mx = my = 0; }
 }
 // Gravity component along the screen's horizontal axis:
 // ≈ 0 when the phone is held level, → ±1 when it is rolled fully onto its side.
@@ -1792,7 +1839,7 @@ function toggleGyro() {
 /* ================================================================
    Output flush loop
 ================================================================ */
-let rsSent = false;
+let rsSent = false, rsAt = 0;
 function flush() {
   requestAnimationFrame(flush);
   if (paused || !started) return;
@@ -1800,8 +1847,9 @@ function flush() {
   if (mode === 'game' && S.lookOut === 'rs') {
     const sc = 10 / Math.max(.2, S.rsGain);
     const x = clamp(rsx / sc, -1, 1), y = clamp(rsy / sc, -1, 1);
-    if (x !== 0 || y !== 0) { send({ t: 'rs', x, y }); rsSent = true; }
-    else if (rsSent) { send({ t: 'rs', x: 0, y: 0 }); rsSent = false; }
+    if (x !== 0 || y !== 0) { send({ t: 'rs', x, y }); rsSent = true; rsAt = performance.now(); }
+    // On 90/120 Hz screens some frames have no new sensor sample: hold briefly instead of snapping to 0.
+    else if (rsSent && performance.now() - rsAt > 40) { send({ t: 'rs', x: 0, y: 0 }); rsSent = false; }
     rsx = rsy = 0;
   } else if (rsSent) { send({ t: 'rs', x: 0, y: 0 }); rsSent = false; }
 }
@@ -1952,6 +2000,11 @@ function releaseEl(b, el) {
   if (isLayerKey(b)) { activeLayerBtns.delete(b.id); refreshLayerVisuals(); }
 }
 function releaseAll() {
+  document.querySelectorAll('#els .slide, #els .stick, #els .dpad').forEach(el => {
+    const reset = el._slideReset || el._stickReset || el._dpadReset;
+    if (reset) reset();
+  });
+  mx = my = rsx = rsy = 0;
   held.forEach(st => {
     if (st.turboTimer || st.turboDown) stopTurbo(st);
     else { const a = st.a || ACTIONS[st.b.action]; if (a) doRelease(a); }
@@ -1962,6 +2015,7 @@ function releaseAll() {
   if (lookReset) lookReset();
   padResets.forEach(fn => fn());
   kbKeyStops.forEach(fn => fn());   // stop repeats + release held quick-keys
+  stopDeskKeys();
   slidePointers.clear(); stickPointers.clear(); dpadPointers.clear(); sliderSteerHeld = false;
   if (sprinting) { sprinting = false; sendB('LS', false); }
   send({ t: 's', x: 0, y: 0 }); send({ t: 'rs', x: 0, y: 0 }); rsSent = false;
@@ -2009,7 +2063,7 @@ function renderEls() {
   box.innerHTML = '';
   updateDriveHud(0);
   if (mode === 'desk' || mode === 'canvas') return;
-  getLayout().forEach(b => {
+  (editMode ? editableLayout() : getLayout()).forEach(b => {
     const el = document.createElement('div');
     el.dataset.id = b.id;
     if (b.type === 'stick' || b.type === 'rstick') buildStick(el, b, b.type === 'rstick');
@@ -2133,7 +2187,6 @@ function buildStick(el, b, isRight = false) {
   };
   el.addEventListener('pointerdown', e => {
     e.preventDefault(); if (paused) return;
-    if (e.isPrimary && pid !== null) reset();
     if (pid !== null) reset();
     pid = e.pointerId; try { el.setPointerCapture(pid); } catch (x) {}
     stickPointers.set(pid, upd);
@@ -2471,6 +2524,7 @@ function attachCanvas(surf, hintEl) {
   let penId = null, penDown = false, penActiveUntil = 0, penSideMode = null;
   let maxN = 0, moved = false, t0 = 0, gMode = null, sSum = 0, pSum = 0, touchDrawing = false, panMouseDown = false;
   let boxRect = null;
+  let lastPos = [0.5, 0.5];   // where the stroke currently is
 
   const syncPenSide = buttons => {
     const act = S.canvas.penBtn || 'right';
@@ -2520,6 +2574,7 @@ function attachCanvas(surf, hintEl) {
 
   const sendPenSample = (e, down, isPen, isHover = false) => {
     const [nx, ny] = normPos(e);
+    lastPos = [nx, ny];
     send({
       t: 'pen',
       x: nx, y: ny,
@@ -2531,6 +2586,9 @@ function attachCanvas(surf, hintEl) {
       btn: e.buttons || 0,
     });
   };
+
+  // Lift an absolute-mode stroke where it is, never somewhere else.
+  const liftPen = ink => send({ t: 'pen', x: lastPos[0], y: lastPos[1], p: 0, d: false, hover: false, ink });
 
   const releaseTouchDraw = () => {
     if (panMouseDown) {
@@ -2604,7 +2662,7 @@ function attachCanvas(surf, hintEl) {
       }
     } else {
       // Multi-finger gesture: lift any active 1-finger stroke before panning/zooming
-      if (touchDrawing && S.canvas.coordMode === 'abs') sendPenSample(e, false, false, false);
+      if (touchDrawing && S.canvas.coordMode === 'abs') liftPen(false);
       releaseTouchDraw();
       maxN = Math.max(maxN, ptrs.size);
       gMode = null; sSum = pSum = 0;
@@ -2722,7 +2780,10 @@ function attachCanvas(surf, hintEl) {
 
   const resetCanvas = () => {
     syncPenSide(0);
-    if (penDown && S.canvas.coordMode === 'abs') send({ t: 'pen', x: 0.5, y: 0.5, d: false, hover: false, ink: !!S.canvas.ink });
+    if (S.canvas.coordMode === 'abs') {
+      if (penDown) liftPen(!!S.canvas.ink);
+      else if (touchDrawing) liftPen(false);
+    }
     penDown = false; penId = null;
     releaseTouchDraw();
     ptrs.clear(); surf.classList.remove('active'); hideDot();
@@ -2754,7 +2815,10 @@ const DESK = {
 };
 let deskTab = 'Edit';
 const combo = vks => send({ t: 'combo', vks });
+const deskStops = new Set();   // cancel callbacks for the keys currently on screen
+function stopDeskKeys() { deskStops.forEach(fn => fn()); }
 function renderDesk() {
+  stopDeskKeys(); deskStops.clear();
   const tabs = $('deskTabs'); tabs.innerHTML = '';
   Object.keys(DESK).forEach(n => {
     const b = document.createElement('button'); b.textContent = n; b.className = n === deskTab ? 'on' : '';
@@ -2765,14 +2829,18 @@ function renderDesk() {
   DESK[deskTab].forEach(([name, sub, vks, rep]) => {
     const k = document.createElement('button'); k.className = 'key';
     k.innerHTML = `<span>${name}</span>${sub ? `<small>${sub}</small>` : ''}`;
-    let t1 = null, t2 = null, pid = null, sy = 0, cancelled = false;
-    const stop = () => { clearTimeout(t1); clearInterval(t2); k.classList.remove('down'); };
+    let t1 = null, t2 = null, pid = null, sx = 0, sy = 0;
+    const stop = () => { clearTimeout(t1); clearInterval(t2); pid = null; k.classList.remove('down'); };
+    deskStops.add(stop);
     k.addEventListener('pointerdown', e => {
-      if (paused) return; pid = e.pointerId; sy = e.clientY; cancelled = false; k.classList.add('down'); haptic(); combo(vks);
-      if (rep) t1 = setTimeout(() => { t2 = setInterval(() => combo(vks), 55); }, 380);
+      if (paused) return; stop(); pid = e.pointerId; sx = e.clientX; sy = e.clientY; k.classList.add('down'); haptic();
+      // Repeating keys act at once. One-shot keys wait for the lift, so a swipe
+      // that scrolls the grid can never fire "Close tab" and friends.
+      if (rep) { combo(vks); t1 = setTimeout(() => { t2 = setInterval(() => combo(vks), 55); }, 380); }
     });
-    k.addEventListener('pointermove', e => { if (pid === e.pointerId && Math.abs(e.clientY - sy) > 10) stop(); });
-    ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => k.addEventListener(ev, stop));
+    k.addEventListener('pointermove', e => { if (pid === e.pointerId && Math.hypot(e.clientX - sx, e.clientY - sy) > 10) stop(); });
+    k.addEventListener('pointerup', e => { if (pid === e.pointerId && !rep && !paused) combo(vks); stop(); });
+    ['pointercancel', 'pointerleave'].forEach(ev => k.addEventListener(ev, stop));
     box.appendChild(k);
   });
 }
@@ -2786,7 +2854,8 @@ $('kbPaste').addEventListener('click', async () => {
   try {
     const txt = await navigator.clipboard.readText();
     if (!txt) { toast('Clipboard is empty'); return; }
-    for (let i = 0; i < txt.length; i += 1800) send({ t: 'txt', s: txt.slice(i, i + 1800) });
+    const chars = Array.from(txt);   // whole code points: never split an emoji
+    for (let i = 0; i < chars.length; i += 1800) send({ t: 'txt', s: chars.slice(i, i + 1800).join('') });
     kbInput.value += txt;   // echo box: keep it in sync with what the PC received
     toast('Sent clipboard to PC ✓');
   } catch (e) {
@@ -2794,11 +2863,27 @@ $('kbPaste').addEventListener('click', async () => {
     kbInput.focus();
   }
 });
+// Android keyboards (and CJK input) rewrite the current word while you type, so
+// compare the box before and after each insert and send only the difference.
+let kbBefore = null;
+const KB_INSERTS = ['insertText', 'insertCompositionText', 'insertReplacementText'];
+kbInput.addEventListener('input', e => {
+  const before = kbBefore; kbBefore = null;
+  if (before === null || !KB_INSERTS.includes(e.inputType)) return;
+  const now = kbInput.value;
+  const tail = now.slice(kbInput.selectionEnd);              // text after the caret is untouched
+  const was = Array.from(tail && before.endsWith(tail) ? before.slice(0, -tail.length) : before);
+  const is = Array.from(tail && before.endsWith(tail) ? now.slice(0, -tail.length) : now);
+  let i = 0;
+  while (i < was.length && i < is.length && was[i] === is[i]) i++;
+  for (let n = was.length - i; n > 0; n--) combo([0x08]);
+  if (i < is.length) send({ t: 'txt', s: is.slice(i).join('') });
+});
 kbInput.addEventListener('beforeinput', e => {
   // Live echo: the native edit lands in the box itself (cursor, selection and
   // iOS hold-backspace repeat all work) and is mirrored to the PC here.
   const t = e.inputType;
-  if (t === 'insertText' && e.data) send({ t: 'txt', s: e.data });
+  if (KB_INSERTS.includes(t)) kbBefore = kbInput.value;   // sent by the 'input' handler
   else if (t === 'insertFromPaste' || t === 'insertFromDictation') {
     let d = e.data || '';
     if (!d && e.dataTransfer) { try { d = e.dataTransfer.getData('text') || ''; } catch (err) {} }
@@ -3071,6 +3156,7 @@ sysBriInp.addEventListener('change', () => { sysBriDrag = false; sysBriTh.final(
 function sysKeyBtn(b, vks, rep) {
   let t1 = null, t2 = null, pid = null, sy = 0;
   const stop = () => { clearTimeout(t1); clearInterval(t2); t1 = t2 = null; b.classList.remove('down'); };
+  kbKeyStops.push(stop);
   b.addEventListener('pointerdown', e => {
     if (paused) return;
     pid = e.pointerId; sy = e.clientY;
@@ -3546,19 +3632,6 @@ const SCHEMA = {
       { t: 'btn', l: 'Center tilt', s: 'Hold the phone level, then tap', a: () => centerSteer() },
     ] },
   ],
-  wheels: [
-    { h: 'Radial wheel per mode', items: [
-      { h: 'Game', items: [
-        { t: 'number', k: 'wheelSlices.game', l: 'Number of slices', min: 2, max: 12, step: 1, s: 'Evenly distributes slices around the wheel' },
-      ] },
-      { h: 'Desk', items: [
-        { t: 'number', k: 'wheelSlices.desk', l: 'Number of slices', min: 2, max: 12, step: 1, s: 'Evenly distributes slices around the wheel' },
-      ] },
-      { h: 'Drive', items: [
-        { t: 'number', k: 'wheelSlices.drive', l: 'Number of slices', min: 2, max: 12, step: 1, s: 'Evenly distributes slices around the wheel' },
-      ] },
-    ] },
-  ],
   ctrl: [
     { h: 'Gamepad', items: [
       { t: 'toggle', k: 'floatStick', l: 'Floating stick', s: 'Stick appears wherever your thumb lands', after: () => renderEls() },
@@ -3566,7 +3639,7 @@ const SCHEMA = {
       { t: 'slider', k: 'btnScale', l: 'Control size', min: .7, max: 1.35, step: .05, f: 2, after: applyScale },
       { t: 'toggle', k: 'haptics', l: 'Haptic feedback', s: 'Best effort — works on iOS 17.4 and later' },
       { t: 'btn', l: 'Edit layout', s: 'Move, resize, recolor or add buttons', a: () => setEdit(true) },
-      { t: 'toggle', k: 'coop', l: 'Co-op pad', s: 'Extra controller: no mouse, touchpad or gyro — up to 4 phones', after: applyCoop },
+      { t: 'toggle', k: 'coop', l: 'Co-op pad', s: 'Extra controller: no mouse, touchpad or gyro — up to 4 phones', after: () => { S.coopAuto = false; saveS(); applyCoop(); } },
     ] },
     { h: 'Touchpad', items: [
       { t: 'slider', k: 'padSpeed', l: 'Pointer speed', min: .5, max: 4, step: .1, f: 1 },
@@ -3586,6 +3659,12 @@ const SCHEMA = {
       { t: 'btn', l: 'Reload app', a: () => location.reload() },
       { t: 'btn', l: 'Reset view', s: 'Fixes accidental pinch-zoom', a: () => { closeSettings(); resetZoom(); } },
     ] },
+    { h: 'PC window buttons', items: [
+      { t: 'toggle', k: 'winBtns', l: 'Show window buttons', s: 'Red closes (tap twice), yellow minimises, green maximises the active PC window', after: applyWinBtns },
+      { t: 'select', l: 'Position', get: () => S.winBtnsPos,
+        opts: () => [['tl', 'Top left'], ['tc', 'Top centre'], ['tr', 'Top right'], ['bl', 'Bottom left'], ['bc', 'Bottom centre'], ['br', 'Bottom right']],
+        set: v => { S.winBtnsPos = v; saveS(); applyWinBtns(); } },
+    ] },
     { h: 'System panel', items: [
       { t: 'toggle', k: 'sys3Tap', l: 'Three-finger tap opens the panel', s: 'On the touchpad (Game, Pad, Desk, Drive) — replaces the three-finger middle-click tap. Canvas keeps three-finger redo.' },
     ] },
@@ -3598,7 +3677,7 @@ const SCHEMA = {
     ] },
     { h: 'Reset', items: [
       { t: 'btn', l: 'Reset all layouts', cls: 'danger', a: () => { if (confirm('Reset every layout to default?')) { LAY = {}; saveLay(); renderEls(); toast('Layouts reset'); } } },
-      { t: 'btn', l: 'Reset all settings', cls: 'danger', a: () => { if (confirm('Reset all settings?')) { S = merge(DEF, {}); saveS(); applyAccent(); applyScale(); applyLookArea(); applyBgPad(); applyCoop(); renderEls(); renderBar(); renderSettings(); toast('Settings reset'); } } },
+      { t: 'btn', l: 'Reset all settings', cls: 'danger', a: () => { if (confirm('Reset all settings?')) { S = merge(DEF, {}); saveS(); applyAccent(); applyScale(); applyLookArea(); applyBgPad(); applyWinBtns(); applyCoop(); renderEls(); renderBar(); renderSettings(); toast('Settings reset'); } } },
     ] },
   ],
 };
@@ -3654,8 +3733,11 @@ function renderSettings() {
       const sel = row.querySelector('select');
       const oNone = document.createElement('option'); oNone.value = ''; oNone.textContent = 'None'; sel.appendChild(oNone);
       Object.keys(ACTIONS).forEach(k => {
+        // Hold-style actions do nothing as a one-shot, and the wheel has no macro editor.
+        const usable = !['gyro_hold', 'gyro_off', 'gyro_recenter', 'layer', 'macro'].includes(ACTIONS[k].kind);
+        if (!usable && !(arr[i] && arr[i].action === k)) return;
         const o = document.createElement('option');
-        o.value = k; o.textContent = ACTIONS[k].short || k; sel.appendChild(o);
+        o.value = k; o.textContent = ACTIONS[k].label; sel.appendChild(o);
       });
       sel.value = (arr[i] && arr[i].action) || '';
       sel.addEventListener('change', () => { arr[i] = Object.assign({}, arr[i], { action: sel.value }); saveS(); renderRadialWheel(); });
@@ -3678,7 +3760,7 @@ function renderSettings() {
     const grp = document.createElement('div'); grp.className = 'group'; body.appendChild(grp);
     g.items.forEach(it => grp.appendChild(buildRow(it)));
   });
-  if (setTab === 'sys') { const f = document.createElement('div'); f.className = 'foot'; f.innerHTML = 'Gyro Pad · connected to <b>' + location.host + '</b><br>Orientation: ' + (orient === 'l' ? 'landscape' : 'portrait'); body.appendChild(f); }
+  if (setTab === 'sys') { const f = document.createElement('div'); f.className = 'foot'; f.innerHTML = 'Zynk · connected to <b>' + location.host + '</b><br>Orientation: ' + (orient === 'l' ? 'landscape' : 'portrait'); body.appendChild(f); }
   body.scrollTop = keep;
 }
 function buildRow(it) {
@@ -3702,7 +3784,7 @@ function buildRow(it) {
     row.innerHTML = label + '<select class="txt" style="margin-top:6px"></select>';
     const sel = row.querySelector('select');
     const cur = it.get();
-    it.opts().forEach(v => { const o = document.createElement('option'); o.value = v; o.textContent = v; if (v === cur) o.selected = true; sel.appendChild(o); });
+    it.opts().forEach(opt => { const [v, text] = Array.isArray(opt) ? opt : [opt, opt]; const o = document.createElement('option'); o.value = v; o.textContent = text; if (v === cur) o.selected = true; sel.appendChild(o); });
     sel.addEventListener('change', () => it.set(sel.value));
   } else if (it.t === 'btn') {
     row.classList.add('btnrow'); if (it.cls) row.classList.add(it.cls); row.innerHTML = label; row.onclick = it.a;
@@ -3746,7 +3828,7 @@ function applyBackup(data) {
     ['game', 'pad', 'desk', 'drive', 'canvas'].forEach(m => { if (data.layouts[m] && typeof data.layouts[m] === 'object') clean[m] = data.layouts[m]; });
     LAY = clean; saveLay();
   }
-  applyAccent(); applyScale(); applyLookArea(); applyBgPad(); applyCoop();
+  applyAccent(); applyScale(); applyLookArea(); applyBgPad(); applyWinBtns(); applyCoop();
   if (data.profiles && typeof data.profiles === 'object' && data.profiles.list && Object.keys(data.profiles.list).length) {
     PROFILES = data.profiles;
     if (!PROFILES.list[PROFILES.active]) PROFILES.active = Object.keys(PROFILES.list)[0];
@@ -3837,7 +3919,6 @@ $('resumeBtn').addEventListener('click', () => setPaused(false));
 // dim the top bar after a few idle seconds
 let dimT; function wakeBar() { $('bar').classList.remove('dim'); clearTimeout(dimT); dimT = setTimeout(() => { if (mode === 'game' && !uiOpen) $('bar').classList.add('dim'); }, 4000); }
 $('bar').addEventListener('pointerdown', wakeBar);
-setInterval(renderBar, 400);
 
 /* ================================================================
    Global behaviour
@@ -3868,6 +3949,35 @@ window.addEventListener('pointermove', e => {
 }));
 ['gesturestart', 'gesturechange', 'gestureend', 'contextmenu', 'dragstart'].forEach(ev => document.addEventListener(ev, e => e.preventDefault()));
 document.addEventListener('touchmove', e => { if (e.scale && e.scale !== 1) e.preventDefault(); }, { passive: false });
+
+/* ---- touch-offset recovery ----
+   After the keyboard closes, iOS can leave the page shifted by some pixels, so
+   taps land below / above what is drawn until the phone is rotated. Snap every
+   scroll position back and re-measure, which is what rotating did. */
+function typing() {
+  const a = document.activeElement;
+  return !!a && (a.tagName === 'TEXTAREA' || (a.tagName === 'INPUT' && !['range', 'checkbox', 'file'].includes(a.type)));
+}
+function resyncViewport() {
+  if (typing()) return;                       // never fight an open keyboard
+  if (window.visualViewport && window.visualViewport.scale > 1.01) return;
+  window.scrollTo(0, 1); window.scrollTo(0, 0);
+  [document.documentElement, document.body, $('app'), $('stage'), $('start')].forEach(el => {
+    if (el) { el.scrollTop = 0; el.scrollLeft = 0; }
+  });
+  if (mode === 'canvas') updateCanvasBox();
+}
+let resyncT1, resyncT2;
+function queueResync() {
+  clearTimeout(resyncT1); clearTimeout(resyncT2);
+  resyncT1 = setTimeout(resyncViewport, 100);
+  resyncT2 = setTimeout(resyncViewport, 450);   // again once the keyboard animation ends
+}
+document.addEventListener('focusout', queueResync);
+window.addEventListener('pageshow', queueResync);
+window.addEventListener('orientationchange', queueResync);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) queueResync(); });
+if (window.visualViewport) window.visualViewport.addEventListener('resize', queueResync);
 
 /* ---- accidental pinch-zoom recovery ---- */
 const zoomResetBtn = $('zoomReset');
@@ -4035,7 +4145,7 @@ function radialTrigger(index, slices) {
     default: break; // hold-style gyro / layer actions make no sense as a one-shot
   }
 }
-let radialOpener = null;
+let radialOpener = null, radialTap = null;   // pointers that may drive the wheel
 function showRadialWheel() {
   const ov = $('radialOverlay');
   if (ov.classList.contains('show')) return;   // idempotent: never leak uiOpen
@@ -4048,7 +4158,7 @@ function hideRadialWheel() {
   if (!ov || !ov.classList.contains('show')) return;
   ov.classList.remove('show');
   uiOpen = Math.max(0, uiOpen - 1);
-  radialOpener = null;
+  radialOpener = null; radialTap = null;
   document.querySelectorAll('#radialSvg .radial-slice').forEach(el => el.classList.remove('on'));
   ov.dataset.selectedIndex = '-1';
 }
@@ -4060,6 +4170,8 @@ function radialPick(e) {
   return radialSliceIndex(radialAngle(px, py), radialSlices(), Math.hypot(px, py) / sc);
 }
 const rOv = $('radialOverlay');
+const radialOwns = e => (radialOpener && e.pointerId === radialOpener.id) || e.pointerId === radialTap;
+rOv.addEventListener('pointerdown', e => { radialTap = e.pointerId; });
 $('radialBtn').addEventListener('pointerdown', e => {
   e.preventDefault();
   showRadialWheel();
@@ -4068,13 +4180,13 @@ $('radialBtn').addEventListener('pointerdown', e => {
 // Listen on window: with touch input the pointer stays captured by the button
 // that opened the wheel, so the overlay itself never sees the drag.
 window.addEventListener('pointermove', e => {
-  if (!rOv.classList.contains('show')) return;
+  if (!rOv.classList.contains('show') || (!radialOwns(e) && e.pointerType !== 'mouse')) return;
   const op = radialOpener;
   if (op && e.pointerId === op.id && !op.moved && Math.hypot(e.clientX - op.x, e.clientY - op.y) > 12) op.moved = true;
   radialSetSlice(radialPick(e), rOv);
 });
 window.addEventListener('pointerup', e => {
-  if (!rOv.classList.contains('show')) return;
+  if (!rOv.classList.contains('show') || !radialOwns(e)) return;
   const op = radialOpener;
   if (op && e.pointerId === op.id) {
     radialOpener = null;
@@ -4086,11 +4198,15 @@ window.addEventListener('pointerup', e => {
   const idx = radialPick(e);
   if (idx >= 0) radialTrigger(idx, radialSlices()); else hideRadialWheel();
 });
-window.addEventListener('pointercancel', () => hideRadialWheel());
+window.addEventListener('pointercancel', e => { if (radialOwns(e)) hideRadialWheel(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') hideRadialWheel(); });
 async function start(withGyro) {
-  if (!withGyro) { S.gyroOn = { game: false, pad: false, desk: false, drive: false }; saveS(); }
-  else if (!S.coop && Object.values(S.gyroOn).some(Boolean)) await ensureMotion();
+  // "Without gyro" remembers your choices so the next normal Start restores them.
+  if (!withGyro) {
+    if (!S.gyroBackup) S.gyroBackup = clone(S.gyroOn);
+    S.gyroOn = { game: false, pad: false, desk: false, drive: false, canvas: false }; saveS();
+  } else if (S.gyroBackup) { S.gyroOn = S.gyroBackup; delete S.gyroBackup; saveS(); }
+  if (withGyro && !S.coop && Object.values(S.gyroOn).some(Boolean)) await ensureMotion();
   started = true; $('start').classList.add('hidden');
   if (mode === 'drive') renderEls();
   connectWS(); setWake(); renderBar(); wakeBar();
@@ -4118,8 +4234,9 @@ $('pairPin').addEventListener('input', e => {
   if (digits.length === 6) $('pairOk').click();
 });
 $('pairPin').addEventListener('keydown', e => { if (e.key === 'Enter') $('pairOk').click(); });
-let qrStream = null, qrRaf = 0;
+let qrStream = null, qrRaf = 0, qrRun = 0;
 function stopQrScan() {
+  qrRun++;   // invalidates a scan that is still starting up
   cancelAnimationFrame(qrRaf); qrRaf = 0;
   if (qrStream) { qrStream.getTracks().forEach(t => t.stop()); qrStream = null; }
   $('qrVid').srcObject = null;
@@ -4181,9 +4298,13 @@ async function startQrScan() {
   $('pinWrap').style.display = 'none';
   $('qrScanWrap').style.display = 'flex';
   $('scanQrBtn').style.display = 'none';
+  const run = ++qrRun;
   try {
-    qrStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+    if (run !== qrRun) { stream.getTracks().forEach(t => t.stop()); return; }
+    qrStream = stream;
   } catch (e) {
+    if (run !== qrRun) return;
     stopQrScan();
     toast('Camera permission denied'); return;
   }
@@ -4219,6 +4340,7 @@ async function startQrScan() {
         const code = jsQrFn(img.data, w, h, { inversionAttempts: 'attemptBoth' });
         if (code && code.data) raw = code.data;
       }
+      if (run !== qrRun) return;
       const parsed = parseQr(raw);
       if (parsed && parsed.pin) {
         stopQrScan();
@@ -4269,7 +4391,7 @@ $('pairModeRemote').addEventListener('click', () => {
 $('pairOk').addEventListener('click', () => {
   stopQrScan();
   const pin = $('pairPin').value.trim();
-  if (!pin) { $('pairErr').style.display = 'block'; return; }
+  if (!/^\d{6}$/.test(pin)) { $('pairErr').textContent = 'Enter the 6-digit PIN'; $('pairErr').style.display = 'block'; return; }
   if (connectionMode === 'remote') {
     const rip = sanitizeRemoteHost($('pairRemoteIp').value);
     if (!rip) {
@@ -4298,10 +4420,36 @@ $('pairOk').addEventListener('click', () => {
   connectWS();
 });
 
+/* ---- PC window buttons: standard Windows shortcuts over the existing "combo" message ---- */
+const WIN_KEYS = { close: [0x12, 0x73], min: [0x5B, 0x28], max: [0x5B, 0x26] };   // Alt+F4, Win+Down, Win+Up
+let closeArmed = 0, closeT;
+document.querySelectorAll('#winBtns button').forEach(btn => {
+  let pid = null;
+  const clear = () => { pid = null; btn.classList.remove('down'); };
+  btn.addEventListener('pointerdown', e => { e.preventDefault(); pid = e.pointerId; btn.classList.add('down'); });
+  // pointerup, not click: it also works while another finger is holding a stick.
+  btn.addEventListener('pointerup', e => {
+    if (pid !== e.pointerId) return;
+    clear(); haptic();
+    if (paused) return;
+    if (wsState !== 'live') { toast('Not connected to PC'); return; }
+    const k = btn.dataset.win;
+    if (k === 'close' && performance.now() > closeArmed) {
+      closeArmed = performance.now() + 2000; btn.classList.add('armed');
+      clearTimeout(closeT); closeT = setTimeout(() => btn.classList.remove('armed'), 2000);
+      toast('Tap red again to close the PC window');
+      return;
+    }
+    if (k === 'close') { closeArmed = 0; btn.classList.remove('armed'); }
+    combo(WIN_KEYS[k]);
+  });
+  btn.addEventListener('pointercancel', clear); btn.addEventListener('pointerleave', clear);
+});
+
 // init
 orient = getOrient();
 document.body.dataset.mode = mode;
-applyAccent(); applyScale(); applyLookArea(); applyBgPad();
+applyAccent(); applyScale(); applyLookArea(); applyBgPad(); applyWinBtns();
 attachPad($('padSurf'), $('padHint'), true); attachPad($('deskPad'), $('deskHint')); attachCanvas($('canvasSurf'), $('canvasHint'));
 applyCoop();
 let savedPin = null;
