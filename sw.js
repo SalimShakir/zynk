@@ -3,7 +3,7 @@
  * manifest, QR-scanner lib and icons) so the gamepad opens with no Wi-Fi.
  * The pairing socket (/ws) and per-session QR/PIN pages are never cached.
  */
-const CACHE = 'zynk-v1';
+const CACHE = 'zynk-v2';
 const SHELL = [
   '/',
   '/index.html',
