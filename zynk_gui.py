@@ -163,6 +163,7 @@ class ZynkApp(tk.Tk):
 
         self._build_ui()
         self._refresh_pairing()
+        self._refresh_allowed_hosts()
         self._center_window(420)
         self._poll_status()
         self.after(100, self._drain_events)
@@ -254,6 +255,34 @@ class ZynkApp(tk.Tk):
 
         self.remote_label = tk.Label(outer, text="", bg=BG, fg=MUTED, font=(FONT, 8), wraplength=350)
         self.remote_label.pack(pady=(4, 0))
+
+        # Extra hostnames for remote access. The phone's "remote" mode and
+        # the Tailscale MagicDNS name are real ways to reach this PC, but the
+        # PC cannot guess them: the owner approves a name here and the phone
+        # may then use it. Exact names only - no wildcards.
+        tk.Label(
+            outer, text="ALLOWED HOSTNAMES (remote access)", bg=BG, fg=MUTED,
+            font=(FONT, 8, "bold"),
+        ).pack(pady=(8, 0))
+        self.host_list = tk.Listbox(
+            outer, height=2, bg=CARD_2, fg=TEXT, font=(MONO, 9), relief="flat",
+            highlightthickness=1, highlightbackground=BORDER, activestyle="none",
+            selectbackground=ACCENT_DARK, selectforeground=TEXT,
+        )
+        self.host_list.pack(fill="x")
+        host_row = tk.Frame(outer, bg=BG)
+        host_row.pack(fill="x", pady=(4, 0))
+        self.host_entry = tk.Entry(
+            host_row, bg=CARD_2, fg=TEXT, insertbackground=TEXT, relief="flat",
+            font=(MONO, 9), highlightthickness=1, highlightbackground=BORDER,
+        )
+        self.host_entry.pack(side="left", expand=True, fill="x", ipady=3)
+        self._button(host_row, "Allow", self.allow_host, accent=False).pack(
+            side="left", padx=(6, 0)
+        )
+        self._button(host_row, "Remove", self.forget_host, accent=False).pack(
+            side="left", padx=(6, 0)
+        )
 
         # Actions
         actions = tk.Frame(outer, bg=BG)
@@ -474,13 +503,23 @@ class ZynkApp(tk.Tk):
 
             def worker():
                 try:
-                    current = server.build_pairing(pin)
+                    current_pin = server.pairing_pin()  # may have expired
+                    current = server.build_pairing(current_pin)
                 except Exception:
+                    current_pin = pin
                     current = None
 
                 def apply():
                     self._pairing_busy = False
-                    if self._closed or current is None or pin != self.pin:
+                    if self._closed or current is None:
+                        return
+                    if current_pin != self.pin:
+                        # The server retired an expired PIN: show the new one,
+                        # leave the old QR in the past. The 8 s poll is the only
+                        # place the window learns about rotation.
+                        self.pin = current_pin
+                        self.info = current
+                        self._refresh_pairing()
                         return
                     changed = (
                         current["ip"] != self.info.get("ip")
@@ -582,7 +621,63 @@ class ZynkApp(tk.Tk):
     def forget_phones(self):
         """Revoke every trusted phone; they fall back to the PIN / QR screen."""
         server.revoke_trusted_devices()
+        self.pin = server.pairing_pin()  # revocation retires the old PIN too
+        self.info = server.build_pairing(self.pin)
+        self._refresh_pairing()
         self.status_label.configure(text="Trusted phones forgotten", fg=ACCENT)
+        self.after(1800, self._reset_status)
+
+    # ------------------------------------------------- approved hostnames
+    def _refresh_allowed_hosts(self):
+        """Show the hostnames the owner approved for remote access."""
+        try:
+            self.host_list.delete(0, "end")
+            for host in sorted(server.load_allowed_hosts()):
+                self.host_list.insert("end", host)
+        except Exception:
+            pass
+
+    def allow_host(self):
+        """Approve one hostname so the phone can reach this PC by that name."""
+        name = self.host_entry.get().strip()
+        if not name:
+            return
+        try:
+            stored = server.add_allowed_host(name)
+        except ValueError:
+            self.status_label.configure(text=f"Not a valid hostname: {name}", fg=RED)
+            self.after(1800, self._reset_status)
+            return
+        try:
+            self.host_entry.delete(0, "end")
+        except Exception:
+            pass
+        self._refresh_allowed_hosts()
+        self.status_label.configure(text=f"Allowed {stored}", fg=ACCENT)
+        self.after(1800, self._reset_status)
+
+    def forget_host(self):
+        """Withdraw an approved hostname (the selected one, or the typed one)."""
+        name = ""
+        try:
+            selection = self.host_list.curselection()
+            if selection:
+                name = self.host_list.get(selection[0])
+        except Exception:
+            name = ""
+        if not name:
+            name = self.host_entry.get().strip()
+        if not name:
+            return
+        if server.remove_allowed_host(name):
+            self.status_label.configure(text=f"Removed {name}", fg=ACCENT)
+        else:
+            self.status_label.configure(text=f"Not allowed: {name}", fg=RED)
+        try:
+            self.host_entry.delete(0, "end")
+        except Exception:
+            pass
+        self._refresh_allowed_hosts()
         self.after(1800, self._reset_status)
 
     def quit_app(self):

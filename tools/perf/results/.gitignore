@@ -1,0 +1,5 @@
+# Perf run output. Keep the folder, ignore its contents: these are machine
+# specific and regenerate in seconds. The numbers that matter are recorded in
+# docs/M1_PERFORMANCE_BASELINE.md.
+*
+!.gitignore

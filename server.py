@@ -1,5 +1,6 @@
 import asyncio
 import base64
+import collections
 import ctypes
 import importlib
 import ipaddress
@@ -16,6 +17,7 @@ import time
 import qrcode
 import urllib.request
 from datetime import datetime, timedelta, timezone
+from urllib.parse import urlsplit
 from aiohttp import web
 
 try:
@@ -239,10 +241,25 @@ def lan_urls():
     return f"http://{ip}:{PORT}", ""
 
 
+def local_qr_url():
+    """The PC-only page that shows the current pairing PIN.
+
+    The scheme follows the one this server actually serves, so the printed
+    URL opens in a browser on this PC instead of failing the handshake.
+    """
+    scheme = "https" if tls_cert_pair()[0] is not None else "http"
+    return f"{scheme}://127.0.0.1:{PORT}/qr"
+
+
 # --------------------------------------------- Zynk DNS worker + per-user ACME
 _USER_CERT_CACHE = {"at": 0.0, "host": None, "status": (None, None, None)}
 _DEV_REG_LOCK = threading.Lock()
-_DEV_REG_DONE = set()
+# The address the DNS worker currently holds for this device, plus the ones
+# with a POST in flight. A set of every address ever announced would be
+# wrong: coming back to a network used earlier has to re-announce it, or the
+# record keeps pointing at the address we left behind.
+_DEV_REG_CONFIRMED = {"ip": None}
+_DEV_REG_PENDING = set()
 _ISSUE_LOCK = threading.Lock()
 _ISSUE_THREAD = None
 _TLS_SWAP = {"loop": None, "event": None}
@@ -277,8 +294,13 @@ def register_device(ip=None):
 
     POSTs {"sub": device_id, "ip": local_ip} to the Zynk DNS worker on every
     startup and whenever the LAN IP changes (the swap watcher calls this on a
-    timer; each device/IP pair is announced at most once per run, so it is a
-    cheap no-op unless the IP changed or the last POST failed).
+    timer). It is a no-op while the address the worker already holds is still
+    ours, so the watcher can call it every 30 s without flooding the worker.
+
+    The remembered address is the one the worker last *confirmed*, not every
+    address ever announced: returning to a network used earlier has to
+    re-announce it, otherwise the DNS record keeps pointing at the address we
+    left behind and the permanent hostname stops resolving to this PC.
 
     Fire-and-forget: the POST runs on a daemon thread so startup never blocks.
     """
@@ -288,16 +310,19 @@ def register_device(ip=None):
         return
     dev = get_device_id()
     with _DEV_REG_LOCK:
-        if (dev, ip) in _DEV_REG_DONE:
+        if ip == _DEV_REG_CONFIRMED["ip"] or ip in _DEV_REG_PENDING:
             return
-        _DEV_REG_DONE.add((dev, ip))
+        _DEV_REG_PENDING.add(ip)
 
     def run():
         if _worker_post("/register-device", {"sub": dev, "ip": ip}):
+            with _DEV_REG_LOCK:
+                _DEV_REG_PENDING.discard(ip)
+                _DEV_REG_CONFIRMED["ip"] = ip
             print(f"[+] {dev}.{CERT_DOMAIN} -> {ip} (Zynk DNS worker)")
         else:
             with _DEV_REG_LOCK:
-                _DEV_REG_DONE.discard((dev, ip))
+                _DEV_REG_PENDING.discard(ip)
             print("[!] Zynk DNS worker unreachable - will retry later")
 
     threading.Thread(target=run, daemon=True, name="zynk-device-reg").start()
@@ -577,7 +602,10 @@ def revoke_trusted_devices():
     """Forget every paired phone; they fall back to the PIN / QR screen."""
     with _TRUSTED_LOCK:
         _save_trusted_devices({})
-    print("[*] Trusted phones forgotten - they will need the PIN again")
+    # Revocation also retires the PIN: a phone that saw it must not be able to
+    # re-pair with it after the owner pressed "Forget phones".
+    set_pairing_pin(new_pin())
+    print("[*] Trusted phones forgotten - they will need the new PIN")
 
 
 # ---------------------------------------------------------------- Native input
@@ -2049,6 +2077,404 @@ def _stick(v):
     return int(max(-1.0, min(1.0, float(v))) * 32767)
 
 
+# ------------------------------------------------------- Pairing security
+# The six-digit PIN is the only thing that authorises a new phone, so it is
+# bounded in time, rate limited, and never handed to a client that is not on
+# this PC (docs/M0_FEASIBILITY_AUDIT.md S1/S2/S3, fixed in M2.5A).
+PIN_TTL = 300.0               # a displayed PIN pairs for five minutes
+PIN_MAX_FAILURES = 20         # per client address, per window
+PIN_FAIL_WINDOW = 60.0
+PIN_LOCKOUT = 300.0
+PIN_MAX_FAILURES_ALL = 100    # global backstop for a rotating-address flood
+MAX_TRACKED_CLIENTS = 256     # bounded state; the oldest address is evicted
+ALLOWED_HOST_CACHE = 30.0     # seconds a local-name/address snapshot is reused
+
+# One patch point for the expiry/lockout clock. Nothing in this section sleeps
+# and none of it is reachable from the real-time input path: it runs once per
+# connection at authentication time.
+_CLOCK = time.monotonic
+_PIN_LOCK = threading.Lock()
+_PIN_ISSUED_AT = 0.0
+_QR_PIN = None                # PIN value baked into DATA_DIR/qr.png
+_LOCAL_NAMES = {"at": 0.0, "names": frozenset()}
+_LOCAL_ADDRS = {"at": 0.0, "addrs": frozenset()}
+
+
+def pairing_pin():
+    """Return the live PIN, rotating it first if its lifetime has elapsed."""
+    global PAIRING_PIN, _PIN_ISSUED_AT
+    with _PIN_LOCK:
+        now = _CLOCK()
+        if PAIRING_PIN is None or now - _PIN_ISSUED_AT > PIN_TTL:
+            PAIRING_PIN = new_pin()
+            _PIN_ISSUED_AT = now
+        return PAIRING_PIN
+
+
+def pin_is_valid(candidate):
+    """Constant-time compare against the live PIN (rotating it if expired)."""
+    if not candidate:
+        return False
+    return secrets.compare_digest(str(candidate), str(pairing_pin()))
+
+
+def _qr_stale():
+    """True when qr.png was not built from the PIN that is live right now."""
+    live = pairing_pin()          # rotates first if the PIN has expired
+    with _PIN_LOCK:
+        return _QR_PIN != live
+
+
+class PinThrottle:
+    """Bounded per-address and global budget for wrong-PIN attempts.
+
+    Only PIN failures count. A device token is 256 bits, so counting token
+    failures would add no security and would let a revoked phone lock out the
+    address it tries to reconnect from.
+    """
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._fails = collections.OrderedDict()   # ip -> [monotonic, ...]
+        self._locked = {}                         # ip -> locked until
+        self._global = collections.deque()
+        self._global_until = 0.0
+
+    def reset(self):
+        with self._lock:
+            self._fails.clear()
+            self._locked.clear()
+            self._global.clear()
+            self._global_until = 0.0
+
+    def blocked(self, ip):
+        with self._lock:
+            now = _CLOCK()
+            if now < self._global_until:
+                return True
+            until = self._locked.get(ip)
+            if until is None:
+                return False
+            if now < until:
+                return True
+            self._locked.pop(ip, None)
+            self._fails.pop(ip, None)
+            return False
+
+    def failed(self, ip):
+        """Record one wrong PIN; True when this attempt tripped a lockout."""
+        with self._lock:
+            now = _CLOCK()
+            fails = [t for t in self._fails.get(ip, ()) if now - t <= PIN_FAIL_WINDOW]
+            fails.append(now)
+            self._global = collections.deque(
+                t for t in self._global if now - t <= PIN_FAIL_WINDOW
+            )
+            self._global.append(now)
+            self._fails[ip] = fails
+            self._fails.move_to_end(ip)
+            while len(self._fails) > MAX_TRACKED_CLIENTS:
+                stale, _seq = self._fails.popitem(last=False)
+                self._locked.pop(stale, None)
+            locked = False
+            if len(fails) >= PIN_MAX_FAILURES:
+                self._locked[ip] = now + PIN_LOCKOUT
+                self._fails[ip] = []
+                locked = True
+            if len(self._global) >= PIN_MAX_FAILURES_ALL:
+                self._global_until = now + PIN_LOCKOUT
+                self._global.clear()
+                locked = True
+            return locked
+
+    def succeeded(self, ip):
+        with self._lock:
+            self._fails.pop(ip, None)
+            self._locked.pop(ip, None)
+
+
+PIN_THROTTLE = PinThrottle()
+
+
+def pin_attempt_blocked(ip):
+    return PIN_THROTTLE.blocked(ip)
+
+
+def pin_attempt_failed(ip):
+    return PIN_THROTTLE.failed(ip)
+
+
+def pin_attempt_ok(ip):
+    PIN_THROTTLE.succeeded(ip)
+
+
+def _client_ip(request):
+    """Rate-limit key: the peer address, never a client-supplied header."""
+    return str(getattr(request, "remote", "") or "unknown")
+
+
+async def _reject_pin(ws, blocked):
+    """Close a fresh-pairing attempt that must not be honoured."""
+    try:
+        # Same frame and close code as a wrong PIN: a lockout must not become
+        # an oracle ("this PIN exists") nor a new state for the phone to learn.
+        await _send_auth(ws, False, "pin")
+        await ws.close(code=4003, message=b"Invalid pairing PIN")
+    except Exception:
+        pass
+    print("[!] Pairing rejected: too many attempts" if blocked
+          else "[!] Pairing rejected: wrong PIN")
+
+
+def _request_hostname(request):
+    """Lowercased Host header without its port, or "" when it is unusable."""
+    raw = (request.headers.get("Host") or "").strip().lower()
+    if raw.startswith("["):                    # [::1]:8000
+        end = raw.find("]")
+        return raw[1:end] if end > 0 else ""
+    if raw.count(":") == 1:
+        raw = raw.split(":", 1)[0]
+    return raw
+
+
+def _normalise_host(name):
+    """Lowercase a hostname and drop the root label's trailing dot."""
+    value = str(name or "").strip().lower()
+    while value.endswith("."):
+        value = value[:-1]
+    return value
+
+
+def _valid_allowed_host(name):
+    """True for a syntactically valid DNS hostname the owner may approve.
+
+    Wildcards are refused on purpose: a pattern would turn one approved name
+    into a family of names, which is the DNS-rebinding hole this allowlist
+    exists to close.
+    """
+    value = _normalise_host(name)
+    if not value or len(value) > 253:
+        return False
+    if value.startswith("[") or value.endswith("]"):
+        return False
+    for label in value.split("."):
+        if not label or len(label) > 63:
+            return False
+        if label.startswith("-") or label.endswith("-"):
+            return False
+        for char in label:
+            if not (char.isascii() and (char.isalnum() or char == "-")):
+                return False
+    return True
+
+
+# --- owner-approved extra hostnames -------------------------------------
+# The phone's "remote" mode and the Tailscale MagicDNS name are real ways to
+# reach this PC, but the PC cannot guess them: a hostname only proves
+# something when the owner says so. Approved names live next to the device id
+# in %LOCALAPPDATA%/Zynk/allowed_hosts.json and hold exact names only - no
+# wildcards, no zone suffixes.
+
+def allowed_hosts_path():
+    """%LOCALAPPDATA%/Zynk/allowed_hosts.json - owner-approved hostnames."""
+    return os.path.join(user_data_dir(), "allowed_hosts.json")
+
+
+def load_allowed_hosts():
+    """The hostnames the owner approved (exact names, no wildcards)."""
+    try:
+        with open(allowed_hosts_path(), "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+    except FileNotFoundError:
+        return frozenset()
+    except Exception:
+        return frozenset()
+    raw = data.get("hosts") if isinstance(data, dict) else data
+    if not isinstance(raw, list):
+        return frozenset()
+    names = set()
+    for item in raw:
+        value = _normalise_host(item)
+        if _valid_allowed_host(value):
+            names.add(value)
+    return frozenset(names)
+
+
+def _save_allowed_hosts(names):
+    """Persist the approved hostnames (exact names, sorted)."""
+    os.makedirs(user_data_dir(), exist_ok=True)
+    payload = {"hosts": sorted(names)}
+    _atomic_write(allowed_hosts_path(), json.dumps(payload, indent=2).encode("utf-8"))
+
+
+def add_allowed_host(name):
+    """Approve one extra hostname. Returns the stored name; raises on junk."""
+    value = _normalise_host(name)
+    if not _valid_allowed_host(value):
+        raise ValueError(f"not a valid hostname: {name!r}")
+    hosts = set(load_allowed_hosts())
+    hosts.add(value)
+    _save_allowed_hosts(hosts)
+    _LOCAL_NAMES.update(at=0.0, names=frozenset())   # take effect at once
+    return value
+
+
+def remove_allowed_host(name):
+    """Withdraw an approved hostname. True when one was removed."""
+    value = _normalise_host(name)
+    hosts = set(load_allowed_hosts())
+    if value not in hosts:
+        return False
+    hosts.discard(value)
+    _save_allowed_hosts(hosts)
+    _LOCAL_NAMES.update(at=0.0, names=frozenset())
+    return True
+
+
+def allowed_hostnames():
+    """Names that legitimately address this PC, cached for a few seconds.
+
+    Exact names only: this PC's own names, its permanent hostname, the
+    owner-approved extra names and the MagicDNS name the local Tailscale
+    client reports. There is no wildcard rule, so a sibling label under our
+    own zone cannot borrow this PC's identity.
+    """
+    now = time.monotonic()
+    names = _LOCAL_NAMES["names"]
+    if names and now - _LOCAL_NAMES["at"] < ALLOWED_HOST_CACHE:
+        return names
+    found = {"localhost"}
+    try:
+        local = get_local_hostname()
+        found.add(local)
+        if local.endswith(".local"):
+            found.add(local[:-6])              # bare machine name
+    except Exception:
+        pass
+    try:
+        host = (socket.gethostname() or "").strip().lower()
+        if host:
+            found.add(host)
+        found.add(device_host())
+    except Exception:
+        pass
+    found |= load_allowed_hosts()
+    magic = get_tailscale_dns_name()
+    if magic:
+        found.add(magic)
+    names = frozenset(found)
+    _LOCAL_NAMES.update(at=now, names=names)
+    return names
+
+
+def host_allowed(hostname):
+    """True for a Host we serve: one of this PC's exact names, or a
+    non-public IP literal.
+
+    An unknown DNS name is refused: that is what a DNS-rebinding attack looks
+    like (attacker.example resolves to 127.0.0.1, so the browser sends
+    Host: attacker.example). Wildcards are never accepted, so neither a
+    sibling label under our own zone nor any other look-alike can borrow this
+    PC's identity; the owner approves extra names explicitly instead. A
+    globally routable IP literal cannot be this machine, so it is refused too;
+    LAN, loopback, CGNAT/Tailscale and IPv6 unique-local literals stay allowed.
+    """
+    name = _normalise_host(hostname)
+    if name.startswith("[") and name.endswith("]"):
+        name = name[1:-1]
+    if not name:
+        return False
+    if name in allowed_hostnames():
+        return True
+    try:
+        addr = ipaddress.ip_address(name)
+    except ValueError:
+        return False
+    return not addr.is_global
+
+
+def origin_allowed(request):
+    """Refuse a WebSocket upgrade started by another site's page.
+
+    Checked once per connection, never per frame. A missing Origin is allowed
+    because native clients and the perf probe send none; "null" (sandboxed or
+    file:// pages) is refused.
+    """
+    site = (request.headers.get("Sec-Fetch-Site") or "").strip().lower()
+    if site and site not in ("same-origin", "same-site", "none"):
+        return False
+    origin = (request.headers.get("Origin") or "").strip()
+    if not origin:
+        return True
+    if origin.lower() == "null":
+        return False
+    try:
+        parts = urlsplit(origin)
+    except ValueError:
+        return False
+    if parts.scheme not in ("http", "https"):
+        return False
+    return host_allowed((parts.hostname or "").lower())
+
+
+@web.middleware
+async def host_guard(request, handler):
+    """Host-header allowlist for every route (DNS-rebinding defence).
+
+    The check runs in the default executor: refreshing the allowlist reads a
+    small file, and the event loop must never wait for it. The handler that
+    follows then reads the warm cache, so the WebSocket auth path stays a
+    plain string compare.
+    """
+    host = _request_hostname(request)
+    allowed = await asyncio.get_running_loop().run_in_executor(None, host_allowed, host)
+    if not allowed:
+        print(f"[!] Blocked request with a foreign Host header: {host or '(none)'!r}")
+        return web.Response(status=403, text="Forbidden")
+    return await handler(request)
+
+
+def _local_addresses():
+    """Addresses this machine owns (blocking: call it from an executor)."""
+    now = time.monotonic()
+    addrs = _LOCAL_ADDRS["addrs"]
+    if addrs and now - _LOCAL_ADDRS["at"] < ALLOWED_HOST_CACHE:
+        return addrs
+    found = {"127.0.0.1", "::1"}
+    try:
+        for entry in socket.getaddrinfo(socket.gethostname(), None):
+            found.add(str(entry[4][0]))
+    except Exception:
+        pass
+    for lookup in (get_local_ip, get_tailscale_ip):
+        try:
+            ip = lookup()
+        except Exception:
+            ip = None
+        if ip:
+            found.add(str(ip))
+    addrs = frozenset(found)
+    _LOCAL_ADDRS.update(at=now, addrs=addrs)
+    return addrs
+
+
+async def is_local_client(request):
+    """True only for a client on this PC — the only one allowed to see /qr.
+
+    The PIN page and the PIN-bearing QR image are for the screen the owner is
+    looking at, not for anyone who can reach the port.
+    """
+    peer = str(getattr(request, "remote", "") or "")
+    try:
+        addr = ipaddress.ip_address(peer)
+    except ValueError:
+        return False
+    if addr.is_loopback:
+        return True
+    addrs = await asyncio.get_running_loop().run_in_executor(None, _local_addresses)
+    return peer in addrs
+
+
 # ------------------------------------------------------------------- Web app
 NO_CACHE = {"Cache-Control": "no-cache, no-store, must-revalidate"}
 
@@ -2062,12 +2488,19 @@ async def manifest_handler(request):
 
 
 async def qr_handler(request):
+    if not await is_local_client(request):
+        print(f"[!] Blocked {request.path} for a client that is not on this PC")
+        return web.Response(status=403, text="Forbidden")
     path = os.path.join(DATA_DIR, "qr.png")
-    if not os.path.exists(path):
+    if _qr_stale() or not os.path.exists(path):
+        # Rotated PIN or first request: rebuild off the event loop.
         try:
-            build_pairing(PAIRING_PIN)
-        except Exception:
-            pass
+            pin = pairing_pin()
+            await asyncio.get_running_loop().run_in_executor(None, build_pairing, pin)
+        except Exception as exc:
+            print(f"[!] Could not build the pairing QR: {exc!r}")
+    if not os.path.exists(path):
+        return web.Response(status=404, text="No QR available")
     return web.FileResponse(path, headers=NO_CACHE)
 
 
@@ -2081,6 +2514,10 @@ async def sw_handler(request):
 
 
 async def qr_page_handler(request):
+    if not await is_local_client(request):
+        print("[!] Blocked /qr for a client that is not on this PC")
+        return web.Response(status=403, text="Forbidden")
+    pin = pairing_pin()
     url, fallback_url = lan_urls()
     fallback_html = f"<div class='fallback'>Fallback: {fallback_url}</div>" if fallback_url else ""
     html = (
@@ -2103,7 +2540,7 @@ async def qr_page_handler(request):
         "<body><div class='card'>"
         "<div class='brand'><img src='/icons/icon-192.png' alt='Zynk'><span>Zynk</span></div>"
         "<img class='qr' src='/qr.png' alt='QR'>"
-        f"<div class='pin'>{PAIRING_PIN}</div>"
+        f"<div class='pin'>{pin}</div>"
         f"<div class='url'>{url}</div>"
         f"{fallback_html}"
         "</div></body></html>"
@@ -2119,8 +2556,11 @@ def new_pin():
 
 
 def set_pairing_pin(pin):
-    global PAIRING_PIN
-    PAIRING_PIN = pin
+    """Install a caller-chosen PIN and restart its lifetime."""
+    global PAIRING_PIN, _PIN_ISSUED_AT
+    with _PIN_LOCK:
+        PAIRING_PIN = pin
+        _PIN_ISSUED_AT = _CLOCK()
 
 
 def phone_count():
@@ -2189,7 +2629,32 @@ async def _send_auth(ws, ok, reason=None, tok=None):
         pass
 
 
+# ---------------------------------------------------------------------------
+# M1 performance instrumentation (opt-in, test only)
+#
+# The benchmark harness in tools/perf needs the time spent inside one input
+# message (receive -> inject) to compare future features against the current
+# engine. Two perf_counter() calls per message, a deque append and one branch.
+#
+# Everything is behind ZYNK_PERF=1. With the variable unset the only cost on
+# the hot path is the single `if PERF_ENABLED:` branch per message, and the
+# flag is read once at import so the disabled path is deterministic. Nothing
+# is written to disk, no handler is added and no frame is modified; the
+# samples are read in-process by tools/perf/serve.py. Overhead is measured
+# A/B in docs/M1_PERFORMANCE_BASELINE.md rather than assumed.
+# ---------------------------------------------------------------------------
+PERF_ENABLED = os.environ.get("ZYNK_PERF") == "1"
+# Bounded so a long session cannot grow without limit. 100k frames is roughly
+# 3.5 minutes at 4 phones x 120 Hz, far more than one measurement window.
+PERF_SAMPLES = collections.deque(maxlen=100_000)
+
+
 async def ws_handler(request):
+    # Origin/Sec-Fetch-Site first: a page from another site must not be able
+    # to open this socket at all. One check per connection, never per frame.
+    if not origin_allowed(request):
+        print("[!] WebSocket rejected: foreign Origin")
+        return web.Response(status=403, text="Origin not allowed")
     ws = web.WebSocketResponse(heartbeat=20)
     await ws.prepare(request)
     try:
@@ -2212,17 +2677,19 @@ async def ws_handler(request):
     #     token survives while the PC is simply offline.
     fresh_pair = False
     used_token = False
+    client_ip = _client_ip(request)
+    blocked = pin_attempt_blocked(client_ip)
     query_pin = str(request.rel_url.query.get("pin") or "")
     query_token = str(request.rel_url.query.get("token") or "")
-    if query_pin and PAIRING_PIN and secrets.compare_digest(query_pin, str(PAIRING_PIN)):
+    if query_pin and not blocked and pin_is_valid(query_pin):
+        pin_attempt_ok(client_ip)
         fresh_pair = True
     elif query_pin:
-        try:
-            await _send_auth(ws, False, "pin")
-            await ws.close(code=4003, message=b"Invalid pairing PIN")
-        except Exception:
-            pass
-        print("[!] Pairing rejected: wrong PIN")
+        # Locked out or wrong PIN: one close code for both, so an attacker
+        # cannot tell "that PIN is right but throttled" from "wrong PIN".
+        if not blocked:
+            pin_attempt_failed(client_ip)
+        await _reject_pin(ws, blocked)
         return ws
     elif query_token and check_device_token(query_token):
         used_token = True
@@ -2240,20 +2707,23 @@ async def ws_handler(request):
             if isinstance(data, dict) and data.get("t") == "auth":
                 pin = str(data.get("pin") or "")
                 token = str(data.get("token") or "")
-        if pin and PAIRING_PIN and secrets.compare_digest(pin, str(PAIRING_PIN)):
+        if pin and not blocked and pin_is_valid(pin):
+            pin_attempt_ok(client_ip)
             fresh_pair = True
         elif token and check_device_token(token):
+            # A paired phone reconnects with its token even while this address
+            # is locked out for PIN guessing.
             used_token = True
+        elif pin:
+            if not blocked:
+                pin_attempt_failed(client_ip)
+            await _reject_pin(ws, blocked)
+            return ws
         else:
             try:
-                if pin:
-                    await _send_auth(ws, False, "pin")
-                    await ws.close(code=4003, message=b"Invalid pairing PIN")
-                    print("[!] Pairing rejected: wrong PIN")
-                else:
-                    await _send_auth(ws, False, "token")
-                    await ws.close(code=4001, message=b"Unknown device token")
-                    print("[!] Reconnect rejected: unknown device token")
+                await _send_auth(ws, False, "token")
+                await ws.close(code=4001, message=b"Unknown device token")
+                print("[!] Reconnect rejected: unknown device token")
             except Exception:
                 pass
             return ws
@@ -2368,6 +2838,8 @@ async def ws_handler(request):
         async for msg in ws:
             if msg.type != web.WSMsgType.TEXT:
                 continue
+            if PERF_ENABLED:
+                _perf_t0 = time.perf_counter()
             try:
                 data = json.loads(msg.data)
                 last_activity = time.monotonic()  # Reset watchdog timer
@@ -2596,6 +3068,14 @@ async def ws_handler(request):
                         press_key(VK_ESCAPE, False)
             except Exception as e:  # never let one bad message drop the connection
                 print(f"[!] bad message ignored: {e!r}")
+            finally:
+                # Runs for every branch, including the `continue` fast paths,
+                # so the recorded duration really is handler time only. The
+                # start timestamp is kept as well: the gap between consecutive
+                # starts is a timer-free measure of how long the loop went
+                # without servicing a frame.
+                if PERF_ENABLED:
+                    PERF_SAMPLES.append((_perf_t0, time.perf_counter() - _perf_t0))
     finally:
         if media_q is not None:
             MEDIA.detach(media_q)
@@ -2723,8 +3203,88 @@ def _detect_tailscale_ip():
     return None
 
 
+# --- Tailscale MagicDNS name (M2.5B) ------------------------------------
+# The MagicDNS name is this machine's own identity inside the tailnet, so it
+# can be trusted: it is read from the local Tailscale client, never from a
+# request. It is refreshed by a background thread so no request ever waits
+# for the tailscale process.
+
+_TS_DNS = {"at": 0.0, "name": ""}
+_TS_DNS_THREAD = None
+
+
+def _detect_tailscale_dns_name():
+    """This PC's Tailscale MagicDNS name, or "" when it is not available."""
+    exe = _tailscale_exe()
+    if not exe:
+        return ""
+    try:
+        out = subprocess.run(
+            [exe, "status", "--json"],
+            capture_output=True,
+            text=True,
+            timeout=4,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0,
+        )
+    except Exception:
+        return ""
+    if out.returncode != 0:
+        return ""
+    try:
+        data = json.loads(out.stdout)
+    except Exception:
+        return ""
+    name = ""
+    try:
+        name = str((data.get("Self") or {}).get("DNSName") or "")
+    except Exception:
+        name = ""
+    if not name:
+        # Older clients: HostName + MagicDNSSuffix.
+        try:
+            own = data.get("Self") or {}
+            host = str(own.get("HostName") or "")
+            suffix = str(data.get("MagicDNSSuffix") or "")
+            if host and suffix:
+                name = f"{host}.{suffix}"
+        except Exception:
+            name = ""
+    name = _normalise_host(name)
+    return name if _valid_allowed_host(name) else ""
+
+
+def get_tailscale_dns_name():
+    """This PC's MagicDNS name (cached; refreshed in the background)."""
+    return _TS_DNS["name"]
+
+
+def refresh_tailscale_dns_name():
+    """Ask the local Tailscale client for this PC's MagicDNS name."""
+    name = _detect_tailscale_dns_name()
+    _TS_DNS.update(at=time.monotonic(), name=name)
+    return name
+
+
+def start_tailscale_dns_watcher(interval=30.0):
+    """Keep the cached MagicDNS name fresh without blocking any request."""
+    global _TS_DNS_THREAD
+    if _TS_DNS_THREAD is not None and _TS_DNS_THREAD.is_alive():
+        return
+
+    def run():
+        while True:
+            try:
+                refresh_tailscale_dns_name()
+            except Exception:
+                pass
+            time.sleep(interval)
+
+    _TS_DNS_THREAD = threading.Thread(target=run, daemon=True, name="zynk-tsdns")
+    _TS_DNS_THREAD.start()
+
+
 def make_app():
-    app = web.Application()
+    app = web.Application(middlewares=[host_guard])
     app.router.add_get("/", index_handler)
     app.router.add_get("/index.html", index_handler)
     app.router.add_get("/manifest.json", manifest_handler)
@@ -2748,6 +3308,7 @@ def _save_qr(qr, path):
 
 def build_pairing(pairing_pin):
     """Build URL/QR data for a PIN and save the QR images to DATA_DIR."""
+    global _QR_PIN
     ip = get_local_ip()
     local_ok = _usable_lan_ip(ip)
     hostname = get_local_hostname()
@@ -2772,6 +3333,8 @@ def build_pairing(pairing_pin):
     qr.make(fit=True)
     qr_path = os.path.join(DATA_DIR, "qr.png")
     _save_qr(qr, qr_path)
+    with _PIN_LOCK:
+        _QR_PIN = pairing_pin          # so /qr.png knows it is still current
 
     qr_remote = None
     qr_remote_path = None
@@ -2807,7 +3370,13 @@ def build_pairing(pairing_pin):
 
 
 def print_pairing_info(pairing_pin):
-    """Print local + remote (Tailscale) URLs and QR codes to the console."""
+    """Print local + remote (Tailscale) URLs and QR codes to the console.
+
+    This is the one place the PIN is shown, and it is called once at start-up.
+    A rotation must not print it again (see watch_pairing_rotation): a PIN
+    that lives in the scrollback - or in a captured console log - is a
+    secret that stays valid long after it was rotated away.
+    """
     info = build_pairing(pairing_pin)
     qr = info["qr"]
     qr_remote = info["qr_remote"]
@@ -2832,6 +3401,11 @@ def print_pairing_info(pairing_pin):
     else:
         print("\n Remote/Tailscale: not detected (install Tailscale and log in")
         print(" to also get a remote QR code here).")
+    print(f" QR image: {info['qr_path']}")
+    print(f" The PIN is valid for {int(PIN_TTL // 60)} minutes. After that the app")
+    print(f" and {local_qr_url()} (this PC only) show the current one.")
+    print(" Extra hostnames for remote access (Tailscale MagicDNS, router")
+    print(" aliases) are approved in the app, or with --allow-host <name>.")
     print("==========================================\n")
 
 
@@ -2897,9 +3471,10 @@ async def _tls_swap_watcher(runner, site, bound):
             await site.start()
             bound = pair
             url, _fallback = lan_urls()
-            print(f"[+] HTTPS active: {url}" + (f"/?pin={PAIRING_PIN}" if PAIRING_PIN else ""))
-            if PAIRING_PIN:
-                build_pairing(PAIRING_PIN)  # regenerate the QR with the https URL
+            print(f"[+] HTTPS active: {url}")  # never log the PIN
+            pin = pairing_pin()
+            if pin:
+                build_pairing(pin)  # regenerate the QR with the https URL
         except Exception as exc:
             print(f"[!] Could not switch the listener to HTTPS: {exc!r}")
 
@@ -2944,6 +3519,7 @@ def start_background(pairing_pin=None):
               "HTTPS certificate is issued automatically in the background")
     register_device()
     ensure_user_cert()
+    start_tailscale_dns_watcher()
 
     ready = threading.Event()
     _SERVER_ERROR = None
@@ -2990,8 +3566,65 @@ def stop_background():
     _SERVER_THREAD = None
 
 
-def main():
-    global PAIRING_PIN
+def watch_pairing_rotation(stop=None, interval=5.0):
+    """CLI mode: refresh the QR when the PIN expires, without reprinting it.
+
+    The GUI refreshes itself (zynk_gui._poll_pairing); the console has to do
+    it here, otherwise the QR file would quietly go stale. The new PIN itself
+    is NOT printed: the console already showed one, and a PIN that is written
+    to the scrollback (or to a captured log) outlives its five-minute
+    lifetime. The app and the PC-only /qr page always show the current one.
+    """
+    last = pairing_pin()
+    while True:
+        if stop is not None:
+            if stop.wait(interval):
+                return
+        else:
+            time.sleep(interval)
+        current = pairing_pin()
+        if current != last:
+            last = current
+            try:
+                build_pairing(current)       # refresh qr.png / qr_remote.png
+            except Exception as exc:
+                print(f"[!] Could not refresh the pairing QR: {exc!r}")
+            print(f"[*] The pairing PIN expired - it rotated. The app and "
+                  f"{local_qr_url()} (this PC only) show the new one.")
+
+
+def _host_command(argv):
+    """Owner-side host management for console users (M2.5B).
+
+    --allow-host NAME   approve one extra hostname (Tailscale MagicDNS,
+                        a router alias, any name this PC is reached by)
+    --forget-host NAME  withdraw an approved hostname
+    --list-hosts        show the approved hostnames
+    """
+    for i, arg in enumerate(argv):
+        if arg == "--list-hosts":
+            hosts = sorted(load_allowed_hosts())
+            print("Approved hostnames:", ", ".join(hosts) if hosts else "(none)")
+            return True
+        if arg in ("--allow-host", "--forget-host"):
+            name = argv[i + 1] if i + 1 < len(argv) else ""
+            try:
+                if arg == "--allow-host":
+                    print(f"[+] Allowed hostname: {add_allowed_host(name)}")
+                else:
+                    removed = remove_allowed_host(name)
+                    print(f"[*] Removed hostname: {name}" if removed
+                          else f"[!] Not in the approved list: {name}")
+            except ValueError as exc:
+                print(f"[!] {exc}")
+            return True
+    return False
+
+
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if _host_command(argv):
+        return
     ssl_ctx = make_ssl_context()
     bound_pair = tls_cert_pair()
     if ssl_ctx is None:
@@ -2999,9 +3632,11 @@ def main():
               "HTTPS certificate is issued automatically in the background")
     register_device()
     ensure_user_cert()
+    start_tailscale_dns_watcher()
 
-    PAIRING_PIN = new_pin()
-    print_pairing_info(PAIRING_PIN)
+    set_pairing_pin(new_pin())
+    print_pairing_info(pairing_pin())
+    threading.Thread(target=watch_pairing_rotation, daemon=True).start()
     # Same serving loop as the GUI path so the listener can upgrade itself to
     # HTTPS once the per-user certificate lands.
     ready = threading.Event()
