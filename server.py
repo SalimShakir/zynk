@@ -17,8 +17,33 @@ import time
 import qrcode
 import urllib.request
 from datetime import datetime, timedelta, timezone
-from urllib.parse import urlsplit
+from urllib.parse import quote, unquote, urlsplit
 from aiohttp import web
+
+# The feature plane (M2/M2.5). A central registry, a dispatcher, a bus, a
+# private executor, the owner's capability grants, short-lived approval
+# nonces and an audit trail. It never touches the real-time input path,
+# and the only server-side hooks are the dispatch tail and the
+# per-connection feature pump.
+from features import (
+    CAP_NOTIFY,
+    CAP_TRANSFER,
+    CAPABILITIES,
+    CAPABILITY_LABELS,
+    FeatureService,
+    is_device_id,
+)
+from features.clipboard_sync import ClipboardSyncService
+from features.controls import register_all
+from features.notifications import NotificationService
+from features.push import PushService
+from features.sources.opencode import OpenCodeSource
+from features.transfer import (
+    UPLOAD_CHUNK,
+    TransferError,
+    TransferStore,
+    safe_filename,
+)
 
 try:
     import vgamepad as vg
@@ -68,6 +93,19 @@ def user_data_dir():
     else:
         base = os.environ.get("XDG_DATA_HOME") or os.path.join(os.path.expanduser("~"), ".local", "share")
     return os.path.join(base, "Zynk")
+
+
+def downloads_dir():
+    """The user's Downloads folder.
+
+    Phone->PC files land here by default so they show up in the normal
+    Downloads view instead of a hidden app-data folder.
+    """
+    if IS_WINDOWS:
+        base = os.environ.get("USERPROFILE") or os.path.expanduser("~")
+    else:
+        base = os.path.expanduser("~")
+    return os.path.join(base, "Downloads")
 
 
 # When frozen into a single .exe, bundled files live in a read-only temp folder.
@@ -1095,7 +1133,11 @@ def type_text(text: str):
 # clipboard API via ctypes (no new packages, no drivers); Linux/macOS fall
 # back to the usual clipboard helpers when present.
 CF_UNICODETEXT = 13
+CF_BITMAP = 2
+CF_DIB = 8
+CF_DIBV5 = 17
 GMEM_MOVEABLE = 0x0002
+MAX_CLIPBOARD_IMAGE_BYTES = 16 * 1024 * 1024
 CLIP_OPEN_RETRIES = 6
 # Guard rail on the incoming message (characters). The WebSocket frame
 # itself is already capped by aiohttp's 4 MB message limit.
@@ -1110,8 +1152,19 @@ if IS_WINDOWS:
     user32.EmptyClipboard.restype = ctypes.c_int
     user32.SetClipboardData.argtypes = [ctypes.c_uint, ctypes.c_void_p]
     user32.SetClipboardData.restype = ctypes.c_void_p
+    user32.GetClipboardData.argtypes = [ctypes.c_uint]
+    user32.GetClipboardData.restype = ctypes.c_void_p
     user32.CloseClipboard.argtypes = []
     user32.CloseClipboard.restype = ctypes.c_int
+    try:
+        user32.IsClipboardFormat.argtypes = [ctypes.c_uint]
+        user32.IsClipboardFormat.restype = ctypes.c_int
+    except AttributeError:
+        user32.IsClipboardFormat = lambda fmt: False
+    user32.GetClipboardSequenceNumber.argtypes = []
+    user32.GetClipboardSequenceNumber.restype = ctypes.c_uint
+    kernel32.GlobalSize.argtypes = [ctypes.c_void_p]
+    kernel32.GlobalSize.restype = ctypes.c_size_t
     kernel32.GlobalAlloc.argtypes = [ctypes.c_uint, ctypes.c_size_t]
     kernel32.GlobalAlloc.restype = ctypes.c_void_p
     kernel32.GlobalLock.argtypes = [ctypes.c_void_p]
@@ -1188,6 +1241,204 @@ def set_clipboard_text(text):
     except Exception as exc:
         print(f"[!] Could not write the system clipboard: {exc!r}")
         return False
+
+
+def _win_get_clipboard():
+    """Read UTF-16 text from the Windows clipboard. "" when unavailable."""
+    for attempt in range(CLIP_OPEN_RETRIES):
+        if not user32.OpenClipboard(None):
+            time.sleep(0.02 * (attempt + 1))
+            continue
+        try:
+            handle = user32.GetClipboardData(CF_UNICODETEXT)
+            if not handle:
+                return ""
+            ptr = kernel32.GlobalLock(handle)
+            if not ptr:
+                return ""
+            try:
+                return ctypes.wstring_at(ptr)[:MAX_CLIPBOARD_CHARS]
+            finally:
+                kernel32.GlobalUnlock(handle)
+        finally:
+            user32.CloseClipboard()
+    return ""
+
+
+def _unix_get_clipboard():
+    """Best-effort clipboard read on Linux/macOS. "" when unavailable."""
+    commands = (
+        ["pbpaste"],
+        ["xclip", "-selection", "clipboard", "-o"],
+        ["xsel", "--clipboard", "--output"],
+        ["wl-paste"],
+    )
+    for command in commands:
+        if shutil.which(command[0]) is None:
+            continue
+        try:
+            proc = subprocess.run(
+                command,
+                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                timeout=3, check=True,
+            )
+            return proc.stdout.decode("utf-8", "replace")[:MAX_CLIPBOARD_CHARS]
+        except Exception:
+            continue
+    return ""
+
+
+def get_clipboard_text():
+    """Read the system clipboard as text. Blocking: call it off the loop."""
+    try:
+        text = _win_get_clipboard() if IS_WINDOWS else _unix_get_clipboard()
+    except Exception:
+        return ""
+    return text if isinstance(text, str) else ""
+
+
+def get_clipboard_sequence():
+    """Windows clipboard change counter (0 when unavailable/other OS).
+
+    Cheap enough to poll: it changes whenever clipboard ownership changes,
+    which is what makes the PC->phone watcher nearly free.
+    """
+    if not IS_WINDOWS:
+        return 0
+    try:
+        return int(user32.GetClipboardSequenceNumber())
+    except Exception:
+        return 0
+
+
+def _dib_to_png(dib):
+    """Clipboard DIB bytes -> PNG bytes via Pillow. None when impossible."""
+    try:
+        from PIL import Image
+    except Exception:
+        return None
+    if not dib or len(dib) < 4:
+        return None
+    import io
+    import struct as _struct
+
+    header_size = _struct.unpack_from("<I", dib, 0)[0]
+    if header_size < 40 or len(dib) < header_size:
+        return None
+    bmp = (
+        b"BM" + _struct.pack("<IHHI", len(dib) + 14, 0, 0, 14 + header_size)
+        + dib
+    )
+    try:
+        with Image.open(io.BytesIO(bmp)) as image:
+            image.load()
+            out = io.BytesIO()
+            image.save(out, format="PNG")
+            return out.getvalue()
+    except Exception:
+        return None
+
+
+def get_clipboard_image_png():
+    """(png_bytes_or_None, code): code is ok/no_image/unavailable.
+
+    Blocking: call it off the loop (the HTTP handler uses an executor).
+    Windows reads CF_DIB/CF_DIBV5 (what screenshots and most apps put on
+    the clipboard); other platforms try the usual image helpers.
+    """
+    if not IS_WINDOWS:
+        return None, "unavailable"
+    try:
+        from PIL import Image  # noqa: F401  (checked early -> unavailable)
+    except Exception:
+        return None, "unavailable"
+    for _attempt in range(CLIP_OPEN_RETRIES):
+        if not user32.OpenClipboard(None):
+            time.sleep(0.02 * (_attempt + 1))
+            continue
+        try:
+            fmt = None
+            for candidate in (CF_DIB, CF_DIBV5):
+                try:
+                    if user32.IsClipboardFormat(candidate):
+                        fmt = candidate
+                        break
+                except Exception:
+                    continue
+            if fmt is None:
+                return None, "no_image"
+            handle = user32.GetClipboardData(fmt)
+            if not handle:
+                return None, "no_image"
+            ptr = kernel32.GlobalLock(handle)
+            if not ptr:
+                return None, "unavailable"
+            try:
+                size = int(kernel32.GlobalSize(handle))
+                dib = ctypes.string_at(ptr, size) if size > 0 else b""
+            finally:
+                kernel32.GlobalUnlock(handle)
+        finally:
+            user32.CloseClipboard()
+        png = _dib_to_png(dib)
+        if png:
+            return png, "ok"
+        return None, "unavailable"
+    return None, "unavailable"
+
+
+def set_clipboard_image_png(png_bytes):
+    """Put a PNG image on the PC clipboard. Returns ok/bad_image/unavailable.
+
+    Blocking: call it off the loop. The PNG is decoded with Pillow and
+    stored as CF_DIB, the format every Windows app pastes images from.
+    """
+    if not png_bytes or len(png_bytes) > MAX_CLIPBOARD_IMAGE_BYTES:
+        return "bad_image"
+    try:
+        from PIL import Image
+    except Exception:
+        return "unavailable"
+    import io
+
+    try:
+        with Image.open(io.BytesIO(png_bytes)) as image:
+            image.load()
+            rgb = image.convert("RGB")
+            bmp_out = io.BytesIO()
+            rgb.save(bmp_out, format="BMP")
+    except Exception:
+        return "bad_image"
+    if not IS_WINDOWS:
+        return "unavailable"
+    dib = bmp_out.getvalue()[14:]
+    if not dib:
+        return "unavailable"
+    for attempt in range(CLIP_OPEN_RETRIES):
+        if not user32.OpenClipboard(None):
+            time.sleep(0.02 * (attempt + 1))
+            continue
+        try:
+            if not user32.EmptyClipboard():
+                return "unavailable"
+            handle = kernel32.GlobalAlloc(GMEM_MOVEABLE, len(dib))
+            if not handle:
+                return "unavailable"
+            ptr = kernel32.GlobalLock(handle)
+            if not ptr:
+                kernel32.GlobalFree(handle)
+                return "unavailable"
+            try:
+                ctypes.memmove(ptr, dib, len(dib))
+            finally:
+                kernel32.GlobalUnlock(handle)
+            if user32.SetClipboardData(CF_DIB, handle):
+                return "ok"
+            kernel32.GlobalFree(handle)
+            return "unavailable"
+        finally:
+            user32.CloseClipboard()
+    return "unavailable"
 
 
 # ---------------------------------------------------------- System control
@@ -1551,6 +1802,19 @@ def _app_display_name(aumid):
     return (s[:1].upper() + s[1:])[:24]
 
 
+def _span_seconds(value):
+    """WinRT TimeSpan -> seconds. pywinrt projects TimeSpan as a
+    datetime.timedelta; older projections may hand back 100-ns ticks."""
+    if value is None:
+        return 0.0
+    try:
+        if hasattr(value, "total_seconds"):
+            return float(value.total_seconds())
+        return float(value) / 10_000_000.0
+    except Exception:
+        return 0.0
+
+
 def _encode_art_jpeg(raw, max_px=96):
     """Raw image bytes -> 'data:image/jpeg;base64,...' at <=max_px, or
     None. Pillow is already a dependency of qrcode[pil]; any decode or
@@ -1594,6 +1858,7 @@ class _NowPlaying:
         self._playing_status = 4     # ...SessionPlaybackStatus.playing
         self._art_sig = None          # (title, artist, album) the cached art is for
         self._art_cache = None        # small base64 data URL for that track
+        self._seek_req = None         # pending absolute seek (seconds), SMTC thread
 
     # ---- aiohttp-loop side (all non-blocking) ----
     def start(self, loop0):
@@ -1628,6 +1893,24 @@ class _NowPlaying:
     def request_refresh(self):
         """Ask the SMTC thread for a fresh pass (used by the 'sys' poll)."""
         self._kick_threadsafe()
+
+    def seek(self, pos_s):
+        """Queue an absolute seek in seconds for the SMTC thread. Never
+        blocks: seek() only stores the request and wakes the worker, which
+        performs the WinRT call on its own event loop."""
+        try:
+            pos = float(pos_s)
+        except (TypeError, ValueError):
+            return False
+        if not (0.0 <= pos <= 86400.0):       # also rejects NaN / infinity
+            return False
+        loop = self.smtc_loop
+        if loop is None or loop.is_closed():
+            return False
+        with self.lock:
+            self._seek_req = pos
+        self._kick_threadsafe()
+        return True
 
     def _kick_threadsafe(self):
         """Wake the SMTC worker from any thread (WinRT event callbacks, the
@@ -1725,10 +2008,14 @@ class _NowPlaying:
         if self._session is not None:
             self._unhook(self._session, "media_properties_changed")
             self._unhook(self._session, "playback_info_changed")
+            self._unhook(self._session, "timeline_properties_changed")
         self._session = s
+        with self.lock:
+            self._seek_req = None        # a queued seek belonged to the old track
         if s is not None:
             self._hook(s, "media_properties_changed")
             self._hook(s, "playback_info_changed")
+            self._hook(s, "timeline_properties_changed")
 
     async def _fetch_art(self, thumb):
         """Thumbnail -> <=96px JPEG data URL, or None. Runs on the SMTC
@@ -1761,6 +2048,16 @@ class _NowPlaying:
             await self._bind_session()
             s = self._session
             if s is not None:
+                with self.lock:
+                    seek_pos = self._seek_req
+                    self._seek_req = None
+                if seek_pos is not None:
+                    try:
+                        change = getattr(s, "try_change_playback_position_async", None)
+                        if callable(change):
+                            await change(int(round(seek_pos * 10_000_000)))
+                    except Exception as exc:
+                        print(f"[!] Now Playing seek failed: {exc!r}")
                 playing = False
                 try:
                     info = s.get_playback_info()
@@ -1796,8 +2093,19 @@ class _NowPlaying:
                 try:
                     get_tl = getattr(s, "get_timeline_properties", None)
                     tl = get_tl() if callable(get_tl) else getattr(s, "timeline_properties", None)
-                    pos_s = int(getattr(tl, "position", 0) or 0) / 1e7
-                    end_s = int(getattr(tl, "end_time", 0) or 0) / 1e7
+                    pos_s = _span_seconds(getattr(tl, "position", 0) if tl is not None else 0)
+                    end_s = _span_seconds(getattr(tl, "end_time", 0) if tl is not None else 0)
+                    # SMTC updates timeline properties on events, not every
+                    # second. Extrapolate from LastUpdatedTime while playing so
+                    # a poll an hour into a track is not stuck at its old spot.
+                    if playing and 0 < end_s <= 86400:
+                        last = getattr(tl, "last_updated_time", None) if tl is not None else None
+                        if isinstance(last, datetime):
+                            if last.tzinfo is None:
+                                last = last.replace(tzinfo=timezone.utc)
+                            age = (datetime.now(timezone.utc) - last).total_seconds()
+                            if 0 < age <= 120:
+                                pos_s += age
                 except Exception:
                     pos_s = end_s = 0.0
                 if 0 < end_s <= 86400:            # a day: some feeds report absurd spans
@@ -1837,6 +2145,62 @@ class _NowPlaying:
 
 MEDIA = _NowPlaying()
 
+# The feature plane. One instance for the whole process: the registry, the
+# dispatcher, the capability grants, the approvals, the audit log, the bus
+# and the private executor all live here.
+FEATURES = FeatureService()
+
+# OpenCode, read-only, as a source of developer activity events. Arming it
+# starts nothing: the worker is created when a connected phone holds the
+# `devactivity` grant, and shut down again when the last one goes away.
+OPENCODE = OpenCodeSource(FEATURES)
+
+# Phone <-> PC file transfer store. Creating it makes no folder and starts
+# no thread; the folder is created on the first upload.
+TRANSFER = TransferStore(downloads_dir())
+
+# Real phone push (Web Push/VAPID). Subscriptions are keyed by device
+# fingerprint; the VAPID key lives in the per-user folder. Sending runs
+# on the service's own thread; creating it starts nothing.
+PUSH = PushService(
+    FEATURES.has_capability,
+    key_path=os.path.join(user_data_dir(), "vapid_private.pem"),
+    subs_path=os.path.join(user_data_dir(), "push_subscriptions.json"),
+)
+
+# PC notification mirroring. Arming it only registers a listener: the
+# optional WinRT listener thread starts when a phone holding `notify`
+# connects and goes away again when the last one leaves. New items also
+# feed the push queue so a subscribed phone is woken up for real.
+NOTIFICATIONS = NotificationService(FEATURES, on_new_item=PUSH.enqueue)
+
+# PC -> phone clipboard watcher. Watches the clipboard sequence number
+# on its own thread and publishes changes to `transfer`-granted phones.
+CLIP_SYNC = ClipboardSyncService(
+    FEATURES, get_clipboard_text,
+    get_image=lambda: get_clipboard_image_png()[0],
+    get_sequence=get_clipboard_sequence,
+)
+
+
+def publish_transfer_ready(info):
+    """Tell transfer-granted phones a file just landed in the shared folder.
+
+    Called by the desktop app's "Send file to phone" button. Carries only
+    the display name and size - the phone still downloads over HTTP.
+    """
+    try:
+        FEATURES.publish(
+            "pc.transfer",
+            {
+                "name": str((info or {}).get("name") or "")[:120],
+                "size": int((info or {}).get("size") or 0),
+            },
+            capability=CAP_TRANSFER,
+        )
+    except Exception:
+        pass
+
 
 # ------------------------------------------------------------------- Gamepad
 B = vg.XUSB_BUTTON if HAS_VGAMEPAD else None
@@ -1863,6 +2227,7 @@ class _PadSlot:
         self.pad = None
         self.ws = None
         self.loop = None
+        self.device_id = None   # fingerprint of the connected phone, if any
         self.last_rumble = 0.0
 
     def ensure(self):
@@ -2568,6 +2933,15 @@ def phone_count():
     return sum(1 for slot in _SLOTS if slot.ws is not None)
 
 
+def connected_device_ids():
+    """The fingerprints of phones currently connected to a pad slot."""
+    ids = []
+    for slot in _SLOTS:
+        if slot.ws is not None and slot.device_id:
+            ids.append(slot.device_id)
+    return ids
+
+
 def is_phone_connected():
     return phone_count() > 0
 
@@ -2606,6 +2980,7 @@ def _acquire_slot(ws, loop):
 def _release_slot(slot):
     slot.ws = None
     slot.loop = None
+    slot.device_id = None
     slot.reset()
 
 
@@ -2677,13 +3052,25 @@ async def ws_handler(request):
     #     token survives while the PC is simply offline.
     fresh_pair = False
     used_token = False
+    reuse_token = None
+    # The bearer token this connection proved itself with. It is never
+    # written to the capability store or the audit log: the feature plane
+    # uses only its fingerprint (see FEATURES.device_id).
+    device_token = None
     client_ip = _client_ip(request)
     blocked = pin_attempt_blocked(client_ip)
     query_pin = str(request.rel_url.query.get("pin") or "")
     query_token = str(request.rel_url.query.get("token") or "")
     if query_pin and not blocked and pin_is_valid(query_pin):
         pin_attempt_ok(client_ip)
-        fresh_pair = True
+        # Re-pairing the same phone with a valid PIN while it still holds
+        # its trusted token must not mint a new identity: the device ID
+        # (the token fingerprint) and its grants stay stable across
+        # reconnects.
+        if query_token and check_device_token(query_token):
+            reuse_token = query_token
+        else:
+            fresh_pair = True
     elif query_pin:
         # Locked out or wrong PIN: one close code for both, so an attacker
         # cannot tell "that PIN is right but throttled" from "wrong PIN".
@@ -2693,6 +3080,7 @@ async def ws_handler(request):
         return ws
     elif query_token and check_device_token(query_token):
         used_token = True
+        device_token = query_token
     else:
         pin = token = None
         try:
@@ -2709,11 +3097,15 @@ async def ws_handler(request):
                 token = str(data.get("token") or "")
         if pin and not blocked and pin_is_valid(pin):
             pin_attempt_ok(client_ip)
-            fresh_pair = True
+            if token and check_device_token(token):
+                reuse_token = token
+            else:
+                fresh_pair = True
         elif token and check_device_token(token):
             # A paired phone reconnects with its token even while this address
             # is locked out for PIN guessing.
             used_token = True
+            device_token = token
         elif pin:
             if not blocked:
                 pin_attempt_failed(client_ip)
@@ -2731,14 +3123,29 @@ async def ws_handler(request):
         # This phone just proved it holds the current PIN: hand it a
         # long-lived device token so it can reconnect from its home screen
         # with zero rescanning, until revoked on the PC.
+        device_token = issue_device_token()
         try:
-            await _send_auth(ws, True, tok=issue_device_token())
+            await _send_auth(ws, True, tok=device_token)
             print("[+] Phone trusted with a permanent device token")
+        except Exception:
+            pass
+    elif reuse_token:
+        # Same phone re-paired with the PIN: keep its old token, and echo it
+        # back so the client clears the PIN and reconnects with the token.
+        device_token = reuse_token
+        try:
+            await _send_auth(ws, True, tok=device_token)
         except Exception:
             pass
     elif used_token:
         # Ack a returning trusted phone so it knows its token still works.
         await _send_auth(ws, True)
+
+    # The feature plane identifies this phone by the fingerprint of its
+    # token, never by the token itself. (The fingerprint ignores
+    # surrounding whitespace, so it matches the one check_device_token
+    # would have used.)
+    feature_device = FEATURES.device_id(device_token) if device_token else None
 
     try:
         slot = _acquire_slot(ws, asyncio.get_running_loop())
@@ -2755,6 +3162,7 @@ async def ws_handler(request):
         print("[!] Connection rejected: all 4 player slots are in use")
         return ws
 
+    slot.device_id = feature_device
     pad = slot.pad
     rem_x = rem_y = 0.0
     rem_wy = rem_wx = 0.0
@@ -2768,6 +3176,9 @@ async def ws_handler(request):
     wd_task = None
     media_q = None        # Now Playing push queue (created after pairing)
     media_pump = None     # task that drains it, so the input loop never sends here
+    feat_q = None         # feature push queue (created after pairing)
+    feat_pump = None      # task that drains it, same reason as media_pump
+    feat_conn = None      # feature-plane connection id (binds approvals)
     last_activity = time.monotonic()
 
     # NOTE: every helper below must be defined BEFORE it is used (the old code
@@ -2835,6 +3246,24 @@ async def ws_handler(request):
                 await ws.send_str(await media_q.get())
 
         media_pump = asyncio.create_task(_media_pump())
+        # The feature plane gets its own queue and its own pump, exactly
+        # like the media bridge: feature frames never interleave with the
+        # request/response traffic the input loop writes, and a phone that
+        # stops reading cannot slow the input loop down. The queue is a
+        # little deeper than the media one because it also carries the
+        # direct answers to feature requests, which a phone is waiting on.
+        feat_q = asyncio.Queue(maxsize=32)
+        # The connection carries the fingerprint of the phone's token, so
+        # a capability-filtered publish can tell which device may see a
+        # given frame. A phone that has no token yet has no device, and
+        # a connection without a device is never given gated content.
+        feat_conn = FEATURES.attach(feat_q, device_id=feature_device)
+
+        async def _feature_pump():
+            while True:
+                await ws.send_str(await feat_q.get())
+
+        feat_pump = asyncio.create_task(_feature_pump())
         async for msg in ws:
             if msg.type != web.WSMsgType.TEXT:
                 continue
@@ -2911,6 +3340,18 @@ async def ws_handler(request):
                             ok, bri = await asyncio.get_running_loop().run_in_executor(None, sys_set_brightness, pct)
                             await ws.send_str(json.dumps({"t": "sysack", "k": "bright", "ok": ok, "bri": bri,
                                                            **({} if ok else {"e": "unavailable"})}))
+                    continue
+
+                if t == "media_seek":
+                    # Now Playing scrub: queue an absolute seek onto the SMTC
+                    # worker thread; MEDIA.seek never blocks the input loop.
+                    if not coop:
+                        try:
+                            seek_s = float(data.get("v"))
+                        except (TypeError, ValueError):
+                            seek_s = None
+                        if seek_s is not None and 0.0 <= seek_s <= 86400.0:
+                            MEDIA.seek(seek_s)
                     continue
 
                 if paused:
@@ -3066,6 +3507,20 @@ async def ws_handler(request):
                         press_key(VK_ESCAPE, False)
                         press_key(VK_ESCAPE, True)
                         press_key(VK_ESCAPE, False)
+                else:
+                    # Feature plane (M2/M2.5). Every known input type has
+                    # had its turn by now, so what is left is either a
+                    # feature frame or a frame nobody understands.
+                    # FEATURES.dispatch never blocks, never raises, and
+                    # runs no handler on this loop: the handler goes to
+                    # the feature executor, and only after the capability
+                    # check, the argument check and the approval check
+                    # have all passed.
+                    await FEATURES.dispatch(
+                        data,
+                        device_id=feature_device,
+                        connection_id=feat_conn,
+                    )
             except Exception as e:  # never let one bad message drop the connection
                 print(f"[!] bad message ignored: {e!r}")
             finally:
@@ -3081,6 +3536,10 @@ async def ws_handler(request):
             MEDIA.detach(media_q)
         if media_pump is not None:
             media_pump.cancel()
+        if feat_conn is not None:
+            FEATURES.detach(feat_conn)
+        if feat_pump is not None:
+            feat_pump.cancel()
         if wd_task is not None and not wd_task.done():
             wd_task.cancel()
         await cancel_macro()
@@ -3283,8 +3742,488 @@ def start_tailscale_dns_watcher(interval=30.0):
     _TS_DNS_THREAD.start()
 
 
+async def _feature_startup(app):
+    """Start the feature plane together with the server.
+
+    The registry is filled a few lines below, but registering starts
+    nothing: the plane costs no threads and no wake-ups until a feature
+    is actually used.
+
+    Two files are opened here, both in the per-user data directory:
+
+      * `capabilities.json` - the owner's per-device grants. It is keyed
+        by the *fingerprint* of a device token, never by the token.
+      * `audit.log` - the append-only record of every feature request.
+
+    The control areas are registered afterwards. Registration only fills
+    the registry: it starts no thread, arms no timer and subscribes to
+    nothing, so a server with no phone attached stays idle.
+    """
+    FEATURES.start(
+        asyncio.get_running_loop(),
+        capability_path=os.path.join(user_data_dir(), "capabilities.json"),
+        audit_path=os.path.join(user_data_dir(), "audit.log"),
+    )
+    register_all(FEATURES)
+    # The OpenCode source is armed here, not started: arming only lets it
+    # hear about a phone that wants its events. No thread and no
+    # connection exist until one does. The notification listener follows
+    # the same rule and stays completely idle until a phone holding
+    # `notify` connects.
+    OPENCODE.start()
+    NOTIFICATIONS.start()
+    PUSH.start()
+    CLIP_SYNC.start()
+
+
+async def _feature_shutdown(app):
+    """Stop the feature plane together with the server.
+
+    Never blocks: a feature that hangs must not keep the server from
+    shutting down.
+    """
+    CLIP_SYNC.stop()
+    PUSH.stop()
+    NOTIFICATIONS.stop()
+    OPENCODE.stop()
+    FEATURES.stop()
+
+
+# --------------------------------------------------------------------------
+# Owner-side capability controls.
+#
+# These are the only functions that may create a grant. They live on the PC
+# side of the product and are called by the desktop app; there is no
+# phone-reachable route to any of them. The phone-facing path can read
+# the grants (to answer "not granted") but cannot change them.
+# --------------------------------------------------------------------------
+
+def paired_device_ids():
+    """The fingerprints of every paired device.
+
+    The paired-phone store is keyed by the raw token. The owner never
+    sees a token and the capability store never holds one, so this
+    returns the same fingerprint the grants are keyed by.
+    """
+    ids = []
+    try:
+        with _TRUSTED_LOCK:
+            devices = _load_trusted_devices()
+        for token in devices:
+            try:
+                ids.append(FEATURES.device_id(token))
+            except Exception:
+                continue
+    except Exception:
+        pass
+    return sorted(set(ids))
+
+
+def feature_capabilities():
+    """The capability ids the owner can grant, with their short labels."""
+    return sorted(
+        (cap, CAPABILITY_LABELS.get(cap, description))
+        for cap, description in CAPABILITIES.items()
+    )
+
+
+def feature_grants(device):
+    """The capabilities one device holds."""
+    try:
+        return sorted(FEATURES.capability_grants(device))
+    except Exception:
+        return []
+
+
+def grant_feature_capability(device, capability):
+    """Grant one capability to one paired device. Owner side only.
+
+    Only a device *fingerprint* is accepted. A caller that passes a raw
+    device token by mistake is refused rather than persisting a bearer
+    credential to the capability store.
+    """
+    if not is_device_id(device):
+        return False
+    try:
+        return FEATURES.grant_capability(device, capability)
+    except Exception:
+        return False
+
+
+def revoke_feature_capability(device, capability):
+    """Withdraw one capability from one paired device. Owner side only."""
+    if not is_device_id(device):
+        return False
+    try:
+        return FEATURES.revoke_capability(device, capability)
+    except Exception:
+        return False
+
+
+def revoke_all_feature_capabilities():
+    """Withdraw every capability from every device. Owner side only.
+
+    Used by "Forget phones": a phone that has been unpaired loses its
+    permissions with it.
+    """
+    revoked = 0
+    try:
+        for device in FEATURES.granted_devices():
+            if FEATURES.revoke_all_capabilities(device):
+                revoked += 1
+    except Exception:
+        pass
+    return revoked
+
+
+# --------------------------------------------------------------------------
+# Phone <-> PC transfer and PC notification HTTP routes.
+#
+# These are deliberately outside the WebSocket input path: streaming a file
+# or reading notifications can never delay a pad / touchpad / gyro frame.
+# Every route authenticates the paired device token from a request header -
+# never a URL - checks Origin/Host, and enforces the owner's capability grant
+# (default-deny). No file name, path, clipboard text, notification text or
+# token is ever logged.
+# --------------------------------------------------------------------------
+
+def _private_json(payload, status=200):
+    return web.json_response(
+        payload,
+        status=status,
+        headers={
+            "Cache-Control": "no-store, max-age=0",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+def _feature_http_token(request):
+    """The device token from X-Zynk-Token or Authorization: Bearer."""
+    token = (request.headers.get("X-Zynk-Token") or "").strip()
+    if not token:
+        auth = (request.headers.get("Authorization") or "").strip()
+        if auth.lower().startswith("bearer "):
+            token = auth[7:].strip()
+    return token
+
+
+async def _authorize_feature_http(request, capability):
+    """(device_id, None) when allowed, else (None, error response)."""
+    if not origin_allowed(request):
+        return None, _private_json({"ok": False, "e": "forbidden"}, status=403)
+    token = _feature_http_token(request)
+    if not token:
+        return None, _private_json({"ok": False, "e": "unauthorized"}, status=401)
+    loop = asyncio.get_running_loop()
+    try:
+        trusted = await loop.run_in_executor(None, check_device_token, token)
+    except Exception:
+        trusted = False
+    if not trusted:
+        return None, _private_json({"ok": False, "e": "unauthorized"}, status=401)
+    try:
+        device = FEATURES.device_id(token)
+        allowed = FEATURES.has_capability(device, capability)
+    except Exception:
+        allowed = False
+    if not allowed:
+        return None, _private_json({"ok": False, "e": "not_granted"}, status=403)
+    return device, None
+
+
+def _download_disposition(name):
+    fallback = name.encode("ascii", "replace").decode("ascii")
+    fallback = "".join(
+        ch if ord(ch) >= 32 and ch not in '"\\\r\n' else "_"
+        for ch in fallback
+    )
+    return (
+        f'attachment; filename="{fallback}"; '
+        f"filename*=UTF-8''{quote(name, safe='')}"
+    )
+
+
+async def _abort_upload(loop, upload):
+    try:
+        await asyncio.shield(loop.run_in_executor(None, upload.abort))
+    except BaseException:
+        pass
+
+
+async def _read_body_limited(request, limit):
+    """Request body up to `limit` bytes, or None when it exceeds that."""
+    chunks = []
+    total = 0
+    async for chunk in request.content.iter_chunked(64 * 1024):
+        total += len(chunk)
+        if total > limit:
+            return None
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
+async def _read_json_limited(request, limit=16384):
+    body = await _read_body_limited(request, limit)
+    if body is None:
+        return None
+    try:
+        data = json.loads(body.decode("utf-8"))
+    except Exception:
+        return None
+    return data if isinstance(data, dict) else None
+
+
+async def transfer_list_handler(request):
+    _device, err = await _authorize_feature_http(request, CAP_TRANSFER)
+    if err is not None:
+        return err
+    loop = asyncio.get_running_loop()
+    try:
+        files = await loop.run_in_executor(None, TRANSFER.list_files)
+    except TransferError:
+        return _private_json({"ok": False, "e": "unavailable"}, status=503)
+    except Exception:
+        return _private_json({"ok": False, "e": "unavailable"}, status=503)
+    return _private_json({
+        "ok": True,
+        "files": files,
+        "maxBytes": TRANSFER.max_bytes,
+    })
+
+
+async def transfer_upload_handler(request):
+    _device, err = await _authorize_feature_http(request, CAP_TRANSFER)
+    if err is not None:
+        return err
+    raw_name = request.headers.get("X-Zynk-Filename")
+    if raw_name:
+        try:
+            name = unquote(raw_name, encoding="utf-8", errors="replace")
+        except Exception:
+            name = raw_name
+    else:
+        name = request.query.get("name", "")
+    if not safe_filename(name):
+        return _private_json({"ok": False, "e": "bad_name"}, status=400)
+    loop = asyncio.get_running_loop()
+    try:
+        upload = await loop.run_in_executor(
+            None, TRANSFER.begin_upload, name
+        )
+    except TransferError as exc:
+        status = 400 if exc.code == "bad_name" else 503
+        return _private_json({"ok": False, "e": exc.code}, status=status)
+    except Exception:
+        return _private_json({"ok": False, "e": "unavailable"}, status=503)
+    try:
+        declared = request.content_length
+        if declared is not None and declared > TRANSFER.max_bytes:
+            raise TransferError("too_large")
+        async for chunk in request.content.iter_chunked(UPLOAD_CHUNK):
+            if not chunk:
+                continue
+            await loop.run_in_executor(None, upload.write, chunk)
+        info = await loop.run_in_executor(None, upload.commit)
+        return _private_json({"ok": True, "file": info}, status=201)
+    except TransferError as exc:
+        await _abort_upload(loop, upload)
+        if exc.code == "too_large":
+            return _private_json({"ok": False, "e": "too_large"}, status=413)
+        if exc.code == "bad_name":
+            return _private_json({"ok": False, "e": "bad_name"}, status=400)
+        return _private_json({"ok": False, "e": "unavailable"}, status=503)
+    except web.HTTPException as exc:
+        await _abort_upload(loop, upload)
+        code = "too_large" if exc.status == 413 else "unavailable"
+        return _private_json({"ok": False, "e": code}, status=exc.status)
+    except asyncio.CancelledError:
+        await _abort_upload(loop, upload)
+        raise
+    except Exception:
+        await _abort_upload(loop, upload)
+        return _private_json({"ok": False, "e": "unavailable"}, status=503)
+
+
+async def transfer_file_handler(request):
+    _device, err = await _authorize_feature_http(request, CAP_TRANSFER)
+    if err is not None:
+        return err
+    name = request.match_info.get("name", "")
+    loop = asyncio.get_running_loop()
+    try:
+        path = await loop.run_in_executor(
+            None, TRANSFER.resolve_download, name
+        )
+    except Exception:
+        path = None
+    if not path:
+        return _private_json({"ok": False, "e": "not_found"}, status=404)
+    return web.FileResponse(path, headers={
+        "Cache-Control": "no-store, max-age=0",
+        "Content-Type": "application/octet-stream",
+        "Content-Disposition": _download_disposition(name),
+        "X-Content-Type-Options": "nosniff",
+    })
+
+
+async def transfer_clipboard_handler(request):
+    _device, err = await _authorize_feature_http(request, CAP_TRANSFER)
+    if err is not None:
+        return err
+    loop = asyncio.get_running_loop()
+    text = await loop.run_in_executor(None, get_clipboard_text)
+    return _private_json({"ok": True, "text": text or ""})
+
+
+async def notifications_get_handler(request):
+    _device, err = await _authorize_feature_http(request, CAP_NOTIFY)
+    if err is not None:
+        return err
+    return _private_json({"ok": True, **NOTIFICATIONS.snapshot()})
+
+
+async def notifications_clear_handler(request):
+    _device, err = await _authorize_feature_http(request, CAP_NOTIFY)
+    if err is not None:
+        return err
+    NOTIFICATIONS.clear()
+    return _private_json({"ok": True, **NOTIFICATIONS.snapshot()})
+
+
+async def notifications_action_handler(request):
+    _device, err = await _authorize_feature_http(request, CAP_NOTIFY)
+    if err is not None:
+        return err
+    data = await _read_json_limited(request)
+    if data is None:
+        return _private_json({"ok": False, "e": "bad_request"}, status=400)
+    nid = data.get("id")
+    action = data.get("action")
+    if not isinstance(nid, str) or not nid or len(nid) > 80 \
+            or action not in ("open", "dismiss"):
+        return _private_json({"ok": False, "e": "bad_request"}, status=400)
+    loop = asyncio.get_running_loop()
+    result = await loop.run_in_executor(None, NOTIFICATIONS.act, nid, action)
+    if result == "ok":
+        return _private_json({"ok": True})
+    if result == "not_found":
+        return _private_json({"ok": False, "e": "not_found"}, status=404)
+    if result == "bad_action":
+        return _private_json({"ok": False, "e": "bad_request"}, status=400)
+    return _private_json({"ok": False, "e": "unavailable"}, status=503)
+
+
+async def transfer_clipboard_post_handler(request):
+    """Phone -> PC clipboard text (auto-sync). Body: {"text": "..."}."""
+    _device, err = await _authorize_feature_http(request, CAP_TRANSFER)
+    if err is not None:
+        return err
+    limit = MAX_CLIPBOARD_CHARS * 4 + 4096
+    data = await _read_json_limited(request, limit=limit)
+    if data is None:
+        declared = request.content_length or 0
+        if declared > limit:
+            return _private_json({"ok": False, "e": "too_large"}, status=413)
+        return _private_json({"ok": False, "e": "bad_request"}, status=400)
+    text = data.get("text")
+    if not isinstance(text, str) or not text:
+        return _private_json({"ok": False, "e": "empty"}, status=400)
+    if len(text) > MAX_CLIPBOARD_CHARS:
+        return _private_json({"ok": False, "e": "too_large"}, status=413)
+    loop = asyncio.get_running_loop()
+    ok = await loop.run_in_executor(None, set_clipboard_text, text)
+    if not ok:
+        return _private_json({"ok": False, "e": "unavailable"}, status=503)
+    return _private_json({"ok": True})
+
+
+async def transfer_clipboard_image_get_handler(request):
+    _device, err = await _authorize_feature_http(request, CAP_TRANSFER)
+    if err is not None:
+        return err
+    loop = asyncio.get_running_loop()
+    png, code = await loop.run_in_executor(None, get_clipboard_image_png)
+    if not png:
+        status = 404 if code == "no_image" else 503
+        return _private_json({"ok": False, "e": code}, status=status)
+    return web.Response(
+        body=png,
+        content_type="image/png",
+        headers={
+            "Cache-Control": "no-store, max-age=0",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+async def transfer_clipboard_image_post_handler(request):
+    """Phone -> PC clipboard image. Body: raw PNG bytes."""
+    _device, err = await _authorize_feature_http(request, CAP_TRANSFER)
+    if err is not None:
+        return err
+    body = await _read_body_limited(request, MAX_CLIPBOARD_IMAGE_BYTES)
+    if body is None:
+        return _private_json({"ok": False, "e": "too_large"}, status=413)
+    if not body:
+        return _private_json({"ok": False, "e": "empty"}, status=400)
+    loop = asyncio.get_running_loop()
+    result = await loop.run_in_executor(
+        None, set_clipboard_image_png, body)
+    if result == "ok":
+        return _private_json({"ok": True})
+    if result == "bad_image":
+        return _private_json({"ok": False, "e": "bad_image"}, status=400)
+    return _private_json({"ok": False, "e": "unavailable"}, status=503)
+
+
+async def push_public_handler(request):
+    _device, err = await _authorize_feature_http(request, CAP_NOTIFY)
+    if err is not None:
+        return err
+    try:
+        key = PUSH.public_key_b64()
+    except Exception:
+        return _private_json({"ok": False, "e": "unavailable"}, status=503)
+    return _private_json({"ok": True, "key": key})
+
+
+async def push_subscribe_handler(request):
+    device, err = await _authorize_feature_http(request, CAP_NOTIFY)
+    if err is not None:
+        return err
+    data = await _read_json_limited(request)
+    if data is None:
+        return _private_json({"ok": False, "e": "bad_request"}, status=400)
+    keys = data.get("keys") if isinstance(data.get("keys"), dict) else {}
+    try:
+        PUSH.subscribe(
+            device,
+            data.get("endpoint"),
+            keys.get("p256dh") or data.get("p256dh"),
+            keys.get("auth") or data.get("auth"),
+        )
+    except (ValueError, TypeError):
+        return _private_json({"ok": False, "e": "bad_subscription"}, status=400)
+    PUSH.start()
+    return _private_json({"ok": True})
+
+
+async def push_unsubscribe_handler(request):
+    device, err = await _authorize_feature_http(request, CAP_NOTIFY)
+    if err is not None:
+        return err
+    data = await _read_json_limited(request)
+    endpoint = (data or {}).get("endpoint")
+    PUSH.unsubscribe(device, endpoint if isinstance(endpoint, str) else None)
+    return _private_json({"ok": True})
+
+
 def make_app():
-    app = web.Application(middlewares=[host_guard])
+    app = web.Application(
+        middlewares=[host_guard],
+        client_max_size=TRANSFER.max_bytes + 1024 * 1024,
+    )
     app.router.add_get("/", index_handler)
     app.router.add_get("/index.html", index_handler)
     app.router.add_get("/manifest.json", manifest_handler)
@@ -3293,9 +4232,24 @@ def make_app():
     app.router.add_get("/qr", qr_page_handler)
     app.router.add_get("/jsqr.min.js", jsqr_handler)
     app.router.add_get("/sw.js", sw_handler)
+    app.router.add_get("/transfer/list", transfer_list_handler)
+    app.router.add_post("/transfer/upload", transfer_upload_handler)
+    app.router.add_get("/transfer/file/{name}", transfer_file_handler)
+    app.router.add_get("/transfer/clipboard", transfer_clipboard_handler)
+    app.router.add_post("/transfer/clipboard", transfer_clipboard_post_handler)
+    app.router.add_get("/transfer/clipboard/image", transfer_clipboard_image_get_handler)
+    app.router.add_post("/transfer/clipboard/image", transfer_clipboard_image_post_handler)
+    app.router.add_get("/notifications", notifications_get_handler)
+    app.router.add_post("/notifications/clear", notifications_clear_handler)
+    app.router.add_post("/notifications/action", notifications_action_handler)
+    app.router.add_get("/push/vapid-public", push_public_handler)
+    app.router.add_post("/push/subscribe", push_subscribe_handler)
+    app.router.add_post("/push/unsubscribe", push_unsubscribe_handler)
     icons = os.path.join(RESOURCE_DIR, "icons")
     if os.path.isdir(icons):
         app.router.add_static("/icons/", icons)
+    app.on_startup.append(_feature_startup)
+    app.on_cleanup.append(_feature_shutdown)
     return app
 
 
@@ -3482,7 +4436,13 @@ async def _tls_swap_watcher(runner, site, bound):
 async def _serve_forever(ssl_ctx, ready, bound_pair):
     global _SERVER_STOP_EVENT
     app = make_app()
-    runner = web.AppRunner(app)
+    # The access log is switched OFF on purpose. aiohttp's access log
+    # writes the whole request line, query string included, and a phone
+    # that reconnects with the legacy `?token=` transport puts its
+    # long-lived bearer credential right there. Nothing in Zynk reads
+    # the access log, so disabling it costs nothing and keeps a device
+    # token out of any log file the owner (or a log shipper) may keep.
+    runner = web.AppRunner(app, access_log=None)
     await runner.setup()
     site = web.TCPSite(runner, "0.0.0.0", PORT, ssl_context=ssl_ctx)
     _SERVER_STOP_EVENT = asyncio.Event()

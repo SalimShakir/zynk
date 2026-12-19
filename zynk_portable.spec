@@ -21,6 +21,29 @@ hiddenimports = [
     "updater",
     "version",
     "qrcode.image.pil",
+    # The feature plane (M2/M2.5) - see zynk.spec for why it is listed
+    # explicitly.
+    "features",
+    "features.registry",
+    "features.capabilities",
+    "features.approvals",
+    "features.audit",
+    "features.bus",
+    "features.errors",
+    "features.results",
+    "features.windows",
+    "features.controls",
+    "features.audio",
+    "features.display",
+    "features.clipboard_sync",
+    "features.push",
+    "features.notifications",
+    "features.transfer",
+    # The activity sources (M5). The OpenCode source is read-only and
+    # only reaches the local service, but a packaged build must be able
+    # to find it.
+    "features.sources",
+    "features.sources.opencode",
     # Per-user Let's Encrypt issuance in server.py (acme + cryptography).
     "acme",
     "acme.challenges",

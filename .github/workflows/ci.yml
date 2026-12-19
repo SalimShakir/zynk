@@ -20,6 +20,13 @@ jobs:
         run: >
           python -m py_compile
           server.py zynk.py zynk_gui.py updater.py version.py
+          features/__init__.py features/bus.py features/errors.py
+          features/registry.py features/capabilities.py
+          features/approvals.py features/audit.py
+          features/results.py features/windows.py features/controls.py
+          features/audio.py features/display.py features/clipboard_sync.py
+          features/push.py features/notifications.py features/transfer.py
+          features/sources/__init__.py features/sources/opencode.py
           make_version_info.py make_update_manifest.py
       - name: Show version
         run: python -c "import version; print(version.__version__)"

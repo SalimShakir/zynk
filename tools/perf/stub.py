@@ -237,7 +237,21 @@ class InputStub:
         return proof
 
 
+_INSTALLED = {}
+
+
 def install(server_module, require_env=True):
+    """Install the input stubs on `server_module`.
+
+    Idempotent: a second call returns the stub that is already live, so two
+    test modules can share one installation instead of stacking a second
+    layer of replacements on top of the first.
+    """
+    key = id(server_module)
+    existing = _INSTALLED.get(key)
+    if existing is not None:
+        return existing
     stub = InputStub().install(server_module, require_env=require_env)
     stub.selftest()
+    _INSTALLED[key] = stub
     return stub

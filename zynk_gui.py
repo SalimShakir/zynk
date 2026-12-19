@@ -11,12 +11,16 @@ import sys
 import threading
 import tkinter as tk
 import webbrowser
-from tkinter import messagebox
+from tkinter import filedialog, messagebox
 
 from PIL import Image, ImageTk
 
 import server
 import updater
+from features import (
+    CAP_AUDIO, CAP_AUTOMATION, CAP_DEVACTIVITY, CAP_DISPLAY,
+    CAP_MONITOR, CAP_NOTIFY, CAP_PC, CAP_TRANSFER,
+)
 from version import __version__
 
 BG = "#07090d"
@@ -163,7 +167,7 @@ class ZynkApp(tk.Tk):
 
         self._build_ui()
         self._refresh_pairing()
-        self._refresh_allowed_hosts()
+        self._refresh_grants()
         self._center_window(420)
         self._poll_status()
         self.after(100, self._drain_events)
@@ -179,6 +183,7 @@ class ZynkApp(tk.Tk):
             # bottom help text) stays fully visible even when fonts grow
             # with Windows DPI scaling (100%-125%+).
             height = self.winfo_reqheight()
+            height = max(height, 720)  # always tall enough for the QR card + all rows
             height = min(height, self.winfo_screenheight() - 80)
         x = max(0, (self.winfo_screenwidth() - width) // 2)
         y = max(0, (self.winfo_screenheight() - height) // 2)
@@ -194,12 +199,34 @@ class ZynkApp(tk.Tk):
             pass
 
     def _build_ui(self):
-        outer = tk.Frame(self, bg=BG)
-        outer.pack(fill="both", expand=True, padx=20, pady=12)
+        # Single container so we can swap the whole screen between "main"
+        # and "settings" with a slide animation instead of an instant flip.
+        self._view = tk.Frame(self, bg=BG)
+        self._view.pack(fill="both", expand=True, padx=20, pady=12)
+        self._animating = False
 
-        # Brand row
-        brand = tk.Frame(outer, bg=BG)
-        brand.pack(fill="x")
+        # Main view: pairing + connection.
+        self._main_frame = tk.Frame(self._view, bg=BG)
+        # Settings view: hostnames + permissions.
+        self._settings_frame = tk.Frame(self._view, bg=BG)
+
+        self._build_main_view()
+        self._build_settings_view()
+
+        # Main starts packed so the window sizes to fit all content.
+        # Settings sits unpacked; during the slide both are temporarily
+        # placed, then the visible one is packed again.
+        self._main_frame.pack(fill="both", expand=True)
+
+    def _build_main_view(self):
+        f = self._main_frame
+
+        # Brand row: brand on left, settings gear icon on right (no background).
+        brand_row = tk.Frame(f, bg=BG)
+        brand_row.pack(fill="x", pady=(0, 8))
+
+        brand = tk.Frame(brand_row, bg=BG)
+        brand.pack(side="left")
         try:
             img = Image.open(_resource("icons", "icon-192.png")).resize((32, 32), Image.LANCZOS)
             self._brand_logo = ImageTk.PhotoImage(img)
@@ -211,9 +238,18 @@ class ZynkApp(tk.Tk):
         tk.Label(titles, text="Zynk", bg=BG, fg=TEXT, font=(FONT, 15, "bold")).pack(anchor="w")
         tk.Label(titles, text="Phone gamepad receiver", bg=BG, fg=MUTED, font=(FONT, 9)).pack(anchor="w")
 
-        # Status pill
-        self.status = tk.Frame(outer, bg=CARD, highlightbackground=BORDER, highlightthickness=1)
-        self.status.pack(fill="x", pady=(10, 8))
+        self.settings_icon = tk.Label(
+            brand_row, text="Settings", bg=BG, fg=MUTED,
+            font=(FONT, 11), cursor="hand2",
+        )
+        self.settings_icon.pack(side="right", padx=(0, 4))
+        self.settings_icon.bind("<Enter>", lambda _e: self.settings_icon.configure(fg=ACCENT))
+        self.settings_icon.bind("<Leave>", lambda _e: self.settings_icon.configure(fg=MUTED))
+        self.settings_icon.bind("<Button-1>", lambda _e: self._show_settings())
+
+        # Status pill: moved up, directly under the brand row.
+        self.status = tk.Frame(f, bg=CARD, highlightbackground=BORDER, highlightthickness=1)
+        self.status.pack(fill="x", pady=(0, 8))
         self.dot = tk.Canvas(self.status, width=10, height=10, bg=CARD, bd=0, highlightthickness=0)
         self.dot.pack(side="left", padx=(12, 6), pady=9)
         self._dot_id = self.dot.create_oval(1, 1, 9, 9, fill=MUTED, outline="")
@@ -226,66 +262,38 @@ class ZynkApp(tk.Tk):
         # page, shown when gamepad support can't start because the driver
         # is missing. Packed (right above the QR card) only when needed.
         if self._msix:
-            self._driver_banner = self._make_driver_banner(outer)
+            self._driver_banner = self._make_driver_banner(f)
 
-        # QR card
-        qr_card = self.qr_card = tk.Frame(outer, bg="#ffffff", bd=0, highlightthickness=0)
-        qr_card.pack(pady=(0, 6))
+        # QR card: white box that the QR code fills as much as possible.
+        qr_card = self.qr_card = tk.Frame(f, bg="#ffffff", bd=0, highlightthickness=0)
+        qr_card.pack(pady=(0, 10))
         self.qr_label = tk.Label(qr_card, bg="#ffffff", bd=0)
-        self.qr_label.pack(padx=8, pady=6)
+        self.qr_label.pack(padx=3, pady=3)
 
         # PIN
-        tk.Label(outer, text="PAIRING PIN", bg=BG, fg=MUTED, font=(FONT, 8, "bold")).pack()
-        self.pin_label = tk.Label(outer, text="", bg=BG, fg=ACCENT, font=(MONO, 26, "bold"))
+        tk.Label(f, text="PAIRING PIN", bg=BG, fg=MUTED, font=(FONT, 8, "bold")).pack()
+        self.pin_label = tk.Label(f, text="", bg=BG, fg=ACCENT, font=(MONO, 26, "bold"))
         self.pin_label.pack(pady=(0, 6))
 
         # Address (click copies the pairing link)
         self.url_label = tk.Label(
-            outer, text="", bg=CARD_2, fg=TEXT, font=(MONO, 10), padx=12, pady=8,
+            f, text="", bg=CARD_2, fg=TEXT, font=(MONO, 10), padx=12, pady=8,
             highlightbackground=BORDER, highlightthickness=1, cursor="hand2",
         )
         self.url_label.pack(fill="x")
         self.url_label.bind("<Button-1>", lambda _e: self.copy_link())
 
         self.fallback_url_label = tk.Label(
-            outer, text="", bg=BG, fg=MUTED, font=(MONO, 8), cursor="hand2",
+            f, text="", bg=BG, fg=MUTED, font=(MONO, 8), cursor="hand2",
         )
         self.fallback_url_label.pack(pady=(5, 0))
         self.fallback_url_label.bind("<Button-1>", lambda _e: self.copy_fallback_link())
 
-        self.remote_label = tk.Label(outer, text="", bg=BG, fg=MUTED, font=(FONT, 8), wraplength=350)
+        self.remote_label = tk.Label(f, text="", bg=BG, fg=MUTED, font=(FONT, 8), wraplength=350)
         self.remote_label.pack(pady=(4, 0))
 
-        # Extra hostnames for remote access. The phone's "remote" mode and
-        # the Tailscale MagicDNS name are real ways to reach this PC, but the
-        # PC cannot guess them: the owner approves a name here and the phone
-        # may then use it. Exact names only - no wildcards.
-        tk.Label(
-            outer, text="ALLOWED HOSTNAMES (remote access)", bg=BG, fg=MUTED,
-            font=(FONT, 8, "bold"),
-        ).pack(pady=(8, 0))
-        self.host_list = tk.Listbox(
-            outer, height=2, bg=CARD_2, fg=TEXT, font=(MONO, 9), relief="flat",
-            highlightthickness=1, highlightbackground=BORDER, activestyle="none",
-            selectbackground=ACCENT_DARK, selectforeground=TEXT,
-        )
-        self.host_list.pack(fill="x")
-        host_row = tk.Frame(outer, bg=BG)
-        host_row.pack(fill="x", pady=(4, 0))
-        self.host_entry = tk.Entry(
-            host_row, bg=CARD_2, fg=TEXT, insertbackground=TEXT, relief="flat",
-            font=(MONO, 9), highlightthickness=1, highlightbackground=BORDER,
-        )
-        self.host_entry.pack(side="left", expand=True, fill="x", ipady=3)
-        self._button(host_row, "Allow", self.allow_host, accent=False).pack(
-            side="left", padx=(6, 0)
-        )
-        self._button(host_row, "Remove", self.forget_host, accent=False).pack(
-            side="left", padx=(6, 0)
-        )
-
         # Actions
-        actions = tk.Frame(outer, bg=BG)
+        actions = tk.Frame(f, bg=BG)
         actions.pack(fill="x", pady=(8, 0))
         self._button(actions, "Copy link", self.copy_link, accent=True).pack(
             side="left", expand=True, fill="x"
@@ -295,7 +303,13 @@ class ZynkApp(tk.Tk):
             side="left", expand=True, fill="x"
         )
 
-        secondary = tk.Frame(outer, bg=BG)
+        # Send a file to the phone. The file is copied into the shared
+        # transfer folder; the phone picks it up from its Files card. The
+        # copy runs on a worker thread so the window never freezes.
+        self._button(actions, "Send file to phone", self.send_file_to_phone,
+                     accent=False).pack(side="left", expand=True, fill="x")
+
+        secondary = tk.Frame(f, bg=BG)
         secondary.pack(fill="x", pady=(6, 0))
         self._button(secondary, "New PIN", self.new_pin, accent=False).pack(
             side="left", expand=True, fill="x"
@@ -310,7 +324,7 @@ class ZynkApp(tk.Tk):
         )
 
         # Version + update row (bottom)
-        footer = tk.Frame(outer, bg=BG)
+        footer = tk.Frame(f, bg=BG)
         footer.pack(side="bottom", fill="x", pady=(8, 0))
         tk.Label(
             footer, text=f"v{__version__}", bg=BG, fg=MUTED, font=(FONT, 8)
@@ -341,13 +355,511 @@ class ZynkApp(tk.Tk):
             self.update_label.bind("<Button-1>", lambda _e: self._on_update_click())
 
         tk.Label(
-            outer,
+            f,
             text="Phone and PC must be on the same Wi-Fi.\nPair once - the phone's home-screen app reconnects by itself.",
             bg=BG, fg=MUTED, font=(FONT, 8), justify="center",
         ).pack(side="bottom", pady=(8, 0))
 
         if self._driver_banner is not None and not _vigem_driver_installed():
             self._show_driver_banner()
+
+    # Plain-language descriptions for each capability, shown in settings.
+    CAP_DESCRIPTIONS = {
+        CAP_TRANSFER: "Send and receive files between this PC and your phone.",
+        CAP_NOTIFY: "Show phone alerts from this PC (toasts, reminders, etc.).",
+        CAP_AUDIO: "Change volume and audio apps on this PC.",
+        CAP_PC: "See open windows and running apps on this PC.",
+        CAP_DISPLAY: "Change screen brightness on this PC.",
+        CAP_MONITOR: "See CPU, RAM, disk and network usage on this PC.",
+        CAP_AUTOMATION: "Create and edit automation rules on this PC.",
+        CAP_DEVACTIVITY: "See coding project activity from this PC.",
+    }
+
+    def _build_settings_view(self):
+        """Settings screen: remote access + paired device permissions.
+
+        Scrollable canvas so long device lists never run off the bottom.
+        Smaller headings so nothing gets cut off horizontally.
+        Cards, inline toggles and truncated IDs — nothing clipped or
+        cramped, no raw debug output.
+        """
+        f = self._settings_frame = tk.Frame(self._view, bg=BG)
+
+        # Scrollable canvas wrapper.
+        self._settings_canvas = tk.Canvas(
+            f, bg=BG, highlightthickness=0, bd=0,
+        )
+        self._settings_scroll = tk.Scrollbar(
+            f, orient="vertical", command=self._settings_canvas.yview,
+            bg=CARD_2, troughcolor=BG, width=10,
+        )
+        self._settings_inner = tk.Frame(self._settings_canvas, bg=BG)
+        self._settings_inner.bind(
+            "<Configure>",
+            lambda _e: self._settings_canvas.configure(
+                scrollregion=self._settings_canvas.bbox("all")
+            ),
+        )
+        self._settings_canvas.create_window(
+            (0, 0), window=self._settings_inner, anchor="nw",
+            tags="inner",
+        )
+        self._settings_canvas.configure(yscrollcommand=self._settings_scroll.set)
+
+        # Keep the inner frame width matching the canvas so nothing
+        # scrolls horizontally (only vertical scrolling is needed).
+        def _fit_inner_width(_e):
+            canvas_w = self._settings_canvas.winfo_width()
+            if canvas_w > 1:
+                self._settings_canvas.itemconfig(
+                    "inner", width=canvas_w
+                )
+        self._settings_canvas.bind("<Configure>", _fit_inner_width)
+
+        self._settings_canvas.pack(side="left", fill="both", expand=True)
+        self._settings_scroll.pack(side="right", fill="y")
+
+        # Header bar with back button.
+        head = tk.Frame(self._settings_inner, bg=BG)
+        head.pack(fill="x", pady=(0, 14))
+        back = tk.Label(
+            head, text="← Back", bg=BG, fg=ACCENT,
+            font=(FONT, 12), cursor="hand2",
+        )
+        back.pack(side="left")
+        back.bind("<Button-1>", lambda _e: self._show_main())
+        tk.Label(head, text="Settings", bg=BG, fg=TEXT,
+                 font=(FONT, 14, "bold")).pack(side="left", padx=(14, 0))
+
+        # ===== Remote access =====
+        card = tk.Frame(self._settings_inner, bg=CARD,
+                        highlightbackground=BORDER, highlightthickness=1)
+        card.pack(fill="x", pady=(0, 16))
+        inner = tk.Frame(card, bg=CARD)
+        inner.pack(fill="x", padx=16, pady=14)
+
+        row = tk.Frame(inner, bg=CARD)
+        row.pack(fill="x", pady=(0, 12))
+        self.remote_toggle_var = tk.BooleanVar(value=False)
+        self.remote_toggle = tk.Checkbutton(
+            row, text="Enable remote access", variable=self.remote_toggle_var,
+            bg=CARD, fg=TEXT, selectcolor=CARD_2, activebackground=CARD,
+            activeforeground=TEXT, font=(FONT, 11, "bold"),
+            command=self._toggle_remote_access,
+        )
+        self.remote_toggle.pack(side="left")
+
+        tk.Label(
+            inner, text="Approved addresses your phone can use to reach this PC "
+                        "when you're away from home Wi-Fi.",
+            bg=CARD, fg=MUTED, font=(FONT, 8), justify="left",
+            wraplength=330,
+        ).pack(anchor="w", pady=(0, 10))
+
+        self.remote_hosts_inner = tk.Frame(inner, bg=CARD)
+        self.remote_hosts_inner.pack(fill="x", pady=(0, 10))
+
+        host_row = tk.Frame(inner, bg=CARD)
+        host_row.pack(fill="x")
+        self.host_entry = tk.Entry(
+            host_row, bg=CARD_2, fg=TEXT, insertbackground=TEXT, relief="flat",
+            font=(MONO, 9), highlightthickness=1, highlightbackground=BORDER,
+        )
+        self.host_entry.pack(side="left", expand=True, fill="x", ipady=4)
+        self.host_entry.bind("<Return>", lambda _e: self.allow_host())
+        self._button(host_row, "Add", self.allow_host, accent=False).pack(
+            side="left", padx=(8, 0)
+        )
+
+        # ===== Paired devices =====
+        tk.Label(
+            self._settings_inner, text="Paired phones & permissions",
+            bg=BG, fg=TEXT, font=(FONT, 14, "bold"),
+        ).pack(anchor="w", pady=(0, 8))
+        tk.Label(
+            self._settings_inner,
+            text="Each phone below can do different things on this PC. "
+                 "Turn a permission on or off for any phone.",
+            bg=BG, fg=MUTED, font=(FONT, 8), justify="left",
+            wraplength=330,
+        ).pack(anchor="w", pady=(0, 14))
+
+        self.devices_inner = tk.Frame(self._settings_inner, bg=BG)
+        self.devices_inner.pack(fill="x")
+
+    def _refresh_remote_hosts(self):
+        """Refresh the approved hostnames list with inline remove buttons."""
+        for widget in self.remote_hosts_inner.winfo_children():
+            widget.destroy()
+        try:
+            hosts = server.load_allowed_hosts()
+        except Exception:
+            hosts = []
+        if not hosts:
+            empty = tk.Label(
+                self.remote_hosts_inner, text="No addresses approved yet.",
+                bg=CARD, fg=MUTED, font=(FONT, 8, "italic"),
+            )
+            empty.pack(anchor="w", pady=(2, 0))
+            return
+        for host in hosts:
+            row = tk.Frame(self.remote_hosts_inner, bg=CARD_2)
+            row.pack(fill="x", pady=(0, 4))
+            chip = tk.Label(
+                row, text=host, bg=CARD_2, fg=TEXT, font=(MONO, 9),
+                anchor="w", wraplength=240,
+            )
+            chip.pack(side="left", fill="x", expand=True, padx=(8, 0), pady=4)
+            remove = tk.Label(
+                row, text="×", bg=CARD_2, fg=MUTED, font=(FONT, 12, "bold"),
+                cursor="hand2",
+            )
+            remove.pack(side="right", padx=(0, 8), pady=4)
+            remove.bind("<Button-1>", lambda _e, h=host: self.forget_host_by_name(h))
+        self._after_idle_scroll_top()
+
+    def _refresh_devices(self):
+        """Rebuild device permission cards for connected phones only."""
+        for widget in self.devices_inner.winfo_children():
+            widget.destroy()
+        try:
+            connected = server.connected_device_ids()
+        except Exception:
+            connected = []
+        try:
+            capabilities = server.feature_capabilities()
+        except Exception:
+            capabilities = []
+
+        if not connected:
+            empty = tk.Label(
+                self.devices_inner, text="No phones connected right now. "
+                                         "Pair a phone to manage its permissions.",
+                bg=BG, fg=MUTED, font=(FONT, 9, "italic"),
+            )
+            empty.pack(anchor="w", pady=(2, 0))
+            return
+
+        # Build a map of device -> friendly index (based on connected order)
+        for i, device in enumerate(connected, 1):
+            self._build_device_card(device, i, capabilities)
+        self._after_idle_scroll_top()
+
+    def _after_idle_scroll_top(self):
+        """Scroll settings back to top after content changes."""
+        self.after_idle(lambda: self._settings_canvas.yview_moveto(0))
+
+    def _build_device_card(self, device, index, capabilities):
+        """One card per paired phone with permission toggles and inline remove."""
+        short = device[-8:] if len(device) > 8 else device
+        held = set()
+        try:
+            held = set(server.feature_grants(device))
+        except Exception:
+            held = set()
+
+        card = tk.Frame(self.devices_inner, bg=CARD,
+                        highlightbackground=BORDER, highlightthickness=1)
+        card.pack(fill="x", pady=(0, 10))
+
+        inner = tk.Frame(card, bg=CARD)
+        inner.pack(fill="x", padx=14, pady=12)
+
+        # Header row: nickname + short ID + copy button
+        header = tk.Frame(inner, bg=CARD)
+        header.pack(fill="x", pady=(0, 8))
+
+        name_label = tk.Label(
+            header, text=f"Phone {index}", bg=CARD, fg=TEXT,
+            font=(FONT, 11, "bold"),
+        )
+        name_label.pack(side="left")
+
+        id_label = tk.Label(
+            header, text=f"· {short}", bg=CARD, fg=MUTED,
+            font=(MONO, 9),
+        )
+        id_label.pack(side="left", padx=(6, 0))
+
+        copy_btn = tk.Label(
+            header, text="📋", bg=CARD, fg=MUTED, font=(FONT, 10),
+            cursor="hand2",
+        )
+        copy_btn.pack(side="right", padx=(4, 0))
+        copy_btn.bind("<Button-1>", lambda _e, d=device: self._copy_device_id(d))
+
+        # Permissions: toggle switches, two columns
+        gated_caps = [(cap, label) for cap, label in capabilities
+                      if cap not in (CAP_AUDIO, CAP_DISPLAY)]
+        head_row = tk.Frame(inner, bg=CARD)
+        head_row.pack(fill="x", pady=(8, 6))
+        tk.Label(
+            head_row, text="Permissions", bg=CARD, fg=MUTED,
+            font=(FONT, 8, "bold"),
+        ).pack(side="left")
+        gated_ids = [cap for cap, _ in gated_caps]
+        all_on = bool(gated_ids) and all(cap in held for cap in gated_ids)
+        enable_all = tk.Label(
+            head_row, text="Disable all" if all_on else "Enable all",
+            bg=CARD, fg=RED if all_on else ACCENT,
+            font=(FONT, 8, "bold"), cursor="hand2",
+        )
+        enable_all.pack(side="right")
+        enable_all.bind(
+            "<Button-1>",
+            lambda _e, d=device, caps=gated_ids:
+                self._toggle_all_permissions(d, caps),
+        )
+        self._device_perm_buttons = getattr(
+            self, '_device_perm_buttons', {}
+        )
+        self._device_perm_buttons[device] = (enable_all, gated_ids)
+
+        perms_inner = tk.Frame(inner, bg=CARD)
+        perms_inner.pack(fill="x")
+
+        self._device_toggles = getattr(self, '_device_toggles', {})
+        self._device_toggles[device] = {}
+
+        max_cols = 2
+        r = 0
+        c = 0
+        # Audio volume and brightness work by default — they are not gated
+        # behind a permission grant, so they are not shown as toggles here.
+        for cap, label in gated_caps:
+            desc = self.CAP_DESCRIPTIONS.get(cap, "")
+            enabled = cap in held
+
+            var = tk.BooleanVar(value=enabled)
+            cb = tk.Checkbutton(
+                perms_inner, text=label, variable=var,
+                bg=CARD, fg=TEXT if enabled else MUTED,
+                selectcolor=CARD_2, activebackground=CARD,
+                activeforeground=TEXT, font=(FONT, 9),
+                command=lambda c=cap, d=device, v=var: self._toggle_device_permission(d, c, v),
+            )
+            cb.grid(row=r, column=c, sticky="w", padx=(0, 12), pady=2)
+
+            desc_label = tk.Label(
+                perms_inner, text=desc, bg=CARD, fg=MUTED,
+                font=(FONT, 7), justify="left",
+                wraplength=150,
+            )
+            desc_label.grid(row=r, column=c, sticky="w", padx=(22, 0),
+                            pady=(10, 2))
+
+            self._device_toggles[device][cap] = (var, cb)
+
+            c += 1
+            if c >= max_cols:
+                c = 0
+                r += 1
+
+        # Remove this phone
+        revoke = tk.Label(
+            inner, text="Remove this phone", bg=CARD, fg=RED,
+            font=(FONT, 8), cursor="hand2",
+        )
+        revoke.pack(anchor="e", pady=(10, 0))
+        revoke.bind("<Button-1>", lambda _e, d=device: self._forget_device(d))
+
+    def _device_all_enabled(self, device, caps):
+        """True when every gated permission is currently granted."""
+        if not caps:
+            return False
+        try:
+            held = set(server.feature_grants(device))
+        except Exception:
+            held = set()
+        return all(cap in held for cap in caps)
+
+    def _update_enable_all_button(self, device):
+        """Flip the per-device Enable/Disable all label to match grants."""
+        entry = getattr(self, '_device_perm_buttons', {}).get(device)
+        if not entry:
+            return
+        button, caps = entry
+        all_on = self._device_all_enabled(device, caps)
+        try:
+            button.configure(
+                text="Disable all" if all_on else "Enable all",
+                fg=RED if all_on else ACCENT,
+            )
+        except Exception:
+            pass
+
+    def _toggle_all_permissions(self, device, caps):
+        """Enable every gated permission, or disable them all if already on."""
+        disabling = self._device_all_enabled(device, caps)
+        all_ok = True
+        for cap in caps:
+            try:
+                if disabling:
+                    server.revoke_feature_capability(device, cap)
+                elif not server.grant_feature_capability(device, cap):
+                    all_ok = False
+            except Exception:
+                all_ok = False
+        toggles = getattr(self, '_device_toggles', {}).get(device, {})
+        for cap in caps:
+            if cap not in toggles:
+                continue
+            var, cb = toggles[cap]
+            var.set(not disabling)
+            cb.configure(fg=MUTED if disabling else TEXT)
+        self._update_enable_all_button(device)
+        if disabling:
+            msg, fg = "All permissions disabled", ACCENT
+        elif all_ok:
+            msg, fg = "All permissions enabled", ACCENT
+        else:
+            msg, fg = "Some permissions could not be enabled", RED
+        self.status_label.configure(text=msg, fg=fg)
+        self.after(2000, self._reset_status)
+
+    def _toggle_device_permission(self, device, cap, var):
+        """Enable or disable one permission for one device."""
+        enabled = var.get()
+        try:
+            if enabled:
+                server.grant_feature_capability(device, cap)
+            else:
+                server.revoke_feature_capability(device, cap)
+        except Exception:
+            var.set(not enabled)
+            return
+        if device in self._device_toggles and cap in self._device_toggles[device]:
+            _, cb = self._device_toggles[device][cap]
+            cb.configure(fg=TEXT if enabled else MUTED)
+        self._update_enable_all_button(device)
+        self.status_label.configure(text="Permissions updated", fg=ACCENT)
+        self.after(2000, self._reset_status)
+
+    def _copy_device_id(self, device):
+        try:
+            self.clipboard_clear()
+            self.clipboard_append(device)
+            self.status_label.configure(text="Device ID copied", fg=ACCENT)
+            self.after(1800, self._reset_status)
+        except Exception:
+            pass
+
+    def _forget_device(self, device):
+        try:
+            capabilities = server.feature_capabilities()
+            for cap, _ in capabilities:
+                try:
+                    server.revoke_feature_capability(device, cap)
+                except Exception:
+                    pass
+        except Exception:
+            pass
+        self._refresh_devices()
+        self.status_label.configure(text="Phone removed", fg=ACCENT)
+        self.after(2000, self._reset_status)
+
+    def _toggle_remote_access(self):
+        enabled = self.remote_toggle_var.get()
+        self.status_label.configure(
+            text=f"Remote access {'enabled' if enabled else 'disabled'}",
+            fg=ACCENT,
+        )
+        self.after(2000, self._reset_status)
+
+    def allow_host(self):
+        """Approve one hostname so the phone can reach this PC by that name."""
+        name = self.host_entry.get().strip()
+        if not name:
+            return
+        try:
+            stored = server.add_allowed_host(name)
+        except ValueError:
+            self.status_label.configure(text=f"Not a valid hostname: {name}", fg=RED)
+            self.after(1800, self._reset_status)
+            return
+        try:
+            self.host_entry.delete(0, "end")
+        except Exception:
+            pass
+        self._refresh_remote_hosts()
+        self.status_label.configure(text=f"Allowed {stored}", fg=ACCENT)
+        self.after(1800, self._reset_status)
+
+    def forget_host_by_name(self, host):
+        try:
+            server.remove_allowed_host(host)
+        except Exception:
+            pass
+        self._refresh_remote_hosts()
+        self.status_label.configure(text=f"Removed {host}", fg=ACCENT)
+        self.after(2000, self._reset_status)
+
+    def _refresh_grants(self):
+        """Refresh both remote hosts and device permission cards."""
+        self._refresh_remote_hosts()
+        self._refresh_devices()
+
+    def _slide(self, from_frame, to_frame, to_settings):
+        """Slide `from_frame` out and `to_frame` in smoothly.
+
+        The visible frame is packed; during animation both frames are
+        placed and animated, then the incoming frame is packed again.
+        No pack_forget flash after the animation completes.
+        """
+        if self._animating:
+            return
+        self._animating = True
+
+        view_w = self._view.winfo_width() or 420
+        steps = 10
+        step_delay = 14  # ~140 ms total
+
+        if to_settings:
+            from_start, from_end = 0, -view_w
+            to_start, to_end = view_w, 0
+        else:
+            from_start, from_end = 0, view_w
+            to_start, to_end = -view_w, 0
+
+        # Place both frames for the animation.
+        from_frame.pack_forget()
+        from_frame.place(x=from_start, y=0, relwidth=1, relheight=1)
+        to_frame.place(x=to_start, y=0, relwidth=1, relheight=1)
+        to_frame.lift()
+
+        def step(i):
+            if i > steps:
+                from_frame.place_forget()
+                to_frame.place_forget()
+                to_frame.pack(fill="both", expand=True)
+                self._animating = False
+                return
+            t = i / steps
+            t = 1 - (1 - t) ** 2  # ease-out
+            from_frame.place(
+                x=int(from_start + (from_end - from_start) * t), y=0,
+                relwidth=1, relheight=1,
+            )
+            to_frame.place(
+                x=int(to_start + (to_end - to_start) * t), y=0,
+                relwidth=1, relheight=1,
+            )
+            self.after(step_delay, lambda: step(i + 1))
+
+        step(0)
+
+    def _show_main(self):
+        """Show the main pairing screen with a slide back."""
+        self._slide(self._settings_frame, self._main_frame, to_settings=False)
+        self.settings_icon.configure(fg=MUTED)
+
+    def _show_settings(self):
+        """Show the settings screen (hostnames + permissions) with a slide."""
+        if self._animating:
+            return
+        self._refresh_grants()
+        self._slide(self._main_frame, self._settings_frame, to_settings=True)
+        self.settings_icon.configure(fg=ACCENT)
 
     def _button(self, parent, text, command, accent=False):
         bg = ACCENT if accent else CARD
@@ -487,7 +999,7 @@ class ZynkApp(tk.Tk):
 
         try:
             img = Image.open(self.info["qr_path"]).convert("RGB")
-            img = img.resize((180, 180), Image.LANCZOS)
+            img = img.resize((260, 260), Image.LANCZOS)
             self._qr_photo = ImageTk.PhotoImage(img)
             self.qr_label.configure(image=self._qr_photo)
         except Exception as exc:
@@ -587,6 +1099,37 @@ class ZynkApp(tk.Tk):
     def copy_pin(self):
         self._copy(self.pin, "PIN copied")
 
+    def send_file_to_phone(self):
+        """Pick a file and put it in the phone's shared folder."""
+        try:
+            path = filedialog.askopenfilename(
+                parent=self,
+                title="Send file to phone",
+            )
+        except Exception:
+            return
+        if not path:
+            return
+        name = os.path.basename(path)
+
+        def worker():
+            try:
+                with open(path, "rb") as fh:
+                    info = server.TRANSFER.save_bytes(name, fh.read())
+            except Exception as exc:
+                self._post(lambda: self.status_label.configure(
+                    text="Could not send that file", fg=RED))
+                return
+            try:
+                server.publish_transfer_ready(info)
+            except Exception:
+                pass
+            self._post(lambda: self.status_label.configure(
+                text=f"Ready for the phone: {info.get('name', name)}", fg=ACCENT))
+            self._post(lambda: self.after(2400, self._reset_status))
+
+        threading.Thread(target=worker, daemon=True, name="zynk-send-file").start()
+
     def _copy(self, value, message):
         try:
             self.clipboard_clear()
@@ -621,63 +1164,19 @@ class ZynkApp(tk.Tk):
     def forget_phones(self):
         """Revoke every trusted phone; they fall back to the PIN / QR screen."""
         server.revoke_trusted_devices()
+        # A forgotten phone's permissions go with it. (They would also
+        # stop working on their own, because re-pairing mints a new
+        # token and therefore a new fingerprint - but leaving dead grants
+        # behind in the store would be untidy and confusing.)
+        try:
+            server.revoke_all_feature_capabilities()
+        except Exception:
+            pass
         self.pin = server.pairing_pin()  # revocation retires the old PIN too
         self.info = server.build_pairing(self.pin)
         self._refresh_pairing()
+        self._refresh_grants()
         self.status_label.configure(text="Trusted phones forgotten", fg=ACCENT)
-        self.after(1800, self._reset_status)
-
-    # ------------------------------------------------- approved hostnames
-    def _refresh_allowed_hosts(self):
-        """Show the hostnames the owner approved for remote access."""
-        try:
-            self.host_list.delete(0, "end")
-            for host in sorted(server.load_allowed_hosts()):
-                self.host_list.insert("end", host)
-        except Exception:
-            pass
-
-    def allow_host(self):
-        """Approve one hostname so the phone can reach this PC by that name."""
-        name = self.host_entry.get().strip()
-        if not name:
-            return
-        try:
-            stored = server.add_allowed_host(name)
-        except ValueError:
-            self.status_label.configure(text=f"Not a valid hostname: {name}", fg=RED)
-            self.after(1800, self._reset_status)
-            return
-        try:
-            self.host_entry.delete(0, "end")
-        except Exception:
-            pass
-        self._refresh_allowed_hosts()
-        self.status_label.configure(text=f"Allowed {stored}", fg=ACCENT)
-        self.after(1800, self._reset_status)
-
-    def forget_host(self):
-        """Withdraw an approved hostname (the selected one, or the typed one)."""
-        name = ""
-        try:
-            selection = self.host_list.curselection()
-            if selection:
-                name = self.host_list.get(selection[0])
-        except Exception:
-            name = ""
-        if not name:
-            name = self.host_entry.get().strip()
-        if not name:
-            return
-        if server.remove_allowed_host(name):
-            self.status_label.configure(text=f"Removed {name}", fg=ACCENT)
-        else:
-            self.status_label.configure(text=f"Not allowed: {name}", fg=RED)
-        try:
-            self.host_entry.delete(0, "end")
-        except Exception:
-            pass
-        self._refresh_allowed_hosts()
         self.after(1800, self._reset_status)
 
     def quit_app(self):

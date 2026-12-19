@@ -38,7 +38,7 @@ button{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:poin
     radial-gradient(50% 45% at 100% 0%,rgba(99,102,241,.16),transparent 70%),
     radial-gradient(rgba(255,255,255,.075) 1px,transparent 1.4px) 0 0/22px 22px,
     var(--bg)}
-#stage{position:absolute;left:calc(var(--sal) + 10px);right:calc(var(--sar) + 10px);top:calc(var(--sat) + 10px);bottom:calc(var(--sab) + 10px)}
+#stage{position:absolute;left:calc(var(--sal) + 10px);right:calc(var(--sar) + 10px);top:calc(var(--sat) + 10px);bottom:0}
 body.editing #stage{background:
   linear-gradient(rgba(255,255,255,.05) 1px,transparent 1px) 0 0/10% 10%,
   linear-gradient(90deg,rgba(255,255,255,.05) 1px,transparent 1px) 0 0/10% 10%}
@@ -158,7 +158,7 @@ body.editing .slide.sel{outline:2px solid var(--accent);outline-offset:6px}
 body[data-mode=desk] #desk{display:flex}
 #deskPad{position:relative;flex:1 1 0;min-height:120px}
 #deskPad.padsurf{position:relative;top:auto;left:auto;right:auto;bottom:auto}
-.desk-side{display:flex;flex-direction:column;gap:8px;min-height:0;min-width:0}
+.desk-side{display:flex;flex-direction:column;gap:8px;min-height:0;min-width:0;padding-bottom:var(--sab)}
 .desk-tabs{display:flex;gap:8px;align-items:center;min-width:0;padding:0 2px}
 .desk-tabs .seg{flex:1 1 0;min-width:0;overflow:hidden}
 .desk-tabs .seg button{flex:1 1 0;min-width:0;padding:0 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -216,6 +216,11 @@ body[data-mode=drive]:not(.editing) #driveHud.show{display:block}
   border:1px solid var(--stroke);border-radius:28px;box-shadow:0 30px 80px rgba(0,0,0,.6);
   visibility:hidden;opacity:0;transition:transform .32s cubic-bezier(.2,.9,.2,1),opacity .22s,visibility 0s .32s}
 .sheet.open{visibility:visible;opacity:1;transition:transform .32s cubic-bezier(.2,.9,.2,1),opacity .22s,visibility 0s}
+/* JS-driven sheet motion: translate (not transform) so panels that rest on a
+   CSS transform (e.g. translateY(-50%)) keep their resting position. */
+.sheet--animating{transition:opacity .2s linear !important}
+.sheet--dragging{transition:none !important}
+.sheet-h{touch-action:none;-webkit-user-select:none;user-select:none}
 .sheet-h{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:16px 18px 8px}
 .sheet-h h2{margin:0;font-size:19px;font-weight:800;letter-spacing:.2px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sheet-h .ibtn{background:rgba(255,255,255,.08);flex:none}
@@ -342,16 +347,66 @@ body.macro-rec #macroRecBar{display:flex}
 .chip.pri{background:var(--accent);color:var(--accent-ink)}
 @media (orientation:portrait){#editBar .t{display:none}}
 
-/* typing sheet */
+/* typing sheet — Google-style pill: search / slash (YouTube) / paste */
 #kb{left:8px;right:8px;top:calc(var(--sat) + 52px);transform:translateY(-30px);padding:14px;gap:10px;border-radius:24px}
 body.kb-open #scrim{display:none}
 #kb .cap{font-size:12px;color:var(--muted);display:flex;justify-content:space-between;align-items:center}
 #kb .cap b{color:var(--text)}
+#kb .kb-pill{display:flex;align-items:center;gap:6px;min-height:48px;padding:5px 6px 5px 8px;
+  border-radius:26px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.12);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.10),0 10px 26px rgba(0,0,0,.22);
+  transition:border-color .15s,box-shadow .15s}
+#kb .kb-pill:focus-within{border-color:rgba(52,211,153,.55);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.12),0 0 0 3px var(--accent-a),0 10px 26px rgba(0,0,0,.22)}
+#kb .kb-input{flex:1;min-width:0;height:36px;min-height:36px;max-height:128px;padding:7px 4px;
+  border:0;border-radius:0;background:none;box-shadow:none;resize:none;overflow-y:auto;
+  color:var(--text);font-family:inherit;font-size:16px;line-height:22px;-webkit-appearance:none;appearance:none}
+#kb .kb-input::placeholder{color:var(--muted)}
+#kb .kb-input:focus{outline:none}
+#kb .kb-act{flex:none;width:38px;height:38px;min-width:38px;border:0;border-radius:50%;display:grid;place-items:center;
+  background:rgba(255,255,255,.07);color:var(--text);font-size:19px;font-weight:700;line-height:1;
+  transition:background .12s,transform .08s}
+#kb .kb-act:active{background:rgba(255,255,255,.18);transform:scale(.94)}
+#kb .kb-search{background:var(--accent);color:var(--accent-ink);box-shadow:inset 0 1px 0 rgba(255,255,255,.35)}
+#kb .kb-search:active{background:var(--accent)}
+#kb .kb-search .ic{width:19px;height:19px}
+#kb .kb-act .ic{width:17px;height:17px}
+#kb .kb-hint{font-size:11.5px;line-height:1.35;color:var(--muted);padding:0 4px}
+#kb .kb-hint b{color:var(--text)}
 #kb .quick{display:flex;gap:6px;flex-wrap:wrap}
 #kb .quick button{flex:1 1 0;min-width:46px;height:38px;border-radius:12px;background:rgba(255,255,255,.08);font-size:13px;font-weight:700}
 #kb .quick button:active,#kb .quick button.down{background:var(--accent-a)}
-#kb textarea.txt{height:auto;min-height:64px;max-height:34vh;resize:none;line-height:1.35;overflow-y:auto;font-size:16px}
 @media (orientation:landscape){#kb{left:calc(var(--sal) + 8px);right:calc(var(--sar) + 8px)}}
+
+/* compact quick-search pill over the touchpad (Pad + Desk) */
+#qpill{position:fixed;z-index:35;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:4px;
+  width:min(400px,calc(100vw - 28px));height:42px;padding:3px 5px 3px 4px;border-radius:999px;pointer-events:auto;
+  background:rgba(16,20,29,.78);border:1px solid rgba(255,255,255,.14);
+  -webkit-backdrop-filter:blur(18px) saturate(150%);backdrop-filter:blur(18px) saturate(150%);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.10),0 8px 22px rgba(0,0,0,.36);
+  transition:border-color .15s,box-shadow .15s}
+body:not([data-mode=pad]):not([data-mode=desk]) #qpill,
+body.kb-open #qpill,body.coop #qpill,body.editing #qpill,body.macro-rec #qpill,
+#qpill[data-pos=off],#qpill[data-pos=none]{display:none}
+#qpill:focus-within{border-color:rgba(52,211,153,.55);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.12),0 0 0 3px var(--accent-a),0 8px 22px rgba(0,0,0,.36)}
+#qpill[data-pos=top]{top:calc(var(--sat) + var(--hud-h) + 10px);bottom:auto}
+#qpill[data-pos=bottom]{bottom:calc(var(--iy) + 10px);top:auto}
+#deskPad #qpill{position:absolute;z-index:5;width:min(420px,calc(100% - 20px))}
+#deskPad #qpill[data-pos=top]{top:10px;bottom:auto}
+#deskPad #qpill[data-pos=bottom]{bottom:10px;top:auto}
+#qpill .q-input{flex:1;min-width:0;height:34px;padding:0 4px;border:0;border-radius:0;background:none;box-shadow:none;
+  color:var(--text);font-family:inherit;font-size:16px;line-height:34px;touch-action:pan-x;-webkit-appearance:none;appearance:none}
+#qpill .q-input::placeholder{color:var(--muted);font-size:13px}
+#qpill .q-input:focus{outline:none}
+#qpill .q-act{flex:none;width:34px;height:34px;min-width:34px;border:0;border-radius:50%;display:grid;place-items:center;
+  background:rgba(255,255,255,.07);color:var(--text);font-size:18px;font-weight:700;line-height:1;touch-action:none;
+  transition:background .12s,transform .08s}
+#qpill .q-act:active{background:rgba(255,255,255,.18);transform:scale(.94)}
+#qpill .q-search{background:var(--accent);color:var(--accent-ink);box-shadow:inset 0 1px 0 rgba(255,255,255,.35)}
+#qpill .q-search:active{background:var(--accent)}
+#qpill .q-search .ic{width:17px;height:17px}
+#qpill .q-act .ic{width:15px;height:15px}
 
 /* clipboard sheet (phone clipboard -> PC clipboard) */
 #clip{left:8px;right:8px;top:calc(var(--sat) + 52px);transform:translateY(-30px);padding:14px;gap:10px;border-radius:24px}
@@ -475,6 +530,149 @@ body.clip-open #scrim{display:none}
   #sysPanel #sysMediaGrid .sysbtn.sys-play .ic{width:28px;height:28px}
 }
 
+/* Full-width list cards inside System panel: per-app volume + windows */
+.sys-card{border-radius:18px;background:rgba(255,255,255,.055);border:1px solid rgba(255,255,255,.12);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.07);overflow:hidden}
+.sys-card-head{display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:10px 10px 10px 16px;border-bottom:1px solid rgba(255,255,255,.08);
+  background:rgba(255,255,255,.025)}
+.sys-card-head .l-wrap{flex:1;min-width:0}
+.sys-card-head .l{font-size:13.5px;font-weight:650;color:#f3f5f8;line-height:1.25}
+.sys-card-head .s{font-size:11.5px;color:var(--muted);margin-top:2px;line-height:1.3;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sys-card-head .s[hidden]{display:none}
+.sys-refresh-btn{width:36px;height:36px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;
+  background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);color:rgba(255,255,255,.86);
+  touch-action:manipulation;transition:background .15s,transform .12s,border-color .15s}
+.sys-refresh-btn .ic{width:17px;height:17px}
+.sys-refresh-btn:active{background:rgba(255,255,255,.16);border-color:rgba(255,255,255,.26);transform:scale(.93)}
+.sys-refresh-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.sys-refresh-btn:disabled{opacity:.65}
+.sys-refresh-btn.spin .ic{animation:sysSpin .7s linear infinite}
+@keyframes sysSpin{to{transform:rotate(360deg)}}
+.sys-list{display:flex;flex-direction:column}
+.sys-list:empty{display:none}
+.sys-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;
+  padding:20px 14px;text-align:center;color:var(--muted);font-size:12.5px;line-height:1.35}
+.sys-empty .ic{width:20px;height:20px;opacity:.55}
+.sys-empty span{font-size:11px;opacity:.75}
+.sysAppRow,.sysWinRow{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 14px}
+.sysAppRow+.sysAppRow,.sysWinRow+.sysWinRow{border-top:1px solid rgba(255,255,255,.07)}
+.sysAppRow .l-wrap,.sysWinRow .l-wrap{flex:1;min-width:0;display:flex;flex-direction:column}
+.sysAppRow .l,.sysWinRow .l{font-size:13.5px;font-weight:600;color:#f1f3f7;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sysAppRow .s,.sysWinRow .s{font-size:11.5px;color:var(--muted);margin-top:2px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#sysPanel .sysAppRow input[type=range]{width:108px;height:5px;border-radius:3px;flex:none;-webkit-appearance:none;appearance:none;
+  background:linear-gradient(to right,var(--accent) var(--pct,50%),rgba(255,255,255,.13) var(--pct,50%));
+  margin:0;cursor:pointer;touch-action:pan-y}
+#sysPanel .sysAppRow input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 2px 8px rgba(0,0,0,.45)}
+#sysPanel .sysAppRow input[type=range]::-moz-range-thumb{width:20px;height:20px;border:0;border-radius:50%;background:#fff;box-shadow:0 2px 8px rgba(0,0,0,.45)}
+.sysWinRow .win-ico{width:30px;height:30px;border-radius:9px;flex:none;display:flex;align-items:center;justify-content:center;
+  padding:0;cursor:pointer;touch-action:manipulation;position:relative;
+  background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1);color:rgba(255,255,255,.72);
+  transition:border-color .15s,box-shadow .15s,background .15s,transform .1s}
+.sysWinRow .win-ico .ic{width:15px;height:15px}
+.sysWinRow .win-ico:active{transform:scale(.93);background:rgba(255,255,255,.16)}
+.sysWinRow .win-ico:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.sysWinRow .win-ico.active{border-color:var(--accent);color:#fff;background:rgba(52,211,153,.16);
+  box-shadow:0 0 0 1px var(--accent),0 0 10px rgba(52,211,153,.38)}
+.sysWinRow .win-ico.active::after{content:"";position:absolute;bottom:-2px;right:-2px;width:8px;height:8px;border-radius:50%;
+  background:var(--accent);border:2px solid #181b1e}
+.sysWinRow .win-acts{display:flex;align-items:center;gap:4px;flex:none}
+.sysWinRow .win-act{height:30px;padding:0 8px;border-radius:10px;flex:none;touch-action:manipulation;
+  background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);font-size:11.5px;font-weight:650;
+  color:#e7eaf0;line-height:1;display:inline-flex;align-items:center;justify-content:center}
+.sysWinRow .win-act:active{background:rgba(255,255,255,.18)}
+.sysWinRow .win-act.close{color:#ffb3ad;border-color:rgba(255,110,100,.28);background:rgba(255,90,80,.12)}
+.sysWinRow .win-act.close:active{background:rgba(255,90,80,.24)}
+@media (max-width:400px){
+  .sysWinRow{gap:8px;padding:10px 11px}
+  .sysWinRow .win-acts{gap:3px}
+  .sysWinRow .win-act{padding:0 6px;font-size:11px}
+}
+
+/* Files & clipboard / PC notifications cards inside the System panel */
+.sys-card-tools{display:flex;align-items:center;gap:6px;flex:none}
+.sys-mini-btn{height:32px;padding:0 11px;border-radius:11px;flex:none;display:inline-flex;align-items:center;justify-content:center;gap:5px;
+  background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);color:rgba(255,255,255,.88);
+  font-size:11.5px;font-weight:700;touch-action:manipulation;transition:background .15s,transform .12s}
+.sys-mini-btn .ic{width:14px;height:14px}
+.sys-mini-btn:active{background:rgba(255,255,255,.17);transform:scale(.95)}
+.sys-mini-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.sys-mini-btn:disabled{opacity:.5;transform:none}
+.xfer-body{padding:10px 10px 4px;display:flex;flex-direction:column;gap:8px}
+.xfer-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.xfer-act{min-height:48px;padding:7px 10px;border-radius:13px;display:flex;align-items:center;justify-content:flex-start;gap:8px;text-align:left;
+  background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12);color:#eef1f6;font-size:12px;font-weight:700;line-height:1.2;
+  touch-action:manipulation;transition:background .15s,transform .12s}
+.xfer-act .ic{width:16px;height:16px;flex:none}
+.xfer-act-txt{display:flex;flex-direction:column;gap:1px;min-width:0}
+.xfer-act-txt b{font-size:12px;font-weight:700;line-height:1.2}
+.xfer-act-txt small{font-size:10px;font-weight:600;line-height:1.25;color:var(--muted);overflow-wrap:anywhere}
+.xfer-act:active{background:rgba(255,255,255,.16);transform:scale(.97)}
+.xfer-act:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.xfer-act:disabled{opacity:.5;transform:none}
+.xfer-progress{height:6px;border-radius:999px;background:rgba(255,255,255,.09);overflow:hidden}
+.xfer-progress[hidden]{display:none}
+.xfer-progress-fill{height:100%;width:0;border-radius:inherit;background:var(--accent);transition:width .12s linear}
+.xfer-progress-txt{font-size:11.5px;color:var(--muted);line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.xfer-progress-txt[hidden]{display:none}
+.xfer-clip{padding:9px 10px;border-radius:13px;background:rgba(255,255,255,.055);border:1px solid rgba(255,255,255,.1);
+  display:flex;flex-direction:column;gap:7px}
+.xfer-clip[hidden]{display:none}
+.xfer-clip-text{font-size:12.5px;line-height:1.4;color:#e8ecf3;white-space:pre-wrap;overflow-wrap:anywhere;
+  max-height:110px;overflow-y:auto;user-select:text;-webkit-user-select:text;touch-action:pan-y}
+.xfer-clip-text.empty{color:var(--muted);font-style:italic}
+.xfer-clip-img{width:100%;max-height:190px;object-fit:contain;border-radius:10px;background:rgba(255,255,255,.05)}
+.xfer-clip-img[hidden]{display:none}
+.xfer-autosync{display:flex;align-items:center;gap:12px;padding:9px 12px;border-radius:13px;
+  background:rgba(255,255,255,.055);border:1px solid rgba(255,255,255,.1)}
+.xfer-autosync .l-wrap{flex:1;min-width:0}
+.xfer-autosync .l{font-size:12.5px;font-weight:650;color:#eef1f6}
+.xfer-autosync .s{font-size:11px;color:var(--muted);margin-top:1px;line-height:1.3}
+.sys-notify-pushrow{display:flex;align-items:center;gap:10px;padding:0 20px 10px}
+.sys-notify-pushrow .s{flex:1;min-width:0;font-size:11.5px;color:var(--muted);line-height:1.3}
+.sysNotifyRow .nacts{display:flex;flex-direction:column;gap:6px;flex:none}
+.sysNotifyRow .nact{height:30px}
+.xfer-clip-acts{display:flex;gap:6px;justify-content:flex-end}
+.xfer-clip-acts .sys-mini-btn{height:30px}
+.sysXferRow,.sysNotifyRow{display:flex;align-items:center;gap:10px;padding:10px 12px}
+.sysXferRow+.sysXferRow,.sysNotifyRow+.sysNotifyRow{border-top:1px solid rgba(255,255,255,.07)}
+.sysXferRow .win-ico,.sysNotifyRow .win-ico{width:30px;height:30px;border-radius:9px;flex:none;display:flex;align-items:center;justify-content:center;
+  background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1);color:rgba(255,255,255,.72)}
+.sysXferRow .win-ico .ic,.sysNotifyRow .win-ico .ic{width:15px;height:15px}
+.sysXferRow .l-wrap,.sysNotifyRow .l-wrap{flex:1;min-width:0;display:flex;flex-direction:column}
+.sysXferRow .l,.sysNotifyRow .l{font-size:13px;font-weight:650;color:#f1f3f7;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sysXferRow .s,.sysNotifyRow .s{font-size:11.5px;color:var(--muted);margin-top:2px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sysNotifyRow .sysNotifyBody{font-size:12px;color:#cbd2de;line-height:1.35;margin-top:3px;overflow-wrap:anywhere;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.sysXferRow .chip{height:32px;padding:0 11px;border-radius:10px;flex:none;touch-action:manipulation;
+  background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);font-size:11.5px;font-weight:700;color:#e7eaf0}
+.sysXferRow .chip:active{background:rgba(255,255,255,.18)}
+.sysXferRow .chip:disabled{opacity:.5}
+#bar #sysBtn.has-unread::after{content:"";position:absolute;top:5px;right:5px;width:8px;height:8px;border-radius:50%;
+  background:var(--accent);border:1.5px solid #14181e;box-shadow:0 0 8px var(--accent);pointer-events:none}
+#sysPanel #sysNotifyOpenBtn.has-unread::after{content:"";position:absolute;top:5px;right:5px;width:8px;height:8px;border-radius:50%;
+  background:var(--accent);border:1.5px solid #14181e;box-shadow:0 0 8px var(--accent);pointer-events:none}
+#sysPanel #sysMainHead h2{padding-left:0}
+#sysMainHead[hidden],#sysMainScroll[hidden],.sys-notify-view[hidden]{display:none !important}
+.sys-notify-view{flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
+.sys-notify-head{display:flex;align-items:center;gap:8px;padding:18px 20px 12px;touch-action:none;
+  -webkit-user-select:none;user-select:none}
+.sys-notify-head .l-wrap{flex:1;min-width:0}
+.sys-notify-head .l{font-size:19px;font-weight:800;color:#fff;line-height:1.2;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sys-notify-head .s{font-size:11.5px;color:var(--muted);margin-top:2px;line-height:1.3;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sys-notify-head .ibtn{width:40px;height:40px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;
+  background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.16);color:rgba(255,255,255,.9)}
+.sys-notify-head .ibtn .ic{width:19px;height:19px}
+.sys-notify-head .ibtn:active{background:rgba(255,255,255,.18)}
+.sys-notify-head .sys-refresh-btn{width:36px;height:36px}
+#sysNotifyList{flex:1 1 auto;min-height:0;padding:2px 20px calc(20px + var(--sab))}
+#sysNotifyList .sysNotifyRow{padding-left:2px;padding-right:2px}
+
+#sysNote{font-size:12px;color:var(--muted);padding-top:8px;line-height:1.4}
+
 /* pause + toast + start */
 #pause{position:fixed;inset:0;z-index:90;display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:rgba(5,7,10,.7);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
 #pause.show{display:flex}
@@ -585,7 +783,9 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 svg,img,video{-webkit-user-drag:none}
 body{overscroll-behavior:none;-webkit-overflow-scrolling:auto}
 #app,#stage,#els,#bg,.padsurf,#look{touch-action:none}
-#stage{left:calc(var(--ix) + 6px);right:calc(max(var(--sar),12px) + 6px);top:calc(var(--sat) + 8px);bottom:calc(var(--iy) + 4px)}
+#stage{left:calc(var(--ix) + 6px);right:calc(max(var(--sar),12px) + 6px);top:calc(var(--sat) + 8px);bottom:0}
+#els{bottom:calc(var(--sab) + 4px)}
+@media (orientation:portrait){#els{bottom:0}}  /* use the full height: no dead band under the controls */
 
 /* ---------- Touch + GPU: compositor-friendly transforms ---------- */
 .el,.slide,.btn,.stick,.dpad,.dp-arm,.key,.sw,.ctool,.chip,.ibtn,.seg button,.cta,.ghost{touch-action:none}
@@ -807,7 +1007,21 @@ textarea.txt{font-size:16px;min-height:104px}
   #start{gap:8px}#start h1{font-size:24px;margin-top:4px}
   #start .cta{height:50px;margin-top:6px}#start .ghost{height:44px}
 }
-@media (prefers-reduced-motion:reduce){*{transition-duration:.01ms !important;animation-duration:.01ms !important}}
+@media (prefers-reduced-motion:reduce){*{transition-duration:.01ms !important;animation-duration:.01ms !important}
+  #sysPanel .sys-refresh-btn.spin .ic{animation:none !important}}
+@media (prefers-reduced-transparency:reduce){
+  .sheet{background:#14181e !important;-webkit-backdrop-filter:none !important;backdrop-filter:none !important;border:1px solid rgba(255,255,255,.18)}
+  #sysOverlay,#ocOverlay,#scrim{background:#0a0c12 !important;-webkit-backdrop-filter:none !important;backdrop-filter:none !important}
+  .sys-card{background:#14181e !important;border:1px solid rgba(255,255,255,.18)}
+  .xfer-clip,.xfer-progress{background:#14181e !important;border:1px solid rgba(255,255,255,.18)}
+  #uiModal{background:#0a0c12 !important;-webkit-backdrop-filter:none !important;backdrop-filter:none !important}
+  .ui-dialog{background:#14181e !important;-webkit-backdrop-filter:none !important;backdrop-filter:none !important;border:1px solid rgba(255,255,255,.22)}
+  .np-card{background:#14181e !important;-webkit-backdrop-filter:none !important;backdrop-filter:none !important}
+  #qpill{background:#14181e !important;-webkit-backdrop-filter:none !important;backdrop-filter:none !important;border:1px solid rgba(255,255,255,.18)}
+  #radialOverlay{background:#0a0c12 !important;-webkit-backdrop-filter:none !important;backdrop-filter:none !important}
+  #pause{background:#0a0c12 !important;-webkit-backdrop-filter:none !important;backdrop-filter:none !important}
+  #toast{background:#14181e !important;-webkit-backdrop-filter:none !important;backdrop-filter:none !important;border:1px solid rgba(255,255,255,.22)}
+}
 
 /* =====================================================================
    HUD LAYOUT v2 — portrait phones: two tidy rows (status + modes / actions)
@@ -869,6 +1083,16 @@ body:not(.editing) #editMenu{display:none}
   body.hud-collapsed #bar #barToggle .ic{transform:rotate(180deg)}
   body.hud-collapsed #bar .ibtn:not(#barToggle){display:none}
   body.hud-collapsed #bar::after{display:none}
+}
+
+/* ---------- Portrait phones: top bar + search pill share one width and align edge-to-edge ---------- */
+@media (orientation:portrait) and (max-width:560px){
+  :root{--hudw:calc(100vw - var(--ix) - max(var(--sar),12px) - 12px)}   /* = stage width, same edges as the Desk pad */
+  #bar{width:var(--hudw)}
+  #qpill,#deskPad #qpill{width:var(--hudw)}
+  /* Desk: lift the pill out of the pad card so it lines up with the bar exactly (same spot as in Pad mode) */
+  #deskPad #qpill[data-pos=top]{position:fixed;top:calc(var(--sat) + var(--hud-h) + 10px)}
+  body[data-mode=desk].pill-top #deskPad{margin-top:52px}
 }
 
 /* ---------- Canvas floating controls ---------- */
@@ -1023,10 +1247,17 @@ body[data-mode=canvas] #winBtns[data-pos^=b]{bottom:calc(var(--iy) + 80px)}
 .np-card.playing .np-eq i:nth-child(5){animation-delay:-.9s}
 @keyframes npEq{0%,100%{height:30%}50%{height:100%}}
 .np-prog{position:relative;padding:2px 0 6px}
-.np-bar{position:relative;height:4px;border-radius:999px;background:rgba(255,255,255,.22);margin-bottom:6px}
+.np-bar{position:relative;height:4px;border-radius:999px;background:rgba(255,255,255,.22);margin-bottom:6px;
+  cursor:pointer;touch-action:none;outline:none}
+.np-bar::before{content:"";position:absolute;left:-6px;right:-6px;top:-12px;bottom:-12px;border-radius:999px}
+.np-bar:not(.seekable){cursor:default}
+.np-bar:not(.seekable)::before{pointer-events:none}
+.np-bar.seekable:hover,.np-bar.seeking{background:rgba(255,255,255,.34)}
+.np-bar:focus-visible{box-shadow:0 0 0 3px var(--accent-a),0 0 0 1px var(--accent)}
 .np-bar-fill{height:100%;width:var(--prog,0%);border-radius:999px;background:rgba(255,255,255,.88)}
 .np-bar-dot{position:absolute;top:50%;left:var(--prog,0%);width:10px;height:10px;border-radius:50%;background:#fff;
-  transform:translate(-50%,-50%);box-shadow:0 1px 4px rgba(0,0,0,.45)}
+  transform:translate(-50%,-50%);box-shadow:0 1px 4px rgba(0,0,0,.45);transition:transform .12s}
+.np-bar.seeking .np-bar-dot,.np-bar.seekable:active .np-bar-dot{transform:translate(-50%,-50%) scale(1.45)}
 .np-times{display:flex;justify-content:space-between;font-size:12px;font-weight:500;font-variant-numeric:tabular-nums;color:rgba(255,255,255,.65)}
 .np-card #sysMediaGrid{border:0;background:none;border-radius:0;box-shadow:none}
 @media (orientation:portrait){
@@ -1035,6 +1266,143 @@ body[data-mode=canvas] #winBtns[data-pos^=b]{bottom:calc(var(--iy) + 80px)}
   .np-art{width:44px;height:44px;border-radius:11px}
   .np-title{font-size:14px}
   .np-sub{font-size:12px}
+}
+
+/* ---------- OpenCode activity panel (M5-P2) ----------
+   A read-only mirror of what the local OpenCode service is doing.
+   It sits next to the Now Playing card on purpose: both are live
+   state from the PC, both are glass, both are read-only. The colours
+   below are the app's existing state vocabulary (green = working,
+   amber = needs you, blue = finished, grey = interrupted, red =
+   error) - no new palette is introduced. */
+[data-oc="running"]{--oc-c:#34d399;--oc-a:rgba(52,211,153,.16)}
+[data-oc="waiting"]{--oc-c:#fbbf24;--oc-a:rgba(251,191,36,.16)}
+[data-oc="done"]{--oc-c:#5aa9f6;--oc-a:rgba(90,169,246,.16)}
+[data-oc="interrupted"]{--oc-c:#9aa5b5;--oc-a:rgba(154,165,181,.14)}
+[data-oc="error"]{--oc-c:#fb7185;--oc-a:rgba(251,113,133,.16)}
+[data-oc="project"]{--oc-c:#a581f0;--oc-a:rgba(165,129,240,.16)}
+[data-oc="idle"]{--oc-c:#8a93a6;--oc-a:rgba(138,147,166,.14)}
+
+#ocOverlay{position:fixed;inset:0;z-index:96;display:none;background:rgba(6,8,13,.38);
+  -webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+#ocOverlay.show{display:block}
+body.oc-off #ocBtn{display:none}
+#ocPanel{left:8px;right:8px;bottom:calc(var(--sab) + 8px);max-height:min(76vh,calc(88vh - var(--sat) - var(--sab)));
+  min-width:280px;transform:translate3d(0,40px,0);border-radius:32px;
+  background:rgba(24,27,30,.88);border:1px solid rgba(255,255,255,.14);
+  -webkit-backdrop-filter:blur(28px) saturate(140%);backdrop-filter:blur(28px) saturate(140%);
+  box-shadow:0 24px 60px rgba(0,0,0,.6),inset 0 1px 0 rgba(255,255,255,.12)}
+#ocPanel.open{transform:none}
+#ocPanel .sheet-h{padding:18px 20px 12px}
+#ocPanel .sheet-h h2{font-size:21px;font-weight:700;text-align:center;padding-left:40px;color:#fff}
+#ocPanel .sheet-h .ibtn{width:40px;height:40px;border-radius:50%;background:rgba(255,255,255,.1);
+  border:1px solid rgba(255,255,255,.16);color:rgba(255,255,255,.9)}
+#ocPanel .scroll{padding:6px 20px calc(20px + var(--sab))}
+
+/* the hero: what OpenCode is doing right now */
+.oc-hero{position:relative;overflow:hidden;border:1px solid rgba(255,255,255,.12);border-radius:24px;padding:16px 18px 15px;
+  background:linear-gradient(180deg,rgba(255,255,255,.07),rgba(255,255,255,.025));
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.10),0 12px 30px rgba(0,0,0,.28)}
+.oc-hero::before{content:"";position:absolute;left:-10%;right:-10%;top:-60%;height:170%;
+  background:radial-gradient(58% 58% at 24% 0%,var(--oc-a,rgba(255,255,255,.05)),transparent 70%);
+  pointer-events:none;transition:background .35s}
+.oc-hero.stale{filter:saturate(.45);opacity:.82}
+.oc-hero-row{position:relative;display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:13px}
+.oc-badge{display:inline-flex;align-items:center;gap:7px;height:31px;padding:0 13px;border-radius:999px;
+  font-size:12.5px;font-weight:750;letter-spacing:.2px;color:var(--oc-c,#8a93a6);
+  background:var(--oc-a,rgba(255,255,255,.06));transition:color .3s,background .3s}
+.oc-badge .ic{width:16px;height:16px}
+.oc-link{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-weight:650;color:var(--muted);flex:none}
+.oc-link-dot{width:7px;height:7px;border-radius:50%;background:var(--muted);flex:none}
+.oc-link.on .oc-link-dot{background:var(--accent);box-shadow:0 0 8px var(--accent)}
+.oc-link.off .oc-link-dot{background:var(--danger)}
+.oc-link.wait .oc-link-dot{background:var(--warn)}
+.oc-project{position:relative;font-size:22px;font-weight:750;letter-spacing:-.3px;color:#fff;line-height:1.2;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.oc-meta{position:relative;margin-top:6px;font-size:12.5px;font-weight:500;color:rgba(255,255,255,.58);line-height:1.4;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* "waiting for you" - informational only, there is nothing to press */
+.oc-ask{display:flex;align-items:center;gap:12px;margin-top:12px;padding:13px 15px;border-radius:18px;
+  background:rgba(251,191,36,.10);border:1px solid rgba(251,191,36,.28)}
+.oc-ask[hidden]{display:none}
+.oc-ask .ic{width:22px;height:22px;color:var(--warn);flex:none}
+.oc-ask .l{font-size:14.5px;font-weight:700;color:#fff;line-height:1.3}
+.oc-ask .s{font-size:12px;color:rgba(255,255,255,.6);margin-top:2px;line-height:1.35}
+
+/* the feed */
+.oc-h{font-size:11px;font-weight:700;letter-spacing:1.3px;text-transform:uppercase;color:rgba(255,255,255,.48);
+  padding:20px 2px 8px}
+.oc-list{display:flex;flex-direction:column}
+.oc-row{position:relative;display:flex;align-items:center;gap:12px;padding:11px 2px}
+.oc-row+.oc-row::after{content:"";position:absolute;top:0;left:42px;right:0;height:1px;background:rgba(255,255,255,.07)}
+.oc-ico{width:30px;height:30px;border-radius:10px;flex:none;display:flex;align-items:center;justify-content:center;
+  color:var(--oc-c,#8a93a6);background:var(--oc-a,rgba(255,255,255,.05))}
+.oc-ico .ic{width:17px;height:17px}
+.oc-row-main{flex:1;min-width:0}
+.oc-row-l{font-size:14px;font-weight:650;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.oc-row-s{font-size:11.5px;color:rgba(255,255,255,.5);margin-top:2px;line-height:1.35;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.oc-row-t{font-size:11px;font-weight:600;color:rgba(255,255,255,.42);font-variant-numeric:tabular-nums;flex:none}
+
+/* nothing to show yet */
+.oc-empty{display:flex;flex-direction:column;align-items:center;gap:9px;text-align:center;padding:26px 18px 22px}
+.oc-empty[hidden]{display:none}
+.oc-empty .ic{width:30px;height:30px;opacity:.45;color:var(--muted)}
+.oc-empty .l{font-size:14.5px;font-weight:650;color:rgba(255,255,255,.78)}
+.oc-empty .s{font-size:12.5px;color:rgba(255,255,255,.48);line-height:1.5;max-width:290px}
+
+@media (orientation:portrait){
+  #ocPanel{max-height:min(620px,calc(84vh - var(--sat) - var(--sab)))}
+  #ocPanel .sheet-h{padding:14px 18px 8px;min-height:52px}
+  #ocPanel .sheet-h h2{font-size:20px;padding-left:38px}
+  #ocPanel .sheet-h .ibtn{width:38px;height:38px}
+  #ocPanel .scroll{padding:6px 18px calc(16px + var(--sab))}
+  .oc-hero{padding:14px 16px 13px;border-radius:22px}
+  .oc-project{font-size:20px}
+}
+@media (orientation:landscape) and (min-width:740px){
+  #ocPanel{left:auto;right:calc(var(--sar) + 12px);top:50%;bottom:auto;width:min(430px,calc(50vw - 24px));
+    max-height:calc(100vh - var(--sat) - var(--sab) - 24px);margin:0;transform:translate3d(40px,-50%,0)}
+  #ocPanel.open{transform:translate3d(0,-50%,0)}
+}
+@media (orientation:landscape) and (max-height:440px){
+  #ocPanel .sheet-h{padding:10px 18px 6px}
+  #ocPanel .sheet-h h2{font-size:18px;padding-left:36px}
+  #ocPanel .scroll{padding:2px 18px 10px}
+  .oc-h{padding:12px 2px 6px}
+  .oc-project{font-size:19px}
+  .oc-row{padding:8px 2px}
+}
+@media (max-width:360px){
+  #ocPanel .scroll{padding:6px 14px calc(16px + var(--sab))}
+  .oc-project{font-size:18px}
+  .oc-badge{font-size:12px;padding:0 11px}
+}
+
+/* Top bar button sizing for narrow phones: 8 buttons in the row
+   (barToggle + drive + canvas + radial + OpenCode + System +
+   pause + menu). Keep hit areas generous. */
+@media (orientation:portrait) and (max-width:440px){
+  #bar{gap:3px}#bar .ibtn{min-width:38px}
+}
+@media (orientation:portrait) and (max-width:420px){
+  #bar .ibtn{min-width:37px}
+}
+@media (orientation:portrait) and (max-width:400px){
+  #bar .ibtn{min-width:36px}
+}
+@media (orientation:portrait) and (max-width:375px){
+  #bar .ibtn{min-width:34px}
+}
+@media (orientation:portrait) and (max-width:360px){
+  #bar .ibtn{min-width:32px}
+}
+@media (orientation:portrait) and (max-width:340px){
+  #bar .ibtn{min-width:30px}
+}
+@media (orientation:portrait) and (max-width:320px){
+  #bar .ibtn{min-width:28px}
 }
 
 /* =====================================================================
@@ -1372,6 +1740,41 @@ body:has(#settings.open) #scrim.show{background:rgba(0,0,0,.22)}
   box-shadow:0 10px 30px rgba(0,0,0,.4),inset 0 1px 0 rgba(255,255,255,.12)}
 #bar .pill,#bar .ibtn,#bar .seg{background:rgba(255,255,255,.065);box-shadow:none}
 #bar .seg button.on{background:rgba(255,255,255,.14);box-shadow:inset 0 1px 0 rgba(255,255,255,.14)}
+
+/* =====================================================================
+   SHEET POLISH — Settings and the System control centre sit flush with the
+   bottom edge of the screen (top corners rounded, no floating bottom border),
+   so the panel and its content fill the screen all the way down.
+   ===================================================================== */
+@media (orientation:portrait){
+  #sysPanel{left:0;right:0;bottom:0;max-height:calc(100% - var(--sat) - 8px);
+    border-radius:28px 28px 0 0;border-left:0;border-right:0;border-bottom:0;
+    box-shadow:0 -18px 60px rgba(0,0,0,.55),inset 0 1.5px 0 rgba(255,255,255,.20),
+      inset 1px 0 0 rgba(255,255,255,.08),inset -1px 0 0 rgba(255,255,255,.08)}
+  #sysPanel .scroll{padding-bottom:8px}
+  #sysNotifyList{padding-bottom:8px}
+}
+@media (orientation:landscape) and (max-width:739px){
+  #sysPanel{left:0;right:0;bottom:0;max-height:calc(100% - var(--sat) - 8px);
+    border-radius:28px 28px 0 0;border-left:0;border-right:0;border-bottom:0;
+    box-shadow:0 -18px 60px rgba(0,0,0,.55),inset 0 1.5px 0 rgba(255,255,255,.20),
+      inset 1px 0 0 rgba(255,255,255,.08),inset -1px 0 0 rgba(255,255,255,.08)}
+  #sysPanel .scroll{padding-bottom:8px}
+  #sysNotifyList{padding-bottom:8px}
+}
+@media (orientation:portrait){
+  #settings{left:0;right:0;bottom:0;max-height:86%;
+    border-radius:28px 28px 0 0;border-left:0;border-right:0;border-bottom:0;
+    box-shadow:0 -18px 60px rgba(0,0,0,.55),inset 0 1.5px 0 rgba(255,255,255,.28),
+      inset 1px 0 0 rgba(255,255,255,.08),inset -1px 0 0 rgba(255,255,255,.08)}
+  #settings .scroll{padding-bottom:calc(24px + var(--sab))}
+}
+@media (orientation:landscape){
+  #settings{bottom:0;border-bottom-left-radius:0;border-bottom-right-radius:0;border-bottom:0;
+    box-shadow:0 -18px 60px rgba(0,0,0,.55),inset 0 1.5px 0 rgba(255,255,255,.28),
+      inset 1px 0 0 rgba(255,255,255,.08),inset -1px 0 0 rgba(255,255,255,.08)}
+  #settings .scroll{padding-bottom:calc(24px + var(--sab))}
+}
 </style>
 </head>
 <body data-mode="game">
@@ -1388,6 +1791,7 @@ body:has(#settings.open) #scrim.show{background:rgba(0,0,0,.22)}
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   <symbol id="i-kb" viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="3"/><path d="M6.5 10h.01M10 10h.01M14 10h.01M17.5 10h.01M7.5 14h9"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.4"/><path d="m15.6 15.6 4.6 4.6"/></symbol>
   <symbol id="i-touch" viewBox="0 0 24 24"><path d="M9 11V6.5a1.8 1.8 0 0 1 3.6 0V11m0-1.2a1.7 1.7 0 0 1 3.4.2v1.3m0-.8a1.6 1.6 0 0 1 3.2.3v4.2a6 6 0 0 1-6 6h-1.4a5 5 0 0 1-4-2L4.7 14.6a1.6 1.6 0 0 1 2.5-2L9 14.6"/></symbol>
   <symbol id="i-wheel" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.4"/><circle cx="12" cy="12" r="2.4"/><path d="M12 3.6v6M4.4 16.4l5.5-2.6M19.6 16.4l-5.5-2.6"/></symbol>
   <symbol id="i-pen" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></symbol>
@@ -1413,6 +1817,17 @@ body:has(#settings.open) #scrim.show{background:rgba(0,0,0,.22)}
   <symbol id="i-fwd10" viewBox="0 0 24 24"><path d="M12 5.6a6.8 6.8 0 1 1-6.8 6.8"/><path d="M8.5 2.3 12 5.6 8.5 8.9"/><text x="12" y="14.9" text-anchor="middle" font-size="7" font-weight="800" fill="currentColor" stroke="none">10</text></symbol>
   <symbol id="i-playpause" viewBox="0 0 24 24"><path d="M6 5.5v13M11.2 5.5v13" stroke-width="2.4"/><path d="M15 5.5l6 6.5-6 6.5z" fill="currentColor" stroke-width="1.2"/></symbol>
   <symbol id="i-note" viewBox="0 0 24 24"><path d="M8.6 18.4V6l9.4-2v12.2"/><circle cx="6.2" cy="18.4" r="2.5"/><circle cx="15.6" cy="16.2" r="2.5"/></symbol>
+  <symbol id="i-code" viewBox="0 0 24 24"><path d="M8.6 7.4 4 12l4.6 4.6M15.4 7.4 20 12l-4.6 4.6M13.7 5.1l-3.4 13.8"/></symbol>
+  <symbol id="i-activity" viewBox="0 0 24 24"><path d="M3 12.4h3.7l2.6-7.3 4 14.5 2.6-7.2H21"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M10.3 21a2 2 0 0 0 3.4 0"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4.3 21 19.7H3z"/><path d="M12 10.1v4.1"/><path d="M12 17h.01"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4.6" y="10.4" width="14.8" height="9.6" rx="2.6"/><path d="M8.2 10.4V8.2a3.8 3.8 0 0 1 7.6 0v2.2"/></symbol>
+  <symbol id="i-form" viewBox="0 0 24 24"><rect x="4.2" y="3.4" width="15.6" height="17.2" rx="2.6"/><path d="M8 8.6h8M8 12h8M8 15.4h4.6"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6.6" y="6.6" width="10.8" height="10.8" rx="2.2"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.4"/><path d="M12 7.1V12l3.3 2"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 7.3a2 2 0 0 1 2-2h3.3l2 2.4h7.7a2 2 0 0 1 2 2v8.6a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="i-window" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 12h18M12 3v18"/></symbol>
 </defs></svg>
 
 <div id="app">
@@ -1437,7 +1852,7 @@ body:has(#settings.open) #scrim.show{background:rgba(0,0,0,.22)}
         <div class="desk-tabs">
           <div class="seg" id="deskTabs"></div>
           <button class="kbbtn" id="kbOpen"><svg class="ic"><use href="#i-kb"/></svg>Type</button>
-          <button class="kbbtn" id="clipOpen" aria-label="Clipboard" title="Clipboard"><svg class="ic"><use href="#i-clip"/></svg></button>
+          <button class="kbbtn" id="clipOpen" aria-label="Send phone clipboard to the PC" title="Send phone clipboard to the PC"><svg class="ic"><use href="#i-clip"/></svg></button>
         </div>
         <div class="keys" id="deskKeys"></div>
       </div>
@@ -1471,6 +1886,7 @@ body:has(#settings.open) #scrim.show{background:rgba(0,0,0,.22)}
     <button class="ibtn" id="driveBtn" aria-label="Drive mode"><svg class="ic"><use href="#i-wheel"/></svg></button>
     <button class="ibtn" id="canvasBtn" aria-label="Canvas mode"><svg class="ic"><use href="#i-pen"/></svg></button>
     <button class="ibtn" id="radialBtn" aria-label="Radial wheel"><svg class="ic"><use href="#i-radial"/></svg></button>
+    <button class="ibtn" id="ocBtn" aria-label="OpenCode activity" aria-expanded="false" aria-controls="ocPanel"><svg class="ic"><use href="#i-code"/></svg></button>
     <button class="ibtn" id="sysBtn" aria-label="System controls"><svg class="ic"><use href="#i-remote"/></svg></button>
     <button class="ibtn" id="pauseBtn" aria-label="Pause"><svg class="ic"><use href="#i-pause"/></svg></button>
     <button class="ibtn" id="menuBtn" aria-label="Settings"><svg class="ic"><use href="#i-sliders"/></svg></button>
@@ -1480,6 +1896,13 @@ body:has(#settings.open) #scrim.show{background:rgba(0,0,0,.22)}
     <button type="button" data-win="close" aria-label="Close PC window"><i><svg viewBox="0 0 12 12"><path d="M3.2 3.2L8.8 8.8M8.8 3.2L3.2 8.8" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round"/></svg></i></button>
     <button type="button" data-win="min" aria-label="Minimise PC window"><i><svg viewBox="0 0 12 12"><path d="M2.8 6h6.4" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round"/></svg></i></button>
     <button type="button" data-win="max" aria-label="Maximise PC window"><i><svg viewBox="0 0 12 12"><path d="M4.6 2.8H9.2V7.4Z M2.8 4.6V9.2H7.4Z" fill="currentColor"/></svg></i></button>
+  </div>
+
+  <div id="qpill" role="group" aria-label="Quick search and type" data-pos="top">
+    <button type="button" class="q-act q-search" id="qSearch" aria-label="Press Enter on the PC — search or submit" title="Enter — search or submit on PC"><svg class="ic"><use href="#i-search"/></svg></button>
+    <input class="q-input" id="qInput" type="text" placeholder="Search or type on PC…" aria-label="Text to type on the PC" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="search">
+    <button type="button" class="q-act q-slash" id="qSlash" aria-label="Send slash — focus YouTube search on the PC" title="Focus YouTube search (/)">/</button>
+    <button type="button" class="q-act" id="qPaste" aria-label="Paste phone clipboard and send to the PC" title="Paste phone clipboard and send"><svg class="ic"><use href="#i-clip"/></svg></button>
   </div>
 
   <div id="editBar">
@@ -1568,10 +1991,16 @@ body:has(#settings.open) #scrim.show{background:rgba(0,0,0,.22)}
     </div>
   </aside>
 
-  <!-- Typing -->
-  <aside class="sheet" id="kb" aria-label="Keyboard">
-    <div class="cap"><span><b>Type to PC</b></span><div style="display:flex;gap:6px"><button class="chip" id="kbPaste">Paste</button><button class="chip" id="kbClear">Clear</button><button class="chip" id="kbClose">Done</button></div></div>
-    <textarea class="txt" id="kbInput" rows="2" placeholder="Type here — the box shows what the PC receives…" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="send"></textarea>
+  <!-- Typing / quick search -->
+  <aside class="sheet" id="kb" aria-label="Keyboard and search">
+    <div class="cap"><span><b>Search / Type</b></span><div style="display:flex;gap:6px"><button class="chip" id="kbClear">Clear</button><button class="chip" id="kbClose">Done</button></div></div>
+    <div class="kb-pill" role="group" aria-label="Type or search on the PC">
+      <button type="button" class="kb-act kb-search" id="kbSearch" aria-label="Press Enter on the PC — search or submit" title="Enter — search or submit on PC"><svg class="ic"><use href="#i-search"/></svg></button>
+      <textarea class="kb-input" id="kbInput" rows="1" placeholder="Type or search on PC…" aria-label="Text to type on the PC" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="send"></textarea>
+      <button type="button" class="kb-act kb-slash" id="kbSlash" aria-label="Send slash — focus YouTube search on the PC" title="Focus YouTube search (/)">/</button>
+      <button type="button" class="kb-act" id="kbPaste" aria-label="Paste phone clipboard and send to the PC" title="Paste phone clipboard and send"><svg class="ic"><use href="#i-clip"/></svg></button>
+    </div>
+    <div class="kb-hint">Tap <b>/</b> first to focus YouTube’s search box · text goes to the PC’s active field</div>
     <div class="quick" id="kbQuick"></div>
   </aside>
 
@@ -1593,17 +2022,17 @@ body:has(#settings.open) #scrim.show{background:rgba(0,0,0,.22)}
        combo() path; brightness is the only new PC-side capability. -->
   <div id="sysOverlay" aria-hidden="true">
     <aside class="sheet" id="sysPanel" role="dialog" aria-label="System control panel">
-      <div class="sheet-h"><h2>System</h2><button class="ibtn" id="sysClose" aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button></div>
-      <div class="scroll">
+      <div class="sheet-h" id="sysMainHead"><button class="ibtn" id="sysNotifyOpenBtn" aria-label="PC notifications" title="PC notifications"><svg class="ic"><use href="#i-bell"/></svg></button><h2>System</h2><button class="ibtn" id="sysClose" aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button></div>
+      <div class="scroll" id="sysMainScroll">
         <div class="sys-levels">
           <div class="sys-row" id="sysVolRow">
-            <button class="sys-vol-toggle" id="sysMute" type="button" aria-label="Toggle mute" title="Toggle mute"><svg class="ic"><use href="#i-vol"/></svg></button>
-            <input type="range" id="sysVol" min="0" max="100" step="2" value="50" aria-label="PC volume">
+            <button class="sys-vol-toggle" id="sysMute" type="button" aria-label="Toggle mute" aria-pressed="false" title="Toggle mute"><svg class="ic"><use href="#i-vol"/></svg></button>
+            <input type="range" id="sysVol" min="0" max="100" step="2" value="50" aria-label="PC volume" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50">
             <span class="sys-val" id="sysVolV">50%</span>
           </div>
           <div class="sys-row" id="sysBriRow">
             <span class="sys-ico-box" aria-hidden="true"><svg class="ic"><use href="#i-sun"/></svg></span>
-            <input type="range" id="sysBri" min="0" max="100" step="1" value="50" aria-label="PC screen brightness">
+            <input type="range" id="sysBri" min="0" max="100" step="1" value="50" aria-label="PC screen brightness" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50">
             <span class="sys-val" id="sysBriV">50%</span>
           </div>
           <div class="sys-uns" id="sysBriUn" hidden><svg class="ic"><use href="#i-sun"/></svg><span>This display doesn’t support brightness control</span></div>
@@ -1626,10 +2055,114 @@ body:has(#settings.open) #scrim.show{background:rgba(0,0,0,.22)}
             <div class="np-eq" id="npEq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
           </div>
           <div class="np-prog" id="npProg">
-            <div class="np-bar"><div class="np-bar-fill" id="npBarFill"></div><div class="np-bar-dot" id="npBarDot"></div></div>
+            <div class="np-bar" id="npBar" role="slider" tabindex="0" aria-label="Seek" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0" aria-valuetext="No media timeline" aria-disabled="true"><div class="np-bar-fill" id="npBarFill"></div><div class="np-bar-dot" id="npBarDot"></div></div>
             <div class="np-times"><span id="npPos">0:00</span><span id="npRem">--:--</span></div>
           </div>
           <div class="sys-grid m5" id="sysMediaGrid"></div>
+        </div>
+
+        <div class="sys-h">Per-app volume</div>
+        <section class="sys-card" id="sysAppsCard" aria-label="Per-app volume">
+          <div class="sys-card-head">
+            <div class="l-wrap"><div class="l">Audio sessions</div><div class="s" id="sysAppsSub">Loads when the panel opens</div></div>
+            <button class="sys-refresh-btn" id="sysAppsRefreshBtn" type="button" aria-label="Refresh apps" title="Refresh apps"><svg class="ic"><use href="#i-refresh"/></svg></button>
+          </div>
+          <div class="sys-list" id="sysAppsList"></div>
+        </section>
+
+        <div class="sys-h">Windows</div>
+        <section class="sys-card" id="sysWinCard" aria-label="Windows">
+          <div class="sys-card-head">
+            <div class="l-wrap"><div class="l">Open windows</div><div class="s" id="sysWinSub">Loads when the panel opens</div></div>
+            <button class="sys-refresh-btn" id="sysWinRefreshBtn" type="button" aria-label="Refresh windows" title="Refresh windows"><svg class="ic"><use href="#i-refresh"/></svg></button>
+          </div>
+          <div class="sys-list" id="sysWindowsList"></div>
+        </section>
+
+        <div class="sys-h">Files &amp; clipboard</div>
+        <section class="sys-card" id="sysXferCard" aria-label="File transfer and clipboard">
+          <div class="sys-card-head">
+            <div class="l-wrap"><div class="l">Phone ↔ PC</div><div class="s" id="sysXferSub" role="status" aria-live="polite">Loads when the panel opens</div></div>
+            <button class="sys-refresh-btn" id="sysXferRefreshBtn" type="button" aria-label="Refresh files" title="Refresh files"><svg class="ic"><use href="#i-refresh"/></svg></button>
+          </div>
+          <div class="xfer-body">
+            <div class="xfer-actions">
+              <button class="xfer-act" id="sysXferPickBtn" type="button"><svg class="ic" aria-hidden="true"><use href="#i-folder"/></svg><span class="xfer-act-txt"><b>Send file</b><small>Phone → PC folder</small></span></button>
+              <button class="xfer-act" id="sysClipGetBtn" type="button"><svg class="ic" aria-hidden="true"><use href="#i-clip"/></svg><span class="xfer-act-txt"><b>Get PC clipboard</b><small>Text or image → phone</small></span></button>
+              <button class="xfer-act" id="sysClipSendBtn" type="button"><svg class="ic" aria-hidden="true"><use href="#i-clip"/></svg><span class="xfer-act-txt"><b>Send clipboard</b><small>Phone text → PC</small></span></button>
+              <button class="xfer-act" id="sysClipImgSendBtn" type="button"><svg class="ic" aria-hidden="true"><use href="#i-clip"/></svg><span class="xfer-act-txt"><b>Send image</b><small>Image → PC clipboard</small></span></button>
+              <input type="file" id="sysXferFile" hidden multiple>
+              <input type="file" id="sysClipImgFile" accept="image/*" hidden>
+            </div>
+            <div class="xfer-autosync">
+              <div class="l-wrap"><div class="l">Auto-sync clipboard</div><div class="s">Keeps phone and PC clipboards matched while Zynk is open</div></div>
+              <button class="sw" id="sysClipAutoSw" type="button" role="switch" aria-checked="false" aria-label="Auto-sync clipboard"></button>
+            </div>
+            <div class="xfer-progress" id="sysXferProg" hidden aria-hidden="true"><div class="xfer-progress-fill" id="sysXferProgFill"></div></div>
+            <div class="xfer-progress-txt" id="sysXferProgTxt" role="status" aria-live="polite" hidden></div>
+            <div class="xfer-clip" id="sysClipBox" hidden>
+              <img class="xfer-clip-img" id="sysClipImg" alt="PC clipboard image" hidden>
+              <div class="xfer-clip-text" id="sysClipText"></div>
+              <div class="xfer-clip-acts">
+                <button class="sys-mini-btn" id="sysClipCopyBtn" type="button">Copy</button>
+                <button class="sys-mini-btn" id="sysClipHideBtn" type="button">Hide</button>
+              </div>
+            </div>
+            <div class="sys-list" id="sysXferList"></div>
+          </div>
+        </section>
+
+        <div id="sysNote" class="foot" hidden></div>
+      </div>
+      <div class="sys-notify-view" id="sysNotifyView" hidden>
+        <div class="sys-notify-head">
+          <button class="ibtn" id="sysNotifyBackBtn" aria-label="Back to System" title="Back"><svg class="ic"><use href="#i-back"/></svg></button>
+          <div class="l-wrap"><div class="l">Notifications</div><div class="s" id="sysNotifySub" role="status" aria-live="polite">Loads when opened</div></div>
+          <button class="sys-refresh-btn" id="sysNotifyRefreshBtn" type="button" aria-label="Refresh notifications" title="Refresh notifications"><svg class="ic"><use href="#i-refresh"/></svg></button>
+          <button class="sys-refresh-btn" id="sysNotifyClearBtn" type="button" aria-label="Clear notifications" title="Clear notifications"><svg class="ic"><use href="#i-x"/></svg></button>
+          <button class="ibtn" id="sysNotifyViewCloseBtn" aria-label="Close" title="Close"><svg class="ic"><use href="#i-x"/></svg></button>
+        </div>
+        <div class="sys-notify-pushrow">
+          <span class="s" id="sysNotifyPushSub">Get a real phone notification even when Zynk is closed</span>
+          <button class="sys-mini-btn" id="sysNotifyPushBtn" type="button">Enable push</button>
+        </div>
+        <div class="scroll sys-notify-list" id="sysNotifyList"></div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- OpenCode activity: a read-only mirror of what the local OpenCode
+       service is doing. The PC pushes normalised activity frames on the
+       feature bus; this panel only ever reads them. There is no way to
+       answer a permission, fill a form or send a prompt from here. -->
+  <div id="ocOverlay" aria-hidden="true">
+    <aside class="sheet" id="ocPanel" role="dialog" aria-label="OpenCode activity">
+      <div class="sheet-h">
+        <h2>OpenCode</h2>
+        <button class="ibtn" id="ocClose" aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button>
+      </div>
+      <div class="scroll" id="ocScroll">
+        <div class="oc-hero" id="ocHero" data-oc="idle">
+          <div class="oc-hero-row">
+            <span class="oc-badge" id="ocBadge"><svg class="ic" aria-hidden="true"><use id="ocBadgeIcon" href="#i-clock"/></svg><span id="ocBadgeTxt">Idle</span></span>
+            <span class="oc-link" id="ocLink"><i class="oc-link-dot"></i><span id="ocLinkTxt">Offline</span></span>
+          </div>
+          <div class="oc-project" id="ocProject">OpenCode</div>
+          <div class="oc-meta" id="ocMeta">Waiting for activity</div>
+        </div>
+        <div class="oc-ask" id="ocAsk" hidden>
+          <svg class="ic" aria-hidden="true"><use id="ocAskIcon" href="#i-lock"/></svg>
+          <div>
+            <div class="l" id="ocAskTitle">OpenCode needs permission</div>
+            <div class="s" id="ocAskSub">Informational only — answer it on your PC.</div>
+          </div>
+        </div>
+        <div class="oc-h">Recent activity</div>
+        <div class="oc-list" id="ocList"></div>
+        <div class="oc-empty" id="ocEmpty">
+          <svg class="ic" aria-hidden="true"><use href="#i-code"/></svg>
+          <div class="l" id="ocEmptyTitle">No activity yet</div>
+          <div class="s" id="ocEmptySub">OpenCode events appear here while it works on your PC.</div>
         </div>
       </div>
     </aside>
@@ -1774,8 +2307,9 @@ const DEF = {
   sysVol: 50,   // panel volume estimate: Desk volume keys are relative (2% steps), so the phone tracks its own best guess
   coop: false,
   coopAuto: false,   // true when co-op was switched on only because this phone joined as P2+
-  keepAwake: true, showPing: true,
+  keepAwake: true, showPing: true, showOc: false,
   winBtns: false, winBtnsPos: 'tr',
+  searchPillPos: 'top',
   drive: { steerMode: 'tilt', steerSens: 1, steerDz: 0.12, steerSmooth: 0.15, steerInv: false, steerRange: 35, forceLandscape: true },
   wheelSlices: { game: [], desk: [], drive: [] },
   canvas: { drawMode: 'draw', coordMode: 'abs', ink: true, penOnly: false, aspect: true, penBtn: 'right', app: 'art' },
@@ -1851,6 +2385,24 @@ function applyWinBtns() {
     if (host === $('app') && $('bar') && $('bar').nextSibling) host.insertBefore(wb, $('bar').nextSibling);
     else host.appendChild(wb);
   }
+}
+function applySearchPill() {
+  const p = $('qpill'); if (!p) return;
+  const pos = (S.searchPillPos === 'bottom' || S.searchPillPos === 'off') ? S.searchPillPos : 'top';
+  S.searchPillPos = pos;
+  p.dataset.pos = pos;
+  document.body.classList.toggle('pill-top', pos === 'top');
+  const host = (mode === 'desk') ? $('deskPad') : (mode === 'pad') ? $('padSurf') : $('app');
+  if (host && p.parentElement !== host) {
+    if (host === $('app') && $('bar') && $('bar').nextSibling) host.insertBefore(p, $('bar').nextSibling);
+    else host.appendChild(p);
+  }
+}
+function applyOc() {
+  const on = S.showOc === true;
+  document.body.classList.toggle('oc-off', !on);
+  if (!on) { if (typeof closeOcPanel === 'function') closeOcPanel(); }
+  else { if (typeof ocSyncConn === 'function') ocSyncConn(); if (typeof ocMarkBtn === 'function') ocMarkBtn(); }
 }
 function updatePlayerTag() {
   const tag = $('playerTag');
@@ -1992,15 +2544,15 @@ const DEFAULTS = {
         B('lt','LT','LT','#60a5fa',.77,.33,70), B('rt','RT','RT','#fb7185',.90,.45,84),
         B('y','Y','Y','#c084fc',.77,.60,62), B('a','A','A','#34d399',.90,.78,92),
         B('b','B','B','#fb7185',.77,.85,64), B('x','X','X','#fbbf24',.64,.86,58)],
-    p: [ST(.27,.84,150),
+    p: [ST(.27,.865,150),
         B('lb','LB','LB','#94a3b8',.09,.22,52,'square'), B('rb','RB','RB','#94a3b8',.91,.22,52,'square'),
         B('lt','LT','LT','#60a5fa',.13,.46,68), B('rt','RT','RT','#fb7185',.85,.40,80),
-        B('y','Y','Y','#c084fc',.85,.60,60), B('x','X','X','#fbbf24',.64,.69,56),
-        B('a','A','A','#34d399',.84,.82,90), B('b','B','B','#fb7185',.62,.91,62)],
+        B('y','Y','Y','#c084fc',.85,.60,60), B('x','X','X','#fbbf24',.64,.72,56),
+        B('a','A','A','#34d399',.84,.84,90), B('b','B','B','#fb7185',.62,.925,62)],
   },
   pad: {
     l: [B('l','L','MOUSE_LEFT','#34d399',.13,.80,88), B('air','AIR','GYRO_HOLD','#60a5fa',.5,.84,64), B('r','R','MOUSE_RIGHT','#fb7185',.87,.80,88)],
-    p: [B('l','L','MOUSE_LEFT','#34d399',.22,.88,92), B('air','AIR','GYRO_HOLD','#60a5fa',.5,.89,64), B('r','R','MOUSE_RIGHT','#fb7185',.78,.88,92)],
+    p: [B('l','L','MOUSE_LEFT','#34d399',.22,.90,92), B('air','AIR','GYRO_HOLD','#60a5fa',.5,.91,64), B('r','R','MOUSE_RIGHT','#fb7185',.78,.90,92)],
   },
   desk: { l: [], p: [] },
   canvas: { l: [], p: [] },
@@ -2009,7 +2561,7 @@ const DEFAULTS = {
         B('gearup','RB','RB','#94a3b8',.84,.16,54,'square'), B('geardn','LB','LB','#94a3b8',.16,.16,54,'square'),
         B('hb','A','A','#fbbf24',.5,.2,62), B('cam','Y','Y','#c084fc',.5,.34,54), B('horn','LS','LS','#f472b6',.78,.34,54),
         B('clu','X','X','#38bdf8',.5,.48,54)],
-    p: [SL('brake','brake','#fb7185',.16,.60,170,'v'), SL('throttle','throttle','#34d399',.84,.60,170,'v'), SL('steer','steer','#60a5fa',.5,.9,260,'h'),
+    p: [SL('brake','brake','#fb7185',.16,.64,170,'v'), SL('throttle','throttle','#34d399',.84,.64,170,'v'), SL('steer','steer','#60a5fa',.5,.925,260,'h'),
         B('gearup','RB','RB','#94a3b8',.78,.22,50,'square'), B('geardn','LB','LB','#94a3b8',.22,.22,50,'square'),
         B('hb','A','A','#fbbf24',.5,.2,58), B('cam','Y','Y','#c084fc',.5,.33,50), B('horn','LS','LS','#f472b6',.74,.33,50),
         B('clu','X','X','#38bdf8',.5,.46,50)],
@@ -2080,9 +2632,596 @@ document.addEventListener('touchstart', () => setWake(true), { once: true, passi
    WebSocket
 ================================================================ */
 let ws = null, wsTimer = null, wsRetry = 0, rtt = null, pingTimer = null, wsState = 'off', pairingPin = null, paired = false, pcAspect = 16 / 9;
-let playerSlot = null, slotFull = false, fullWarned = false;
+/* ================================================================
+   OpenCode activity (M5-P2)
+
+   A read-only mirror of what the local OpenCode service is doing.
+   The PC pushes normalised activity frames on the feature bus
+   (channel "dev.activity"); this code only ever *reads* them.
+
+   Nothing here sends anything back: no prompt, no permission
+   answer, no form reply, no session change. It is a monitor, and
+   the only thing a phone can do with a permission request is notice
+   that it is there.
+
+   The module is deliberately split in two:
+     * OC  - pure state and formatting. No DOM, no timers, no
+            network. This is the part the tests exercise.
+     * the oc* functions - the sheet, the rendering and the wiring.
+   ================================================================ */
+
+/* ===== OC-LOGIC-START ===== */
+const OC_CHANNEL = 'dev.activity';
+const OC_KINDS = ['running', 'waiting', 'done', 'interrupted', 'error', 'project'];
+const OC_MAX_EVENTS = 40;          // how much history the phone keeps
+const OC_STALE_MS = 120000;        // no news for two minutes = "idle"
+
+const OC = (() => {
+  const KINDS = new Set(OC_KINDS);
+  const state = { events: [], seen: new Set(), ask: null, unverified: false };
+
+  // Only a short, boring token survives: letters, digits, dot, dash
+  // and underscore. A value that carries anything else - a path, a
+  // sentence, a secret - is dropped whole rather than rendered as a
+  // mangled husk of itself. The PC already publishes such tokens; this
+  // is the second lock, on the phone.
+  function clean(value, max) {
+    if (typeof value !== 'string' || !value) return '';
+    if (value.length > 256) return '';
+    if (!/^[A-Za-z0-9._-]+$/.test(value)) return '';
+    return value.slice(0, max);
+  }
+
+  // Turn one raw frame value into a normalised event, or null when it
+  // is not something we understand. A future OpenCode build that
+  // changes the shape must not be able to break this screen.
+  function valid(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    if (raw.source !== 'opencode') return null;
+    if (typeof raw.kind !== 'string' || !KINDS.has(raw.kind)) return null;
+    if (typeof raw.at !== 'number' || !isFinite(raw.at) || raw.at <= 0) return null;
+    return {
+      kind: raw.kind,
+      at: raw.at,
+      session: clean(raw.session, 64),
+      project: clean(raw.project, 64),
+      detail: clean(raw.detail, 64),
+    };
+  }
+
+  // Two frames with the same content are the same event, whatever
+  // order they arrive in.
+  function key(e) {
+    return e.kind + '|' + e.at + '|' + e.session + '|' + e.project + '|' + e.detail;
+  }
+
+  // Accept one frame. Returns the stored event, or null when the
+  // frame was malformed or a duplicate.
+  function apply(raw) {
+    const e = valid(raw);
+    if (!e) return null;
+    const k = key(e);
+    if (state.seen.has(k)) return null;
+    state.seen.add(k);
+    state.events.push(e);
+    // A fresh event re-verifies whatever we knew before the outage.
+    state.unverified = false;
+    // Newest first, whatever order the frames arrived in.
+    state.events.sort((a, b) => b.at - a.at || (a.session < b.session ? 1 : -1));
+    if (state.events.length > OC_MAX_EVENTS) {
+      const dropped = state.events.splice(OC_MAX_EVENTS);
+      for (const d of dropped) state.seen.delete(key(d));
+    }
+    if (e.kind === 'waiting' && (e.detail === 'permission' || e.detail === 'form')) {
+      state.ask = { type: e.detail, at: e.at, project: e.project, session: e.session };
+    } else if (e.kind === 'running' && state.ask && e.at >= state.ask.at) {
+      // The request was answered (or moved on): stop flagging it.
+      state.ask = null;
+    }
+    return e;
+  }
+
+  // The activity the phone shows as "current": the newest event that
+  // is not a bare project update.
+  function current() {
+    for (const e of state.events) if (e.kind !== 'project') return e;
+    return null;
+  }
+  // The newest project we have heard about.
+  function project() {
+    for (const e of state.events) if (e.project) return e.project;
+    return '';
+  }
+  function latestAt() { return state.events.length ? state.events[0].at : 0; }
+  function events() { return state.events; }
+  function ask() { return state.ask; }
+  // The connection dropped: we can no longer know whether the request
+  // we saw is still open, so we stop claiming that it is.
+  function forgetAsk() { state.ask = null; }
+  // The connection dropped: what we knew may be out of date. It is
+  // marked stale until a fresh event proves otherwise.
+  function markUnverified() { state.unverified = true; }
+  // The connection is back: we are listening again, so the feed is
+  // judged by time alone until a fresh event proves otherwise.
+  function markVerified() { state.unverified = false; }
+  function clear() { state.events.length = 0; state.seen.clear(); state.ask = null; state.unverified = false; }
+
+  // What the event is called, in the phone's words.
+  function label(e) {
+    if (!e) return 'Idle';
+    if (e.kind === 'waiting') {
+      if (e.detail === 'permission') return 'Needs permission';
+      if (e.detail === 'form') return 'Needs a form';
+      return 'Idle';
+    }
+    if (e.kind === 'running') return 'Working';
+    if (e.kind === 'done') return 'Finished';
+    if (e.kind === 'interrupted') return 'Interrupted';
+    if (e.kind === 'error') return 'Error';
+    if (e.kind === 'project') return 'Project updated';
+    return 'Idle';
+  }
+  // Which sprite symbol stands for it.
+  function icon(e) {
+    if (!e) return '#i-clock';
+    if (e.kind === 'waiting') {
+      if (e.detail === 'permission') return '#i-lock';
+      if (e.detail === 'form') return '#i-form';
+      return '#i-clock';
+    }
+    if (e.kind === 'running') return '#i-activity';
+    if (e.kind === 'done') return '#i-check';
+    if (e.kind === 'interrupted') return '#i-stop';
+    if (e.kind === 'error') return '#i-alert';
+    if (e.kind === 'project') return '#i-folder';
+    return '#i-clock';
+  }
+  // The second line of a row: what it was about.
+  function subject(e) {
+    if (!e) return '';
+    if (e.detail === 'permission') return 'Permission request';
+    if (e.detail === 'form') return 'Form request';
+    if (e.kind === 'error' && e.detail) return e.detail;
+    const bits = [];
+    if (e.project) bits.push(e.project);
+    if (e.session) bits.push(e.session);
+    return bits.join(' · ');
+  }
+  // Wall-clock time of an event, HH:MM:SS.
+  //
+  // A relative "2m ago" would be nicer to scan, but the panel only
+  // redraws when something happens, so a relative time would freeze
+  // and quietly start lying. The wall clock does not.
+  function clock(ms) {
+    const d = new Date(ms);
+    const p = n => (n < 10 ? '0' : '') + n;
+    return p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+  }
+  // Has the feed gone quiet?
+  function isStale(now) {
+    if (state.unverified) return true;
+    const latest = latestAt();
+    if (!latest) return true;
+    return (now - latest) > OC_STALE_MS;
+  }
+
+  return {
+    apply, valid, current, project, latestAt, events, ask,
+    forgetAsk, markUnverified, markVerified, clear,
+    label, icon, subject, clock, isStale,
+  };
+})();
+/* ===== OC-LOGIC-END ===== */
+
+/* ===== OC-DOM-START ===== */
+/* The sheet, the rendering and the wiring. */
+let ocOpen = false, ocStaleT = null;
+const ocOv = $('ocOverlay'), ocSheet = $('ocPanel');
+
+// One timer, one shot: it fires exactly when the feed goes quiet and
+// re-renders the "stale" marker. It is never a polling loop.
+function ocScheduleStale() {
+  if (ocStaleT) { clearTimeout(ocStaleT); ocStaleT = null; }
+  const latest = OC.latestAt();
+  if (!latest) return;
+  const wait = Math.max(0, latest + OC_STALE_MS - Date.now()) + 60;
+  ocStaleT = setTimeout(() => { ocStaleT = null; ocRender(); ocMarkBtn(); }, wait);
+}
+
+// The top-bar button carries the state at a glance: a green dot while
+// OpenCode is working, amber while it is waiting for the owner.
+function ocMarkBtn() {
+  const btn = $('ocBtn');
+  if (!btn) return;
+  const ask = OC.ask();
+  const cur = OC.current();
+  btn.classList.toggle('warn', !!ask);
+  btn.classList.toggle('live', !ask && !!cur && cur.kind === 'running');
+}
+
+function ocApplyFrame(m) {
+  if (!m || m.k !== OC_CHANNEL) return;
+  // The bus numbers the frames on a channel, but the number is not
+  // what makes a frame the same frame: the content is. A duplicate is
+  // caught by the event key, so a frame that carries something new is
+  // never dropped just because its number repeated.
+  const e = OC.apply(m.v);
+  if (!e) return;
+  ocMarkBtn();
+  ocScheduleStale();
+  if (e.kind === 'waiting' && (e.detail === 'permission' || e.detail === 'form')) {
+    // Informational only. The owner answers it on the PC; the phone
+    // never sends anything back.
+    if (!ocOpen && S.showOc === true) {
+      toast(e.detail === 'permission'
+        ? 'OpenCode is waiting for permission'
+        : 'OpenCode is waiting for a form', 3600);
+    }
+  }
+  if (ocOpen) ocRender();
+}
+
+function ocRender() {
+  const hero = $('ocHero');
+  if (!hero) return;
+  const now = Date.now();
+  const live = wsState === 'live';
+  const cur = OC.current();
+  const latest = OC.latestAt();
+  const stale = OC.isStale(now);
+
+  hero.setAttribute('data-oc', cur ? cur.kind : 'idle');
+  hero.classList.toggle('stale', !live || stale);
+  $('ocBadgeIcon').setAttribute('href', OC.icon(cur));
+  $('ocBadgeTxt').textContent = OC.label(cur);
+  $('ocProject').textContent = OC.project() || 'OpenCode';
+
+  const meta = [];
+  if (latest) meta.push('Updated ' + OC.clock(latest));
+  if (cur) {
+    if (cur.session) meta.push(cur.session.length > 14 ? cur.session.slice(0, 14) + '…' : cur.session);
+    if (cur.kind === 'error' && cur.detail) meta.push(cur.detail);
+    else if (cur.kind === 'waiting' && cur.detail) meta.push(cur.detail === 'permission' ? 'Permission' : 'Form');
+  }
+  // A quiet feed says so in words, not only by looking dim. When the
+  // connection is down the chip above already says that instead.
+  if (live && stale && latest) meta.push('No new activity');
+  $('ocMeta').textContent = meta.join(' · ') || 'Waiting for activity';
+
+  // The "waiting for you" card is only shown while it is genuinely
+  // open: a stale or dropped connection cannot vouch for it.
+  const ask = (live && !stale) ? OC.ask() : null;
+  const askEl = $('ocAsk');
+  askEl.hidden = !ask;
+  if (ask) {
+    $('ocAskIcon').setAttribute('href', ask.type === 'permission' ? '#i-lock' : '#i-form');
+    $('ocAskTitle').textContent = ask.type === 'permission'
+      ? 'OpenCode needs permission' : 'OpenCode needs a form';
+    $('ocAskSub').textContent = 'Informational only — answer it on your PC.';
+  }
+
+  const list = $('ocList');
+  list.textContent = '';
+  const evs = OC.events();
+  for (const e of evs) {
+    const row = document.createElement('div');
+    row.className = 'oc-row';
+    row.setAttribute('data-oc', e.kind);
+    const ico = document.createElement('span');
+    ico.className = 'oc-ico';
+    ico.innerHTML = '<svg class="ic" aria-hidden="true"><use href="' + OC.icon(e) + '"/></svg>';
+    const main = document.createElement('div');
+    main.className = 'oc-row-main';
+    const l = document.createElement('div');
+    l.className = 'oc-row-l';
+    l.textContent = OC.label(e);
+    const s = document.createElement('div');
+    s.className = 'oc-row-s';
+    s.textContent = OC.subject(e) || 'OpenCode';
+    main.append(l, s);
+    const t = document.createElement('div');
+    t.className = 'oc-row-t';
+    t.textContent = OC.clock(e.at);
+    row.append(ico, main, t);
+    list.appendChild(row);
+  }
+  const empty = $('ocEmpty');
+  empty.hidden = evs.length > 0;
+  if (!evs.length) {
+    $('ocEmptyTitle').textContent = live ? 'No activity yet' : 'Waiting for the PC';
+    $('ocEmptySub').textContent = live
+      ? 'OpenCode events appear here while it works. The owner grants "Developer activity" for this phone on the PC.'
+      : 'Connect to your PC to see what OpenCode is doing.';
+  }
+}
+
+function ocSyncConn() {
+  const link = $('ocLink');
+  if (!link) return;
+  const live = wsState === 'live';
+  // The connection is back: the feed is judged by time again, not by
+  // the outage that ended.
+  if (live) OC.markVerified();
+  link.classList.toggle('on', live);
+  link.classList.toggle('off', wsState === 'off');
+  link.classList.toggle('wait', wsState === 'connecting');
+  $('ocLinkTxt').textContent = live ? 'Connected' : wsState === 'connecting' ? 'Reconnecting' : 'Offline';
+  if (ocOpen) ocRender();
+}
+
+function openOcPanel() {
+  if (ocOpen || !started || S.showOc !== true) return;
+  ocOpen = true; uiOpen++;
+  ocOv.classList.add('show'); ocOv.setAttribute('aria-hidden', 'false');
+  ocSheet.classList.add('open');
+  $('ocBtn').setAttribute('aria-expanded', 'true');
+  ocRender();
+  sheetOpen(ocSheet, 40, 0.34);
+  // Focus management: move focus into the sheet
+  try { ocSheet.focus({ preventScroll: true }); } catch (e) {}
+}
+function closeOcPanel() {
+  if (!ocOpen) return;
+  ocOpen = false; uiOpen = Math.max(0, uiOpen - 1);
+  sheetStopMotion(ocSheet);
+  ocOv.classList.remove('show'); ocOv.setAttribute('aria-hidden', 'true');
+  ocSheet.classList.remove('open');
+  $('ocBtn').setAttribute('aria-expanded', 'false');
+}
+$('ocBtn').addEventListener('click', () => { if (ocOpen) closeOcPanel(); else openOcPanel(); haptic(); });
+$('ocClose').addEventListener('click', () => { closeOcPanel(); haptic(); });
+ocOv.addEventListener('pointerdown', e => { if (e.target === ocOv) closeOcPanel(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && ocOpen) closeOcPanel(); });
+
+// Sheet motion helpers: numeric, interruptible, reduced-motion aware.
+const reducedMotion = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
+
+function sheetStopMotion(el) {
+  if (!el) return;
+  const m = el.__sheetMotion;
+  if (m) {
+    m.active = false;
+    if (m.cancel) { try { m.cancel(); } catch (e) {} }
+    el.__sheetMotion = null;
+  }
+  if (el.classList) el.classList.remove('sheet--animating', 'sheet--dragging');
+  if (el.style) { el.style.translate = ''; el.style.opacity = ''; }
+}
+
+// Critically damped spring on a sheet's translate offset (px from rest).
+// `response` is the approximate settle time in seconds. The spring starts
+// from the current offset and velocity, so interrupted motion never jumps.
+function sheetSpring(el, fromX, fromY, toX, toY, vx, vy, response, fade, onDone) {
+  if (!el) { if (onDone) onDone(); return; }
+  const prev = el.__sheetMotion;
+  if (prev) {
+    prev.active = false;
+    if (prev.cancel) { try { prev.cancel(); } catch (e) {} }
+  }
+  const motion = { x: fromX, y: fromY, active: true, cancel: null };
+  el.__sheetMotion = motion;
+  if (!el.style) { motion.active = false; if (onDone) onDone(); return; }
+  const total = Math.hypot(toX - fromX, toY - fromY);
+  const apply = (x, y) => {
+    motion.x = x; motion.y = y;
+    el.style.translate = x.toFixed(2) + 'px ' + y.toFixed(2) + 'px';
+    if (fade && total > 0.5) {
+      const d = Math.hypot(toX - x, toY - y);
+      el.style.opacity = String(Math.max(0, Math.min(1, d / total)));
+    }
+  };
+  const finish = () => {
+    if (!motion.active) return;
+    motion.active = false;
+    if (el.__sheetMotion === motion) el.__sheetMotion = null;
+    apply(toX, toY);
+    if (onDone) onDone();
+    if (el.style) { el.style.translate = ''; el.style.opacity = ''; }
+    if (el.classList) el.classList.remove('sheet--animating', 'sheet--dragging');
+  };
+  if (reducedMotion.matches || total < 0.5) { finish(); return; }
+  apply(fromX, fromY);
+  const R = Math.max(0.08, response || 0.3);
+  const T = R / (2 * Math.PI);
+  const maxT = R * 1.25;
+  const t0 = performance.now();
+  let raf = 0;
+  motion.cancel = () => { try { cancelAnimationFrame(raf); } catch (e) {} };
+  const step = (now) => {
+    if (!motion.active) return;
+    const t = Math.max(0, (now - t0) / 1000);
+    const et = Math.exp(-t / T);
+    const ax = fromX - toX, bx = vx + ax / T;
+    const ay = fromY - toY, by = vy + ay / T;
+    const x = toX + (ax + bx * t) * et;
+    const y = toY + (ay + by * t) * et;
+    apply(x, y);
+    if (t >= maxT || (t > 0.05 && Math.hypot(toX - x, toY - y) <= Math.max(0.35, total * 0.005))) {
+      finish(); return;
+    }
+    raf = requestAnimationFrame(step);
+  };
+  raf = requestAnimationFrame(step);
+}
+
+// Spring a sheet in from a small offset along the current dismiss axis.
+function sheetOpen(el, from, response) {
+  if (!el) return;
+  let land = false;
+  try { land = !!(window.matchMedia && window.matchMedia('(orientation: landscape)').matches); } catch (e) {}
+  let sx = 0, sy = 0;
+  const pm = el.__sheetMotion;
+  if (pm && pm.active) { sx = pm.x; sy = pm.y; }
+  else if (land) sx = from;
+  else sy = from;
+  if (el.style && el.classList) el.classList.add('sheet--animating');
+  sheetSpring(el, sx, sy, 0, 0, 0, 0, response || 0.34, false);
+}
+/* ===== OC-DOM-END ===== */
+
+/* Sheet drag-to-dismiss recognizer.
+   Drag starts only from a sheet's non-interactive header/background: sliders,
+   buttons, switches and scroll regions are never hijacked. Portrait dismisses
+   downward; landscape rightward. On release the sheet either springs back or
+   carries its velocity all the way off screen (full dismiss animation) before
+   onDismiss runs. Every exit path releases pointer capture and cleans up. */
+function makeSheetDragger(sheetId, overlayId, onDismiss) {
+  const sheet = $(sheetId);
+  const overlay = overlayId ? $(overlayId) : null;
+  if (!sheet) return;
+  const host = (overlay && overlay.contains && overlay.contains(sheet)) ? overlay : sheet;
+  let pid = null, dragging = false, cancelled = false, dragLand = false;
+  let startX = 0, startY = 0, baseX = 0, baseY = 0, dragX = 0, dragY = 0, off = 0;
+  let samples = [];
+  const landQuery = window.matchMedia ? window.matchMedia('(orientation: landscape)') : null;
+  const isLand = () => (landQuery ? landQuery.matches : window.innerWidth > window.innerHeight);
+  const clock = () => (performance && performance.now ? performance.now() : Date.now());
+  const interactiveSel = 'input,button,select,textarea,a,label,.sw,.sysbtn,.chip,.ibtn,.sheet-back,.set-nav-row,.scroll';
+
+  // A drag may only start inside the sheet, outside scroll content and away
+  // from any interactive control.
+  const safeStart = (target) => {
+    if (!target || !target.closest || !sheet.contains || !sheet.contains(target)) return false;
+    if (target.closest('.scroll')) return false;
+    const hit = target.closest(interactiveSel);
+    return !hit || !sheet.contains(hit);
+  };
+  const track = (pos, t) => {
+    samples.push({ p: pos, t });
+    while (samples.length > 2 && t - samples[0].t > 120) samples.shift();
+  };
+  const velocity = () => {          // px/s along the dismiss axis
+    if (samples.length < 2) return 0;
+    const a = samples[0], b = samples[samples.length - 1];
+    if (clock() - b.t > 100) return 0;   // finger paused before release: no flick
+    const dt = b.t - a.t;
+    return dt > 0 ? ((b.p - a.p) / dt) * 1000 : 0;
+  };
+  const clearDragStyles = () => {
+    sheet.classList.remove('sheet--dragging');
+    if (sheet.style) { sheet.style.translate = ''; sheet.style.opacity = ''; }
+  };
+  const snapBack = () => {
+    if (Math.abs(dragX) > 0.5 || Math.abs(dragY) > 0.5) {
+      sheetSpring(sheet, dragX, dragY, 0, 0, 0, 0, 0.3, false);
+    } else {
+      clearDragStyles();
+    }
+  };
+  const resetGesture = (springBack) => {
+    if (pid === null) return;
+    const id = pid; pid = null;
+    try { if (sheet.hasPointerCapture && sheet.hasPointerCapture(id)) sheet.releasePointerCapture(id); } catch (e) {}
+    dragging = false; cancelled = false;
+    if (!springBack) return;
+    if (!sheet.classList.contains('open')) return;
+    snapBack();
+  };
+
+  host.addEventListener('pointerdown', e => {
+    if (pid !== null || !started || paused) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (e.isPrimary === false) return;
+    if (!sheet.classList.contains('open')) return;
+    if (!safeStart(e.target)) return;
+    // An in-flight open/close spring is interrupted at its live position.
+    const prev = sheet.__sheetMotion;
+    if (prev && prev.active) {
+      baseX = prev.x; baseY = prev.y;
+      if (prev.cancel) { try { prev.cancel(); } catch (er) {} }
+      prev.active = false;
+      sheet.__sheetMotion = null;
+    } else { baseX = 0; baseY = 0; }
+    dragX = baseX; dragY = baseY;
+    pid = e.pointerId;
+    startX = e.clientX; startY = e.clientY;
+    dragging = false; cancelled = false; dragLand = isLand();
+    off = 0; samples = [];
+    try { if (sheet.setPointerCapture) sheet.setPointerCapture(pid); } catch (er) {}
+  }, { passive: true });
+
+  host.addEventListener('pointermove', e => {
+    if (pid === null || e.pointerId !== pid) return;
+    if (!sheet.classList.contains('open')) { resetGesture(false); return; }
+    if (cancelled) return;
+    const land = isLand();
+    if (land !== dragLand) { resetGesture(true); return; }   // rotated mid-drag: never guess an axis
+    const dx = e.clientX - startX, dy = e.clientY - startY;
+    if (!dragging) {
+      if (Math.hypot(dx, dy) < 8) return;                    // hysteresis
+      const along = land ? dx : dy, cross = land ? dy : dx;
+      if (Math.abs(cross) > Math.abs(along) * 0.8) { cancelled = true; return; }
+      dragging = true;
+      sheet.classList.add('sheet--dragging');
+      if (sheet.style) sheet.style.opacity = '';
+    }
+    const raw = land ? dx : dy;
+    // Follow the finger 1:1 in the dismiss direction; resist the opposite way.
+    off = raw >= 0 ? raw : -Math.min(22, Math.sqrt(-raw) * 4);
+    dragX = baseX + (land ? off : 0);
+    dragY = baseY + (land ? 0 : off);
+    track(raw, clock());
+    if (sheet.style) sheet.style.translate = dragX.toFixed(2) + 'px ' + dragY.toFixed(2) + 'px';
+  }, { passive: true });
+
+  const finishDrag = (e, isCancel) => {
+    if (pid === null || e.pointerId !== pid) return;
+    const id = pid; pid = null;
+    try { if (sheet.hasPointerCapture && sheet.hasPointerCapture(id)) sheet.releasePointerCapture(id); } catch (er) {}
+    const wasDragging = dragging;
+    dragging = false; cancelled = false;
+    if (!sheet.classList.contains('open')) { clearDragStyles(); return; }
+    if (isCancel) {
+      if (wasDragging || Math.abs(dragX) > 0.5 || Math.abs(dragY) > 0.5) snapBack();
+      else clearDragStyles();
+      return;
+    }
+    if (!wasDragging) {
+      if (Math.abs(dragX) > 0.5 || Math.abs(dragY) > 0.5) snapBack();
+      else { if (sheet.style) sheet.style.opacity = ''; }
+      return;
+    }
+    const land = dragLand;
+    const vel = velocity();
+    const rect = sheet.getBoundingClientRect ? sheet.getBoundingClientRect() : { width: 0, height: 0 };
+    const dim = land ? (rect.width || window.innerWidth || 320) : (rect.height || window.innerHeight || 480);
+    const view = land ? (window.innerWidth || 320) : (window.innerHeight || 480);
+    // A slow short drag never dismisses: it needs distance or a real flick.
+    const distThreshold = Math.max(72, Math.min(180, dim * 0.34));
+    const flickDist = Math.max(26, Math.min(64, dim * 0.14));
+    const dismiss = !cancelled && off > 0 &&
+      (off > distThreshold || (vel > 550 && off > flickDist));
+    if (dismiss) {
+      const tx = land ? view + 80 : 0;
+      const ty = land ? 0 : view + 80;
+      const vx = land ? Math.max(0, vel) : 0;
+      const vy = land ? 0 : Math.max(0, vel);
+      // Continue from the release point and velocity, all the way off screen.
+      sheetSpring(sheet, dragX, dragY, tx, ty, vx, vy, 0.26, true, () => {
+        if (onDismiss) onDismiss();
+      });
+      return;
+    }
+    const vx = land ? vel : 0, vy = land ? 0 : vel;
+    sheetSpring(sheet, dragX, dragY, 0, 0, vx, vy, 0.3, false);
+  };
+  host.addEventListener('pointerup', e => finishDrag(e, false));
+  host.addEventListener('pointercancel', e => finishDrag(e, true));
+  host.addEventListener('lostpointercapture', e => finishDrag(e, true));
+  if (landQuery && landQuery.addEventListener) {
+    landQuery.addEventListener('change', () => { resetGesture(true); });
+  }
+}
+
+makeSheetDragger('ocPanel', 'ocOverlay', () => closeOcPanel());
+makeSheetDragger('settings', null, () => closeSettings());
+makeSheetDragger('editor', null, () => closeEditor());
+/* ================================================================
+   WebSocket
+   ================================================================ */
 let connectionMode = 'local'; // 'local' | 'remote'
 let remoteIp = null;
+let playerSlot = null, slotFull = false, fullWarned = false;
 // Long-lived reconnect token from a previous pairing. It is NOT used to skip
 // the pairing screen on launch (a fresh open always pairs again); it only
 // lets an already-started session keep reconnecting while the PC blinks,
@@ -2150,6 +3289,7 @@ function renderStatus() {
   $('startDot').style.background = dotCol; $('startDot').style.color = dotCol; // color drives the glow (currentColor)
   $('startInfo').textContent = wsState === 'live' ? 'Ready' : wsState === 'connecting' ? 'Connecting to PC…' : 'Waiting for PC…';
   if (typeof sysSyncConn === 'function' && sysOpen) sysSyncConn();
+  if (typeof ocSyncConn === 'function') ocSyncConn();
 }
 function showPair(err) {
   if (previewMode) {
@@ -2201,7 +3341,7 @@ function connectWS() {
     // closes with 4003 (bad PIN) / 4001 (unknown token) on rejection.
     const msg = { t: 'auth' };
     if (pairingPin) msg.pin = String(pairingPin);
-    else if (deviceToken) msg.token = String(deviceToken);
+    if (deviceToken) msg.token = String(deviceToken);
     try { sock.send(JSON.stringify(msg)); } catch (e) {}
   };
   sock.onmessage = ev => {
@@ -2278,12 +3418,27 @@ function connectWS() {
       else if (m.t === 'sysstate') { if (typeof sysApplyState === 'function') sysApplyState(m); }
       else if (m.t === 'sysack') { if (typeof sysApplyAck === 'function') sysApplyAck(m); }
       else if (m.t === 'media') { if (typeof sysApplyMedia === 'function') sysApplyMedia(m); }
+      else if (m.t === 'feat') {
+        // The feature bus. The phone only ever *reads* these frames;
+        // the OpenCode channel is a read-only activity feed.
+        if (typeof sysApplyFeatFrame === 'function') sysApplyFeatFrame(m);
+        if (typeof ocApplyFrame === 'function') ocApplyFrame(m);
+      }
+      else if (m.t === 'act_ack') { if (typeof sysApplyActAck === 'function') sysApplyActAck(m); }
+      else if (m.t === 'act_result') { if (typeof sysApplyActResult === 'function') sysApplyActResult(m); }
     } catch (e) {}
   };
   sock.onclose = ev => {
     if (ws !== sock) return;
     releaseOnLifecycle(); // release held buttons / turbo timers (socket already closed)
     stopPing(); wsState = 'off'; rtt = null; renderStatus();
+    // The connection is gone: we can no longer know whether the
+    // permission request we saw is still open, so stop claiming it is.
+    // The history stays - those events really happened - but it is no
+    // longer "current" until a fresh one arrives.
+    if (typeof OC !== 'undefined') { OC.forgetAsk(); OC.markUnverified(); }
+    if (typeof ocMarkBtn === 'function') ocMarkBtn();
+    if (typeof ocRender === 'function') ocRender();
     // A clipboard send that never got its ack: tell the user, don't hang on "Sending…".
     if (clipTimer) { clearTimeout(clipTimer); clipTimer = null; if (clipOpenState) clipNoteSay('Connection lost — not sent', true); }
     if (ev.code === 4001) {
@@ -2955,7 +4110,7 @@ function attachPad(surf, hintEl, background) {
   const mouseUp = b => send({ t: 'mouse_up', b });
   const click = b => { mouseDown(b); mouseUp(b); haptic(); };
   surf.addEventListener('pointerdown', e => {
-    if (editMode || paused || (background && (!S.bgPad || S.coop)) || e.target.closest('#winBtns')) return; e.preventDefault();
+    if (editMode || paused || (background && (!S.bgPad || S.coop)) || e.target.closest('#winBtns, #qpill')) return; e.preventDefault();
     // A fresh primary touch means every previous touch has ended. If an up
     // event was ever missed, discard the stale pointers instead of treating
     // this new touch as a second finger (which used to stop mouse movement).
@@ -3550,74 +4705,138 @@ function renderDesk() {
     box.appendChild(k);
   });
 }
-const kbSheet = $('kb'), kbInput = $('kbInput');
-function openKb() { if (kbSheet.classList.contains('open')) return; releaseAll(); kbSheet.classList.add('open'); document.body.classList.add('kb-open'); uiOpen++; setTimeout(() => kbInput.focus(), 60); }
+const kbSheet = $('kb'), kbInput = $('kbInput'), qInput = $('qInput');
+function focusInput(inp) {
+  if (!inp) return;
+  try { inp.focus({ preventScroll: true }); }
+  catch (e) { try { inp.focus(); } catch (e2) {} }
+}
+function kbFocus() { focusInput(kbInput); }
+function kbFit() {
+  if (!kbInput || !kbInput.style) return;
+  kbInput.style.height = 'auto';
+  const h = kbInput.scrollHeight || 36;
+  kbInput.style.height = Math.min(128, Math.max(36, h)) + 'px';
+}
+function openKb() {
+  if (kbSheet.classList.contains('open')) { kbFocus(); return; }
+  releaseAll(); kbSheet.classList.add('open'); document.body.classList.add('kb-open'); uiOpen++;
+  kbFit();
+  // Focus synchronously inside the tap: iOS only opens the soft keyboard from a user gesture.
+  kbFocus();
+}
 function closeKb() { if (!kbSheet.classList.contains('open')) return; kbSheet.classList.remove('open'); document.body.classList.remove('kb-open'); kbInput.blur(); uiOpen = Math.max(0, uiOpen - 1); }
 $('kbOpen').addEventListener('click', openKb);
 $('kbClose').addEventListener('click', closeKb);
-$('kbClear').addEventListener('click', () => { kbInput.value = ''; try { kbInput.focus(); } catch (e) {} haptic(); });
-$('kbPaste').addEventListener('click', async () => {
+$('kbClear').addEventListener('click', () => { kbInput.value = ''; kbFit(); kbFocus(); haptic(); });
+// Pill actions: Enter (search / submit) and slash (YouTube search focus).
+// Fire on pointerdown (instant, and preventDefault keeps the phone keyboard
+// open); click covers keyboard / assistive activation without double-firing.
+const kbInstant = (btn, fn, after) => {
+  let suppressClick = false, resetT = null;
+  const release = () => { clearTimeout(resetT); resetT = setTimeout(() => { suppressClick = false; }, 500); };
+  const fire = e => {
+    if (e) e.preventDefault();
+    fn(); haptic();
+    if (after) after();
+  };
+  btn.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    suppressClick = true; clearTimeout(resetT);
+    e.preventDefault(); e.stopPropagation();
+    fire(e);
+  });
+  btn.addEventListener('pointerup', release);
+  btn.addEventListener('pointercancel', () => { clearTimeout(resetT); suppressClick = false; });
+  btn.addEventListener('click', e => {
+    e.preventDefault();
+    if (suppressClick) { suppressClick = false; clearTimeout(resetT); return; }
+    fire(e);
+  });
+};
+kbInstant($('kbSearch'), () => combo([0x0D]), kbFocus);
+kbInstant($('kbSlash'), () => combo([0xBF]), kbFocus);
+kbInstant($('qSearch'), () => combo([0x0D]));
+kbInstant($('qSlash'), () => combo([0xBF]));
+async function pasteClipboard(inp, after) {
   try {
     const txt = await navigator.clipboard.readText();
     if (!txt) { toast('Clipboard is empty'); return; }
     const chars = Array.from(txt);   // whole code points: never split an emoji
     for (let i = 0; i < chars.length; i += 1800) send({ t: 'txt', s: chars.slice(i, i + 1800).join('') });
-    kbInput.value += txt;   // echo box: keep it in sync with what the PC received
+    inp.value += txt;   // echo box: keep it in sync with what the PC received
+    if (after) after();
     toast('Sent clipboard to PC ✓');
   } catch (e) {
-    toast('Clipboard blocked — paste into the box below', 2400);
-    kbInput.focus();
+    toast('Clipboard blocked — paste into the box', 2400);
+    try { inp.focus(); } catch (err) {}
   }
-});
-// Android keyboards (and CJK input) rewrite the current word while you type, so
-// compare the box before and after each insert and send only the difference.
-let kbBefore = null;
+}
+function bindPastePill(btn, inp, after) {
+  btn.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); });   // keep the phone keyboard open
+  btn.addEventListener('click', e => { e.preventDefault(); pasteClipboard(inp, after); });
+}
+bindPastePill($('kbPaste'), kbInput, kbFit);
+bindPastePill($('qPaste'), qInput);
 const KB_INSERTS = ['insertText', 'insertCompositionText', 'insertReplacementText'];
-kbInput.addEventListener('input', e => {
-  const before = kbBefore; kbBefore = null;
-  if (before === null || !KB_INSERTS.includes(e.inputType)) return;
-  const now = kbInput.value;
-  const tail = now.slice(kbInput.selectionEnd);              // text after the caret is untouched
-  const was = Array.from(tail && before.endsWith(tail) ? before.slice(0, -tail.length) : before);
-  const is = Array.from(tail && before.endsWith(tail) ? now.slice(0, -tail.length) : now);
-  let i = 0;
-  while (i < was.length && i < is.length && was[i] === is[i]) i++;
-  for (let n = was.length - i; n > 0; n--) combo([0x08]);
-  if (i < is.length) send({ t: 'txt', s: is.slice(i).join('') });
-});
-kbInput.addEventListener('beforeinput', e => {
-  // Live echo: the native edit lands in the box itself (cursor, selection and
-  // iOS hold-backspace repeat all work) and is mirrored to the PC here.
-  const t = e.inputType;
-  if (KB_INSERTS.includes(t)) kbBefore = kbInput.value;   // sent by the 'input' handler
-  else if (t === 'insertFromPaste' || t === 'insertFromDictation') {
-    let d = e.data || '';
-    if (!d && e.dataTransfer) { try { d = e.dataTransfer.getData('text') || ''; } catch (err) {} }
-    if (d) send({ t: 'txt', s: d });
-  }
-  else if (t === 'deleteContentBackward') combo([0x08]);
-  else if (t === 'deleteContentForward') combo([0x2E]);
-  else if (t === 'deleteWordBackward') combo([0x11, 0x08]);
-  else if (t === 'insertLineBreak' || t === 'insertParagraph') combo([0x0D]);
-});
-// Hardware keyboards only: Tab is intercepted (it would move focus away);
-// arrows also nudge the PC caret while the box caret moves natively.
-// Backspace / Enter / Delete are deliberately NOT handled here - the native
-// edit in the echo box fires beforeinput for them, including hold-repeat.
-kbInput.addEventListener('keydown', e => {
-  if (e.key === 'Tab') { combo([0x09]); e.preventDefault(); }
-  else if (e.key === 'ArrowLeft') combo([0x25]);
-  else if (e.key === 'ArrowUp') combo([0x26]);
-  else if (e.key === 'ArrowDown') combo([0x28]);
-  else if (e.key === 'ArrowRight') combo([0x27]);
-  else if ((e.key === 'Backspace' || e.keyCode === 8) && !e.isComposing && kbInput.selectionStart === 0 && kbInput.selectionEnd === 0) {
-    e.preventDefault();
-    combo(e.ctrlKey ? [0x11, 0x08] : [0x08]);
-  } else if ((e.key === 'Delete' || e.keyCode === 46) && !e.isComposing && kbInput.selectionStart === kbInput.value.length && kbInput.selectionEnd === kbInput.value.length) {
-    e.preventDefault();
-    combo([0x2E]);
-  }
-});
+function bindTyping(inp, afterInput, singleLine) {
+  if (!inp) return;
+  const onEdit = afterInput || (() => {});
+  inp.addEventListener('input', onEdit);
+  // Android keyboards (and CJK input) rewrite the current word while you type, so
+  // compare the box before and after each insert and send only the difference.
+  let before = null;
+  inp.addEventListener('input', e => {
+    const prev = before; before = null;
+    if (prev === null || !KB_INSERTS.includes(e.inputType)) return;
+    const now = inp.value;
+    const tail = now.slice(inp.selectionEnd);              // text after the caret is untouched
+    const was = Array.from(tail && prev.endsWith(tail) ? prev.slice(0, -tail.length) : prev);
+    const is = Array.from(tail && prev.endsWith(tail) ? now.slice(0, -tail.length) : now);
+    let i = 0;
+    while (i < was.length && i < is.length && was[i] === is[i]) i++;
+    for (let n = was.length - i; n > 0; n--) combo([0x08]);
+    if (i < is.length) send({ t: 'txt', s: is.slice(i).join('') });
+  });
+  inp.addEventListener('beforeinput', e => {
+    // Live echo: the native edit lands in the box itself (cursor, selection and
+    // iOS hold-backspace repeat all work) and is mirrored to the PC here.
+    const t = e.inputType;
+    if (KB_INSERTS.includes(t)) before = inp.value;   // sent by the 'input' handler
+    else if (t === 'insertFromPaste' || t === 'insertFromDictation') {
+      let d = e.data || '';
+      if (!d && e.dataTransfer) { try { d = e.dataTransfer.getData('text') || ''; } catch (err) {} }
+      if (d) send({ t: 'txt', s: d });
+    }
+    else if (t === 'deleteContentBackward') combo([0x08]);
+    else if (t === 'deleteContentForward') combo([0x2E]);
+    else if (t === 'deleteWordBackward') combo([0x11, 0x08]);
+    else if (t === 'insertLineBreak' || t === 'insertParagraph') combo([0x0D]);
+  });
+  // Hardware keyboards only: Tab is intercepted (it would move focus away);
+  // arrows also nudge the PC caret while the box caret moves natively.
+  // Backspace / Enter / Delete are deliberately NOT handled here for the
+  // textarea - the native edit fires beforeinput for them, including hold-repeat.
+  inp.addEventListener('keydown', e => {
+    if (e.key === 'Tab') { combo([0x09]); e.preventDefault(); }
+    else if (e.key === 'ArrowLeft') combo([0x25]);
+    else if (e.key === 'ArrowUp') combo([0x26]);
+    else if (e.key === 'ArrowDown') combo([0x28]);
+    else if (e.key === 'ArrowRight') combo([0x27]);
+    else if (singleLine && (e.key === 'Enter' || e.keyCode === 13) && !e.isComposing) {
+      e.preventDefault();
+      combo([0x0D]);
+    } else if ((e.key === 'Backspace' || e.keyCode === 8) && !e.isComposing && inp.selectionStart === 0 && inp.selectionEnd === 0) {
+      e.preventDefault();
+      combo(e.ctrlKey ? [0x11, 0x08] : [0x08]);
+    } else if ((e.key === 'Delete' || e.keyCode === 46) && !e.isComposing && inp.selectionStart === inp.value.length && inp.selectionEnd === inp.value.length) {
+      e.preventDefault();
+      combo([0x2E]);
+    }
+  });
+}
+bindTyping(kbInput, kbFit, false);
+bindTyping(qInput, null, true);
 // Hold-to-repeat quick keys - proper key-down/key-up, not repeated taps:
 // one key-down on press, re-downs every KEY_REPEAT_RATE ms after
 // KEY_REPEAT_DELAY (exactly what hardware auto-repeat looks like to apps),
@@ -3713,7 +4932,26 @@ async function clipSendTap() {
   toast('Clipboard blocked — paste into the box below', 2400);
   try { clipManual.focus(); } catch (e) {}
 }
-$('clipOpen').addEventListener('click', () => { openClip(); haptic(); });
+// One-click clipboard icon: read this phone's clipboard and send it straight
+// to the PC. No sheet / second "Send" tap in the fast path; the browser's own
+// clipboard permission prompt (where shown) is the only interruption.
+async function clipQuickSend() {
+  haptic();
+  if (S.coop) { toast('Co-op pads cannot change the PC clipboard', 2200); return; }
+  if (wsState !== 'live') { toast('Not connected to PC'); return; }
+  let txt = null, denied = false;
+  try {
+    if (navigator.clipboard && typeof navigator.clipboard.readText === 'function') txt = await navigator.clipboard.readText();
+  } catch (e) { denied = true; }
+  if (typeof txt === 'string' && txt.length) {
+    sendClipText(txt);
+    toast('Sending clipboard…', 900);
+    return;
+  }
+  toast(txt === '' ? 'Phone clipboard is empty'
+                   : 'Clipboard read ' + (denied ? 'denied' : 'unavailable') + ' — allow access and tap again', 2800);
+}
+$('clipOpen').addEventListener('click', clipQuickSend);
 $('clipClose').addEventListener('click', () => { closeClip(); haptic(); });
 $('clipSend').addEventListener('click', clipSendTap);
 $('clipSendText').addEventListener('click', () => { haptic(); sendClipText(clipManual.value); });
@@ -3742,7 +4980,11 @@ const SYS_VOL_STEP_MS = 20;   // responsive stepping so 0-100 ramps smoothly lik
 const sysOv = $('sysOverlay'), sysSheet = $('sysPanel');
 let sysOpen = false, sysPollT = null;
 let sysBriDrag = false, sysBriSent = null, sysBriBad = false, sysBriDirty = false;
-let sysVolApplied = null, sysVolOver = 0, sysVolT = null;   // estimate already stepped to the PC
+let sysVolApplied = null, sysVolOver = 0, sysVolT = null;
+let sysMuteOn = false;
+
+// Per-app volume / windows (feature plane, gated)
+let sysAppsBusy = false, sysWinBusy = false, sysListBusyT1 = null, sysListBusyT2 = null;
 
 // Brightness throttle: leading-edge + trailing, so the first move of a
 // drag lands on the wire immediately, everything inside the gap coalesces
@@ -3761,6 +5003,7 @@ function makeSysThrottle(gapMs) {
   };
 }
 const sysBriTh = makeSysThrottle(90);
+const sysActVolTh = makeSysThrottle(90);
 const sysSendBri = v => { if (wsState === 'live' && v !== sysBriSent) { sysBriSent = v; send({ t: 'sysbright', v }); } };
 
 function sysMarkRow(rowId, noteId, bad) {
@@ -3771,10 +5014,12 @@ function sysSyncConn() {
   const showBad = wsState === 'live' && !!sysBriBad;
   $('sysBri').disabled = showBad;
   sysMarkRow('sysBriRow', 'sysBriUn', showBad);
+  if (typeof sysFeatureConnSync === 'function') sysFeatureConnSync();
 }
 function sysSetSlider(inpId, v, valId) {
   const inp = $(inpId); inp.value = v; setPct(inp);
   if (valId) $(valId).textContent = v + '%';
+  inp.setAttribute('aria-valuenow', String(v));
 }
 
 function sysApplyState(m) {
@@ -3804,11 +5049,30 @@ function sysApplyAck(m) {
 }
 
 function sysRefresh() { if (sysOpen && wsState === 'live') send({ t: 'sys' }); }
+function sysActRefresh() {
+  if (wsState !== 'live') return;
+  send({ t: 'act', id: 'audio.volume_get', args: {} });
+  send({ t: 'act', id: 'display.brightness_get', args: {} });
+}
 
 /* Now Playing card: the server pushes {t:'media'} on every SMTC change and
    embeds the same object in sysstate.media. Absent or inactive media never
    breaks anything - the transport buttons always ride combo(). */
 let npArtUrl = '';
+// Live timeline state. The server sends pos/dur/playing snapshots; between
+// snapshots the phone advances the position from a local clock so the bar
+// moves smoothly instead of sitting on the last poll value.
+let npActive = false, npPlaying = false, npDur = 0, npPosBase = 0, npStamp = 0;
+let npDragging = false, npDragPid = null, npDragPos = 0;
+let npTickRaf = 0, npLastSec = -1, npLastTenth = -1;
+let npSeekHoldUntil = 0, npSeekTarget = 0, npSeekAt = 0, npMediaKey = '';
+function npClock() { return (window.performance && performance.now) ? performance.now() : Date.now(); }
+function npCurrentPos() {
+  if (!(npDur > 0)) return 0;
+  let p = npPosBase;
+  if (npPlaying && !npDragging) p += Math.max(0, (npClock() - npStamp) / 1000);
+  return clamp(p, 0, npDur);
+}
 function npSetArt(url) {
   if (url === npArtUrl) return;
   npArtUrl = url;
@@ -3840,22 +5104,79 @@ function npSyncPlayIcon(playing) {
 }
 function npFmtTime(sec) {
   const s = Math.max(0, Math.floor(sec));
-  const m = Math.floor(s / 60), r = s % 60;
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const r = s % 60;
+  if (h > 0) {
+    return h + ':' + (m < 10 ? '0' : '') + m + ':' + (r < 10 ? '0' : '') + r;
+  }
   return m + ':' + (r < 10 ? '0' : '') + r;
 }
-function npSetProgress(pos, dur) {
-  const prog = $('npProg'), posEl = $('npPos'), remEl = $('npRem');
+function npPaintProgress(pos) {
+  const prog = $('npProg'), bar = $('npBar'), posEl = $('npPos'), remEl = $('npRem');
   if (!prog || !posEl || !remEl) return;
-  if (typeof pos === 'number' && typeof dur === 'number' && dur > 0) {
-    const p = clamp(pos, 0, dur);
-    prog.style.setProperty('--prog', (p / dur * 100) + '%');
-    posEl.textContent = npFmtTime(p);
-    remEl.textContent = '-' + npFmtTime(dur - p);
-  } else {
+  if (!(npDur > 0)) {
     prog.style.setProperty('--prog', '0%');
     posEl.textContent = '0:00';
     remEl.textContent = '--:--';
+    npLastSec = -1; npLastTenth = -1;
+    if (bar) {
+      bar.classList.remove('seekable');
+      bar.setAttribute('aria-disabled', 'true');
+      bar.setAttribute('aria-valuemax', '0');
+      bar.setAttribute('aria-valuenow', '0');
+      bar.setAttribute('aria-valuetext', 'No media timeline');
+    }
+    return;
   }
+  const p = clamp(pos, 0, npDur);
+  prog.style.setProperty('--prog', ((p / npDur) * 100) + '%');
+  const whole = Math.floor(p);
+  if (whole !== npLastSec) {
+    npLastSec = whole;
+    posEl.textContent = npFmtTime(p);
+    remEl.textContent = npFmtTime(npDur);
+  }
+  const tenth = Math.round(p * 10) / 10;
+  if (bar && tenth !== npLastTenth) {
+    npLastTenth = tenth;
+    bar.classList.add('seekable');
+    bar.setAttribute('aria-disabled', 'false');
+    bar.setAttribute('aria-valuemax', String(Math.round(npDur * 10) / 10));
+    bar.setAttribute('aria-valuenow', String(tenth));
+    bar.setAttribute('aria-valuetext', npFmtTime(p) + ' of ' + npFmtTime(npDur));
+  }
+}
+function npStopTicker() {
+  if (npTickRaf) { cancelAnimationFrame(npTickRaf); npTickRaf = 0; }
+}
+function npTick() {
+  npTickRaf = 0;
+  if (!sysOpen || !npPlaying || !(npDur > 0) || npDragging) return;
+  const cur = npCurrentPos();
+  npPaintProgress(cur);
+  if (cur >= npDur) return;
+  npTickRaf = requestAnimationFrame(npTick);
+}
+function npStartTicker() {
+  if (npTickRaf || !sysOpen || !npPlaying || !(npDur > 0)) return;
+  npTickRaf = requestAnimationFrame(npTick);
+}
+function npCommitSeek(pos) {
+  if (!(npDur > 0)) return false;
+  if (wsState !== 'live') { toast('Not connected to PC'); return false; }
+  pos = clamp(pos, 0, npDur);
+  const now = npClock();
+  npPosBase = pos;
+  npStamp = now;
+  npSeekTarget = pos;
+  npSeekAt = now;
+  npSeekHoldUntil = now + 1200;
+  npPaintProgress(pos);
+  send({ t: 'media_seek', v: Math.round(pos * 10) / 10 });
+  haptic();
+  if (npPlaying) npStartTicker();
+  return true;
 }
 function sysApplyMedia(m) {
   if (!m || typeof m !== 'object') return;
@@ -3865,7 +5186,12 @@ function sysApplyMedia(m) {
     card.classList.remove('playing');
     $('npTitle').textContent = 'Nothing playing';
     $('npSub').textContent = 'Play something on your PC';
-    npSetProgress();
+    npStopTicker();
+    npActive = false; npPlaying = false; npDur = 0; npPosBase = 0; npStamp = npClock();
+    npDragging = false; npDragPid = null;
+    npSeekHoldUntil = 0; npMediaKey = '';
+    const bar = $('npBar'); if (bar) bar.classList.remove('seeking');
+    npPaintProgress(0);
     npSyncPlayIcon(false);
     return;
   }
@@ -3873,13 +5199,1445 @@ function sysApplyMedia(m) {
   $('npTitle').textContent = title || app || 'Now Playing';
   $('npSub').textContent = [artist, app].filter(Boolean).join(' · ') || 'Media from your PC';
   if (typeof m.art === 'string') npSetArt(m.art);   // absent field: keep the last art
-  const pos = typeof m.pos === 'number' ? m.pos : m.position;
-  const dur = typeof m.dur === 'number' ? m.dur : m.duration;
-  npSetProgress(pos, dur);
-  card.classList.toggle('playing', !!m.playing);
-  npSyncPlayIcon(!!m.playing);
+  const rawPos = typeof m.pos === 'number' ? m.pos : m.position;
+  const rawDur = typeof m.dur === 'number' ? m.dur : m.duration;
+  const dur = (typeof rawDur === 'number' && isFinite(rawDur) && rawDur > 0) ? rawDur : 0;
+  let pos = (typeof rawPos === 'number' && isFinite(rawPos) && rawPos >= 0) ? rawPos : 0;
+  const now = npClock();
+  const key = title + '\u0000' + artist + '\u0000' + app + '\u0000' + dur;
+  if (key !== npMediaKey) { npMediaKey = key; npSeekHoldUntil = 0; npLastSec = -1; npLastTenth = -1; }
+  // After a local scrub, a poll response that raced the seek can carry the
+  // pre-seek position. Keep the scrub target briefly instead of snapping back.
+  if (dur > 0 && now < npSeekHoldUntil && npSeekTarget <= dur) {
+    const expected = clamp(npSeekTarget + (m.playing ? Math.max(0, (now - npSeekAt) / 1000) : 0), 0, dur);
+    if (Math.abs(pos - expected) > 2.5) pos = expected;
+  }
+  npActive = true;
+  npDur = dur;
+  npPlaying = !!m.playing;
+  npPosBase = clamp(pos, 0, dur);
+  npStamp = now;
+  card.classList.toggle('playing', npPlaying);
+  npSyncPlayIcon(npPlaying);
+  if (npDragging) return;              // the finger keeps control while scrubbing
+  npPaintProgress(npCurrentPos());
+  if (npPlaying && dur > 0 && sysOpen) { npStopTicker(); npStartTicker(); }
+  else npStopTicker();
+}
+// Smooth scrubbing on the Now Playing progress bar. Dragging previews the
+// target immediately; release/keyboard commits one absolute seek to the PC.
+(function bindNpSeek() {
+  const bar = $('npBar');
+  if (!bar) return;
+  const ratioAt = e => {
+    const r = bar.getBoundingClientRect();
+    return r.width > 0 ? clamp((e.clientX - r.left) / r.width, 0, 1) : 0;
+  };
+  const finish = (e, commit) => {
+    if (npDragPid === null) return;
+    if (e && e.pointerId !== undefined && e.pointerId !== npDragPid) return;
+    const id = npDragPid;
+    const hadDrag = npDragging;
+    npDragPid = null;
+    npDragging = false;
+    bar.classList.remove('seeking');
+    try { if (bar.hasPointerCapture && bar.hasPointerCapture(id)) bar.releasePointerCapture(id); } catch (er) {}
+    if (!hadDrag) return;
+    if (commit) { if (!npCommitSeek(npDragPos)) npPaintProgress(npCurrentPos()); }
+    else npPaintProgress(npCurrentPos());
+    if (wsState === 'live' && npPlaying && npDur > 0) npStartTicker();
+  };
+  bar.addEventListener('pointerdown', e => {
+    if (npDragPid !== null) return;
+    if (e.isPrimary === false) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (!(npDur > 0)) return;
+    if (wsState !== 'live') { toast('Not connected to PC'); return; }
+    e.preventDefault();
+    npDragPid = e.pointerId;
+    npDragging = true;
+    npStopTicker();
+    npDragPos = ratioAt(e) * npDur;
+    bar.classList.add('seeking');
+    bar.classList.add('seekable');
+    try { bar.setPointerCapture(npDragPid); } catch (er) {}
+    npPaintProgress(npDragPos);
+  });
+  bar.addEventListener('pointermove', e => {
+    if (npDragPid === null || e.pointerId !== npDragPid) return;
+    e.preventDefault();
+    npDragPos = ratioAt(e) * npDur;
+    npPaintProgress(npDragPos);
+  });
+  ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(ev => {
+    bar.addEventListener(ev, e => finish(e, ev !== 'pointercancel'));
+  });
+  bar.addEventListener('keydown', e => {
+    if (!(npDur > 0)) return;
+    const seekKeys = ['ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', 'Home', 'End'];
+    if (seekKeys.indexOf(e.key) < 0) return;
+    e.preventDefault();
+    if (wsState !== 'live') { toast('Not connected to PC'); return; }
+    const cur = npCurrentPos();
+    let target = cur;
+    if (e.key === 'ArrowLeft') target = cur - 5;
+    else if (e.key === 'ArrowRight') target = cur + 5;
+    else if (e.key === 'PageDown') target = cur - 15;
+    else if (e.key === 'PageUp') target = cur + 15;
+    else if (e.key === 'Home') target = 0;
+    else if (e.key === 'End') target = npDur;
+    npCommitSeek(target);
+  });
+})();
+
+// ---- feature-plane act_ack / act_result for sys-panel controls ----
+function sysApplyActAck(m) {
+  if (!sysOpen) return;
+  const isList = m.id === 'audio.apps_list' || m.id === 'windows.list';
+  if (isList) {
+    if (!m.ok) {
+      const which = m.id === 'audio.apps_list' ? 'apps' : 'windows';
+      sysSetListBusy(which, false);
+      sysListSub(which, m.e === 'not_granted' ? 'Not enabled on PC' : 'Couldn’t load — tap refresh to retry');
+    }
+    return;
+  }
+  if (!m.ok) {
+    if (m.e === 'not_granted') toast('Not enabled on PC — grant it in Zynk settings', 2600);
+    else if (m.e === 'coop') toast('Co-op pads cannot control the PC', 2600);
+    else toast('Refused: ' + (m.e || 'unknown'), 2600);
+  }
 }
 
+function sysApplyActResult(m) {
+  if (!sysOpen) return;
+  const isList = m.id === 'audio.apps_list' || m.id === 'windows.list';
+  const which = m.id === 'audio.apps_list' ? 'apps' : 'windows';
+  if (isList) {
+    sysSetListBusy(which, false);
+    if (!m.ok) sysListSub(which, m.e === 'not_granted' ? 'Not enabled on PC' : 'Couldn’t load — tap refresh to retry');
+  }
+
+  if (!m.ok) {
+    if (isList && m.e === 'not_granted') toast('Not enabled on PC — grant it in Zynk settings', 2600);
+    else if (m.id === 'display.brightness_get' || m.id === 'display.brightness_set') {
+      // Unsupported backlight is a normal state: the row already shows the
+      // "doesn't support brightness control" note, so no failure toast.
+      if (m.e === 'unavailable') { sysBriBad = true; sysSyncConn(); }
+      else if (m.e !== 'bad_value') toast('Control failed: ' + (m.e || 'unknown'), 2600);
+    }
+    else toast('Control failed: ' + (m.e || 'unknown'), 2600);
+    return;
+  }
+  const v = m.v;
+  if (!v || typeof v !== 'object') return;
+  if (Array.isArray(v.apps)) sysRenderApps(v.apps);
+  if (Array.isArray(v.windows)) sysRenderWindows(v.windows);
+  if (m.id === 'windows.close') {
+    setTimeout(() => { if (sysOpen) sysLoadList('windows', true); }, 350);
+  } else if (m.id === 'windows.focus' || m.id === 'windows.minimize' ||
+             m.id === 'windows.restore' || m.id === 'windows.maximize') {
+    setTimeout(() => { if (sysOpen) sysLoadList('windows', true); }, 180);
+  }
+  if (m.id === 'display.brightness_get' && typeof v.pct === 'number' && !sysBriDrag) {
+    sysBriBad = false; sysBriDirty = false;
+    sysSetSlider('sysBri', v.pct, 'sysBriV');
+    sysSyncConn();
+  }
+}
+
+// ---- list loading state (Per-app volume / Windows cards) -----------------
+function sysListSub(which, text) {
+  const sub = $(which === 'apps' ? 'sysAppsSub' : 'sysWinSub');
+  if (!sub) return;
+  sub.hidden = !text;
+  sub.textContent = text || '';
+}
+function sysSetListBusy(which, on) {
+  const apps = which === 'apps';
+  const btn = $(apps ? 'sysAppsRefreshBtn' : 'sysWinRefreshBtn');
+  const timer = apps ? sysListBusyT1 : sysListBusyT2;
+  if (timer) clearTimeout(timer);
+  if (apps) { sysListBusyT1 = null; sysAppsBusy = !!on; }
+  else { sysListBusyT2 = null; sysWinBusy = !!on; }
+  if (btn) {
+    btn.classList.toggle('spin', !!on);
+    btn.disabled = !!on;
+    if (on) btn.setAttribute('aria-busy', 'true'); else btn.removeAttribute('aria-busy');
+  }
+  if (on) {
+    const t = setTimeout(() => {
+      if (apps ? !sysAppsBusy : !sysWinBusy) return;
+      if (apps) sysListBusyT1 = null; else sysListBusyT2 = null;
+      sysSetListBusy(which, false);
+      sysListSub(which, 'Timed out — tap refresh to retry');
+    }, 7000);
+    if (apps) sysListBusyT1 = t; else sysListBusyT2 = t;
+  }
+}
+function sysLoadList(which, auto) {
+  if (which === 'apps' ? sysAppsBusy : sysWinBusy) return false;
+  if (wsState !== 'live') {
+    if (!auto) toast('Not connected to PC');
+    else sysListSub(which, 'Connect to your PC to load');
+    return false;
+  }
+  sysSetListBusy(which, true);
+  sysListSub(which, which === 'apps' ? 'Loading audio sessions…' : 'Loading windows…');
+  send({ t: 'act', id: which === 'apps' ? 'audio.apps_list' : 'windows.list', args: {} });
+  return true;
+}
+function sysResetLists() {
+  sysSetListBusy('apps', false);
+  sysSetListBusy('windows', false);
+}
+
+// ---- per-app volume list --------------------------------------------------
+function sysRenderApps(apps) {
+  const list = $('sysAppsList'); if (!list) return;
+  list.textContent = '';
+  sysSetListBusy('apps', false);
+  sysListSub('apps', apps.length ? (apps.length + (apps.length === 1 ? ' active session' : ' active sessions')) : 'None right now');
+  for (const app of apps) {
+    const row = document.createElement('div');
+    row.className = 'sysAppRow';
+    row.setAttribute('data-app', app.id || '');
+    const main = document.createElement('div');
+    main.className = 'l-wrap';
+    const l = document.createElement('div'); l.className = 'l';
+    l.textContent = app.proc || 'Unknown';
+    const s = document.createElement('div'); s.className = 's';
+    s.textContent = 'Level ' + (typeof app.level === 'number' ? app.level + '%' : '—');
+    main.append(l, s);
+    const inp = document.createElement('input');
+    inp.type = 'range'; inp.min = 0; inp.max = 100; inp.step = 1;
+    inp.value = typeof app.level === 'number' ? app.level : 50;
+    inp.setAttribute('aria-label', 'Volume for ' + (app.proc || 'app'));
+    setPct(inp);
+    let dragging = false;
+    inp.addEventListener('pointerdown', () => { dragging = true; });
+    inp.addEventListener('input', () => {
+      setPct(inp); s.textContent = 'Level ' + inp.value + '%';
+      dragging = true;
+      if (wsState === 'live') sysActVolTh.step(+inp.value, v => {
+        send({ t: 'act', id: 'audio.app_volume_set', args: { id: app.id, level: v } });
+      });
+    });
+    inp.addEventListener('change', () => {
+      dragging = false;
+      if (wsState === 'live') sysActVolTh.final(+inp.value, v => {
+        send({ t: 'act', id: 'audio.app_volume_set', args: { id: app.id, level: v } });
+      });
+    });
+    inp.addEventListener('pointerup', () => { dragging = false; });
+    inp.addEventListener('pointercancel', () => { dragging = false; });
+    row.append(main, inp);
+    list.appendChild(row);
+  }
+  if (!apps.length) {
+    const empty = document.createElement('div');
+    empty.className = 'sys-empty';
+    empty.innerHTML = '<svg class="ic" aria-hidden="true"><use href="#i-vol"/></svg><div>No audio sessions</div><span>Play audio on your PC, then refresh</span>';
+    list.appendChild(empty);
+  }
+}
+
+// ---- window list ----------------------------------------------------------
+function sysRenderWindows(windows) {
+  const list = $('sysWindowsList'); if (!list) return;
+  list.textContent = '';
+  sysSetListBusy('windows', false);
+  sysListSub('windows', windows.length ? (windows.length + (windows.length === 1 ? ' open window' : ' open windows')) : 'None right now');
+  for (const w of windows) {
+    const row = document.createElement('div');
+    row.className = 'sysWinRow';
+    const ico = document.createElement('button');
+    ico.type = 'button';
+    ico.className = 'win-ico' + (w.active ? ' active' : '');
+    ico.innerHTML = '<svg class="ic" aria-hidden="true"><use href="#i-window"/></svg>';
+    ico.setAttribute('aria-label', 'Switch to ' + (w.title || 'window'));
+    if (w.active) {
+      ico.setAttribute('aria-current', 'true');
+      ico.title = 'Active window';
+    } else {
+      ico.title = 'Switch to this window';
+    }
+    ico.addEventListener('click', () => {
+      if (wsState !== 'live') { toast('Not connected to PC'); return; }
+      send({ t: 'act', id: 'windows.focus', args: { id: w.id } });
+    });
+    const main = document.createElement('div');
+    main.className = 'l-wrap';
+    const l = document.createElement('div'); l.className = 'l';
+    l.textContent = w.title || 'Untitled';
+    const s = document.createElement('div'); s.className = 's';
+    s.textContent = w.proc || '';
+    main.append(l, s);
+    const acts = document.createElement('div');
+    acts.className = 'win-acts';
+    const addAct = (label, actId, cls) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'win-act' + (cls ? ' ' + cls : '');
+      btn.textContent = label;
+      btn.setAttribute('aria-label', label + ' ' + (w.title || 'window'));
+      btn.addEventListener('click', () => {
+        if (wsState !== 'live') { toast('Not connected to PC'); return; }
+        send({ t: 'act', id: actId, args: { id: w.id } });
+      });
+      acts.appendChild(btn);
+    };
+    if (w.minimized) addAct('REST', 'windows.restore');
+    else addAct('MIN', 'windows.minimize');
+    addAct('MAX', 'windows.maximize');
+    addAct('CLOSE', 'windows.close', 'close');
+    row.append(ico, main, acts);
+    list.appendChild(row);
+  }
+  if (!windows.length) {
+    const empty = document.createElement('div');
+    empty.className = 'sys-empty';
+    empty.innerHTML = '<svg class="ic" aria-hidden="true"><use href="#i-window"/></svg><div>No open windows</div><span>Open an app on your PC, then refresh</span>';
+    list.appendChild(empty);
+  }
+}
+
+// ---- Files & clipboard + PC notifications (feature plane, gated) ---------
+const SYS_XFER_DEF_MAX = 512 * 1024 * 1024;
+let sysXferFiles = [], sysXferMaxBytes = SYS_XFER_DEF_MAX;
+let sysXferGen = 0, sysXferBusy = false, sysXferReload = false;
+let sysXferDownloading = null, sysXferDownloadCtrl = null;
+let sysXferQueue = [], sysXferUploading = false, sysXferXhr = null;
+let sysClipBusy = false, sysClipValue = '';
+let sysClipImgBlob = null, sysClipImgUrl = ''; sysXferSyncButtons();
+let sysClipAutoTimer = null, sysClipAutoBusy = false;
+let sysClipLastSentHash = '', sysClipLastPcHash = '', sysClipLastRemoteFrameHash = '';
+let sysPushOn = false, sysPushBusy = false;
+let sysNotifyGen = 0, sysNotifyBusy = false, sysNotifyLoaded = false, sysNotifyViewOpen = false;
+let sysNotifyItems = [], sysNotifyUnread = 0;
+const sysNotifyKnown = new Set();
+
+function sysFeatBlockReason() {
+  if (S.coop) return 'Co-op pads cannot use PC features';
+  if (wsState !== 'live') return 'Connect to your PC to load';
+  if (!deviceToken) return 'Reconnect to pair this phone again';
+  return '';
+}
+function sysFeatHeaders(extra) {
+  const headers = Object.assign({}, extra || {});
+  if (deviceToken) headers['X-Zynk-Token'] = String(deviceToken);
+  return headers;
+}
+async function sysFeatJson(path, opts) {
+  const o = opts || {};
+  const init = Object.assign({}, o, {
+    headers: sysFeatHeaders(o.headers),
+    cache: 'no-store',
+    credentials: 'same-origin',
+  });
+  let res;
+  try { res = await fetch(path, init); }
+  catch (e) {
+    const aborted = !!(e && e.name === 'AbortError');
+    return { ok: false, http: 0, e: aborted ? 'aborted' : 'network', aborted };
+  }
+  let data = null;
+  try { data = await res.json(); } catch (e) {}
+  if (res.ok && data && data.ok !== false) {
+    return Object.assign({}, data, { ok: true, http: res.status });
+  }
+  const code = data && typeof data.e === 'string' ? data.e
+    : res.status === 401 ? 'unauthorized' : res.status === 403 ? 'forbidden' : 'unavailable';
+  return { ok: false, http: res.status, e: code, data };
+}
+function sysFeatErr(r, fallback) {
+  if (!r) return fallback || 'Can’t reach the PC — try again';
+  if (r.aborted || r.e === 'aborted') return '';
+  if (r.http === 401 || r.e === 'unauthorized') return 'Pairing expired — reconnect to PC';
+  if (r.http === 403 || r.e === 'not_granted' || r.e === 'forbidden') return 'Not enabled on PC — grant in Zynk settings';
+  if (r.e === 'too_large' || r.http === 413) return 'File too large to send';
+  if (r.e === 'bad_name') return 'That file name is not allowed';
+  if (r.e === 'not_found' || r.http === 404) return 'File is no longer on the PC';
+  if (r.http === 0 || r.e === 'network') return 'Can’t reach the PC — check connection';
+  return fallback || 'Something went wrong — try again';
+}
+function sysFmtBytes(n) {
+  n = Number(n);
+  if (!isFinite(n) || n < 0) return '';
+  if (n < 1024) return Math.round(n) + ' B';
+  const units = ['KB', 'MB', 'GB', 'TB'];
+  let v = n, i = -1;
+  do { v /= 1024; i++; } while (v >= 1024 && i < units.length - 1);
+  return (v >= 10 ? Math.round(v) : Math.round(v * 10) / 10) + ' ' + units[i];
+}
+function sysFmtWhen(ms) {
+  ms = Number(ms);
+  if (!isFinite(ms) || ms <= 0) return '';
+  const d = new Date(ms);
+  if (isNaN(d.getTime())) return '';
+  const now = new Date();
+  const pad = n => (n < 10 ? '0' : '') + n;
+  const hm = pad(d.getHours()) + ':' + pad(d.getMinutes());
+  if (d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate()) return hm;
+  return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + hm;
+}
+function sysEmptyState(list, icon, title, sub) {
+  if (!list) return;
+  list.textContent = '';
+  const empty = document.createElement('div');
+  empty.className = 'sys-empty';
+  empty.innerHTML = '<svg class="ic" aria-hidden="true"><use href="#' + icon + '"/></svg>';
+  const l = document.createElement('div'); l.textContent = title || '';
+  const s = document.createElement('span'); s.textContent = sub || '';
+  empty.append(l, s);
+  list.appendChild(empty);
+}
+
+// -- Files & clipboard card ------------------------------------------------
+function sysXferStatus(text) {
+  const sub = $('sysXferSub'); if (!sub) return;
+  sub.textContent = text || '';
+  sub.title = text || '';
+}
+function sysXferSyncButtons() {
+  const refresh = $('sysXferRefreshBtn');
+  const busy = !!(sysXferBusy || sysXferUploading);
+  if (refresh) {
+    refresh.classList.toggle('spin', !!sysXferBusy);
+    refresh.disabled = busy;
+    if (busy) refresh.setAttribute('aria-busy', 'true'); else refresh.removeAttribute('aria-busy');
+  }
+  const getBtn = $('sysClipGetBtn');
+  if (getBtn) {
+    getBtn.disabled = !!sysClipBusy;
+    if (sysClipBusy) getBtn.setAttribute('aria-busy', 'true'); else getBtn.removeAttribute('aria-busy');
+  }
+}
+function sysXferFileSummary() {
+  const n = sysXferFiles.length;
+  return n ? (n + (n === 1 ? ' file' : ' files')) : 'Shared folder is empty';
+}
+function sysXferEnsure() {
+  const why = sysFeatBlockReason();
+  if (why) { sysXferStatus(why); toast(why, 2400); return false; }
+  return true;
+}
+function sysXferShowProgress(show, pct, label) {
+  const box = $('sysXferProg'), fill = $('sysXferProgFill'), txt = $('sysXferProgTxt');
+  if (box) box.hidden = !show;
+  if (fill) fill.style.width = clamp(Number(pct) || 0, 0, 100) + '%';
+  if (txt) {
+    txt.hidden = !show || !label;
+    txt.textContent = show && label ? String(label) : '';
+  }
+}
+function sysClipHash(t) {
+  const s = String(t || '');
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(16) + ':' + s.length;
+}
+function sysClipClearImage() {
+  const img = $('sysClipImg');
+  if (img) { img.hidden = true; img.removeAttribute('src'); }
+  if (sysClipImgUrl) {
+    try { URL.revokeObjectURL(sysClipImgUrl); } catch (e) {}
+    sysClipImgUrl = '';
+  }
+  sysClipImgBlob = null;
+}
+function sysClipHide() {
+  const box = $('sysClipBox'), tx = $('sysClipText'), cp = $('sysClipCopyBtn');
+  if (box) box.hidden = true;
+  if (tx) { tx.textContent = ''; tx.classList.remove('empty'); tx.hidden = false; }
+  if (cp) cp.disabled = false;
+  sysClipValue = '';
+  sysClipClearImage();
+}
+function sysClipShow(text) {
+  const box = $('sysClipBox'), tx = $('sysClipText'), cp = $('sysClipCopyBtn');
+  if (!box || !tx) return;
+  sysClipClearImage();
+  const has = !!text;
+  tx.hidden = false;
+  tx.textContent = has ? text : 'PC clipboard is empty';
+  tx.classList.toggle('empty', !has);
+  if (cp) cp.disabled = !has;
+  box.hidden = false;
+}
+function sysClipShowImage(blob) {
+  const box = $('sysClipBox'), tx = $('sysClipText'), img = $('sysClipImg'), cp = $('sysClipCopyBtn');
+  if (!box || !img || !blob) return;
+  sysClipClearImage();
+  sysClipImgBlob = blob;
+  try {
+    sysClipImgUrl = URL.createObjectURL(blob);
+    img.src = sysClipImgUrl;
+  } catch (e) { sysClipImgUrl = ''; }
+  img.hidden = false;
+  if (tx) { tx.hidden = true; tx.textContent = ''; tx.classList.remove('empty'); }
+  if (cp) cp.disabled = false;
+  sysClipValue = '';
+  box.hidden = false;
+}
+function sysXferRenderFiles(files) {
+  const list = $('sysXferList'); if (!list) return;
+  list.textContent = '';
+  sysXferFiles = files.slice();
+  if (!files.length) {
+    sysEmptyState(list, 'i-folder', 'No files yet', 'Send a file from your phone, then refresh');
+    return;
+  }
+  for (const f of files) {
+    const row = document.createElement('div');
+    row.className = 'sysXferRow';
+    const ico = document.createElement('div');
+    ico.className = 'win-ico';
+    ico.innerHTML = '<svg class="ic" aria-hidden="true"><use href="#i-folder"/></svg>';
+    const main = document.createElement('div'); main.className = 'l-wrap';
+    const l = document.createElement('div'); l.className = 'l'; l.textContent = f.name;
+    const s = document.createElement('div'); s.className = 's';
+    s.textContent = [sysFmtBytes(f.size), sysFmtWhen(f.mtime)].filter(Boolean).join(' · ');
+    main.append(l, s);
+    const btn = document.createElement('button');
+    btn.type = 'button'; btn.className = 'chip'; btn.textContent = 'Download';
+    btn.setAttribute('aria-label', 'Download ' + f.name);
+    btn.addEventListener('click', () => { sysXferDownload(f.name, btn); });
+    row.append(ico, main, btn);
+    list.appendChild(row);
+  }
+}
+async function sysXferLoad(auto) {
+  if (!sysOpen) return false;
+  if (sysXferBusy) { sysXferReload = true; return false; }
+  const why = sysFeatBlockReason();
+  if (why) {
+    sysXferBusy = false; sysXferReload = false;
+    sysXferSyncButtons();
+    if (!sysXferUploading && !sysClipBusy) sysXferStatus(why);
+    sysEmptyState($('sysXferList'), 'i-folder', S.coop ? 'Unavailable in co-op' : 'Connect to your PC', why);
+    return false;
+  }
+  const gen = sysXferGen;
+  sysXferBusy = true; sysXferReload = false;
+  sysXferSyncButtons();
+  if (!sysXferUploading && !sysClipBusy) sysXferStatus('Loading files…');
+  const r = await sysFeatJson('/transfer/list');
+  if (gen !== sysXferGen || !sysOpen) return false;
+  sysXferBusy = false;
+  sysXferSyncButtons();
+  if (r.ok) {
+    const files = Array.isArray(r.files) ? r.files
+      .filter(x => x && typeof x.name === 'string' && x.name)
+      .map(x => ({ name: x.name, size: Number(x.size) || 0, mtime: Number(x.mtime) || 0 })) : [];
+    if (typeof r.maxBytes === 'number' && r.maxBytes > 0) sysXferMaxBytes = r.maxBytes;
+    sysXferRenderFiles(files);
+    if (!sysXferUploading && !sysClipBusy) sysXferStatus(sysXferFileSummary());
+  } else {
+    sysXferFiles = [];
+    const msg = sysFeatErr(r, 'Couldn’t load files — tap refresh to retry');
+    if (!sysXferUploading && !sysClipBusy) sysXferStatus(msg);
+    sysEmptyState($('sysXferList'), 'i-folder', 'Couldn’t load files', 'Tap refresh to retry');
+  }
+  if (sysXferReload && sysOpen) { sysXferReload = false; sysXferLoad(true); }
+  return !!r.ok;
+}
+async function sysXferDownload(name, btn) {
+  if (sysXferDownloading) { toast('A download is already in progress', 1800); return; }
+  if (!sysXferEnsure()) return;
+  name = String(name || '');
+  if (!name) return;
+  const gen = sysXferGen;
+  sysXferDownloading = name;
+  let ctrl = null;
+  try { ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null; } catch (e) { ctrl = null; }
+  sysXferDownloadCtrl = ctrl;
+  const oldLabel = btn ? btn.textContent : '';
+  if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
+  const restoreBtn = () => { if (btn) { btn.disabled = false; btn.textContent = oldLabel || 'Download'; } };
+  sysXferStatus('Downloading ' + name + '…');
+  let res;
+  try {
+    const init = { headers: sysFeatHeaders(), cache: 'no-store', credentials: 'same-origin' };
+    if (ctrl) init.signal = ctrl.signal;
+    res = await fetch('/transfer/file/' + encodeURIComponent(name), init);
+  } catch (e) {
+    if (gen !== sysXferGen || !sysOpen) return;
+    sysXferDownloading = null; sysXferDownloadCtrl = null; restoreBtn();
+    if (e && e.name === 'AbortError') return;
+    const msg = 'Can’t reach the PC — check connection';
+    sysXferStatus(msg); toast(msg, 2400);
+    return;
+  }
+  if (gen !== sysXferGen || !sysOpen) return;
+  if (!res.ok) {
+    let data = null; try { data = await res.json(); } catch (e) {}
+    if (gen !== sysXferGen || !sysOpen) return;
+    sysXferDownloading = null; sysXferDownloadCtrl = null; restoreBtn();
+    const msg = sysFeatErr({ ok: false, http: res.status, e: data && data.e }, 'Couldn’t download — try again');
+    sysXferStatus(msg); toast(msg, 2400);
+    return;
+  }
+  let blob;
+  try { blob = await res.blob(); }
+  catch (e) {
+    if (gen !== sysXferGen || !sysOpen) return;
+    sysXferDownloading = null; sysXferDownloadCtrl = null; restoreBtn();
+    if (e && e.name === 'AbortError') return;
+    const msg = 'Download failed — try again';
+    sysXferStatus(msg); toast(msg, 2400);
+    return;
+  }
+  if (gen !== sysXferGen || !sysOpen) return;
+  sysXferDownloading = null; sysXferDownloadCtrl = null; restoreBtn();
+  let url = '';
+  try {
+    url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = name; a.rel = 'noopener';
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => { try { URL.revokeObjectURL(url); } catch (e) {} }, 60000);
+  } catch (e) {
+    if (url) { try { URL.revokeObjectURL(url); } catch (er) {} }
+    const msg = 'Couldn’t save the file on this phone';
+    sysXferStatus(msg); toast(msg, 2400);
+    return;
+  }
+  haptic(); toast('Saved ' + name, 1800);
+  sysXferStatus(sysXferFileSummary());
+}
+function sysXferUploadOne(file, gen, fileName) {
+  return new Promise(resolve => {
+    let xhr;
+    try { xhr = new XMLHttpRequest(); }
+    catch (e) { resolve({ ok: false, http: 0, e: 'network' }); return; }
+    sysXferXhr = xhr;
+    let encodedName;
+    try { encodedName = encodeURIComponent(fileName); }
+    catch (e) { encodedName = encodeURIComponent(fileName.replace(/[\uD800-\uDFFF]/g, '_')); }
+    try {
+      xhr.open('POST', '/transfer/upload', true);
+      xhr.setRequestHeader('X-Zynk-Token', String(deviceToken || ''));
+      xhr.setRequestHeader('X-Zynk-Filename', encodedName);
+      xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+    } catch (e) {
+      if (sysXferXhr === xhr) sysXferXhr = null;
+      resolve({ ok: false, http: 0, e: 'network' });
+      return;
+    }
+    let done = false;
+    const finish = result => {
+      if (done) return;
+      done = true;
+      if (sysXferXhr === xhr) sysXferXhr = null;
+      resolve(result);
+    };
+    xhr.upload.onprogress = ev => {
+      if (gen !== sysXferGen || sysXferXhr !== xhr) return;
+      if (ev && ev.lengthComputable && ev.total > 0) {
+        const pct = Math.max(0, Math.min(100, Math.round(ev.loaded / ev.total * 100)));
+        sysXferShowProgress(true, pct, 'Uploading ' + fileName + ' — ' + pct + '%');
+      }
+    };
+    xhr.onload = () => {
+      let data = null;
+      try { data = JSON.parse(xhr.responseText || 'null'); } catch (e) {}
+      const ok = xhr.status >= 200 && xhr.status < 300 && !!(data && data.ok);
+      finish(ok ? { ok: true, http: xhr.status, data }
+                : { ok: false, http: xhr.status, e: data && data.e, data });
+    };
+    xhr.onerror = () => finish({ ok: false, http: 0, e: 'network' });
+    xhr.ontimeout = () => finish({ ok: false, http: 0, e: 'network' });
+    xhr.onabort = () => finish({ ok: false, http: 0, e: 'aborted', aborted: true });
+    try { xhr.send(file); }
+    catch (e) { finish({ ok: false, http: 0, e: 'network' }); }
+  });
+}
+async function sysXferRunQueue() {
+  if (sysXferUploading || !sysXferQueue.length) return;
+  const gen = sysXferGen;
+  sysXferUploading = true;
+  sysXferSyncButtons();
+  let uploaded = 0;
+  while (sysXferQueue.length && gen === sysXferGen && sysOpen) {
+    const file = sysXferQueue.shift();
+    const fname = String(file && file.name || 'file');
+    const size = Number(file && file.size || 0);
+    if (size > sysXferMaxBytes) {
+      const msg = 'Too large — max ' + sysFmtBytes(sysXferMaxBytes);
+      sysXferStatus(msg); toast(fname + ': ' + msg, 2600);
+      continue;
+    }
+    sysXferShowProgress(true, 0, 'Uploading ' + fname + ' — 0%');
+    sysXferStatus('Uploading ' + fname + '…');
+    const res = await sysXferUploadOne(file, gen, fname);
+    if (gen !== sysXferGen || !sysOpen) return;
+    if (res.aborted) break;
+    if (res.ok) {
+      uploaded++;
+      haptic();
+      const saved = res.data && res.data.file && res.data.file.name ? res.data.file.name : fname;
+      toast('Sent ' + saved + ' ✓', 1600);
+    } else {
+      const msg = sysFeatErr(res, 'Upload failed — try again');
+      sysXferStatus(msg); toast(fname + ': ' + msg, 2800);
+      if (res.http === 401 || res.http === 403 || res.e === 'unauthorized' || res.e === 'not_granted') {
+        sysXferQueue = [];
+        break;
+      }
+    }
+  }
+  if (gen !== sysXferGen || !sysOpen) return;
+  sysXferUploading = false;
+  sysXferXhr = null;
+  sysXferShowProgress(false, 0, '');
+  sysXferSyncButtons();
+  if (uploaded) sysXferLoad(true);
+}
+async function sysClipGet() {
+  if (sysClipBusy) return;
+  if (!sysXferEnsure()) return;
+  const gen = sysXferGen;
+  sysClipBusy = true;
+  sysXferSyncButtons();
+  sysXferStatus('Reading PC clipboard…');
+  const r = await sysFeatJson('/transfer/clipboard');
+  if (gen !== sysXferGen || !sysOpen) return;
+  if (!r.ok) {
+    sysClipBusy = false;
+    sysXferSyncButtons();
+    const msg = sysFeatErr(r, 'Couldn’t read PC clipboard — try again');
+    sysXferStatus(msg); toast(msg, 2600);
+    return;
+  }
+  const text = typeof r.text === 'string' ? r.text : '';
+  if (text) {
+    sysClipBusy = false;
+    sysXferSyncButtons();
+    sysClipValue = text;
+    sysClipLastPcHash = sysClipHash(text);
+    sysClipShow(text);
+    sysXferStatus('PC clipboard loaded');
+    haptic();
+    return;
+  }
+  // No text on the PC clipboard: fall back to an image, so one button
+  // handles whichever kind of clipboard content is on the PC.
+  sysXferStatus('Reading PC clipboard image…');
+  let res;
+  try {
+    res = await fetch('/transfer/clipboard/image', {
+      headers: sysFeatHeaders(), cache: 'no-store', credentials: 'same-origin',
+    });
+  } catch (e) {
+    if (gen !== sysXferGen || !sysOpen) return;
+    sysClipBusy = false; sysXferSyncButtons();
+    const msg = 'Can’t reach the PC — check connection';
+    sysXferStatus(msg); toast(msg, 2400);
+    return;
+  }
+  if (gen !== sysXferGen || !sysOpen) return;
+  sysClipBusy = false;
+  sysXferSyncButtons();
+  if (res.status === 404) {
+    sysClipValue = '';
+    sysClipShow('');
+    sysXferStatus('PC clipboard is empty');
+    return;
+  }
+  if (!res.ok) {
+    let data = null;
+    try { data = await res.json(); } catch (e) {}
+    const msg = sysFeatErr({ ok: false, http: res.status, e: data && data.e }, 'Couldn’t read PC clipboard — try again');
+    sysXferStatus(msg); toast(msg, 2600);
+    return;
+  }
+  let blob;
+  try { blob = await res.blob(); }
+  catch (e) {
+    const msg = 'Couldn’t read PC clipboard — try again';
+    sysXferStatus(msg); toast(msg, 2400);
+    return;
+  }
+  if (gen !== sysXferGen || !sysOpen) return;
+  sysClipShowImage(blob);
+  sysXferStatus('PC clipboard image loaded');
+  haptic();
+}
+async function sysClipCopy() {
+  const text = sysClipValue;
+  if (!text && sysClipImgBlob) {
+    let copied = false;
+    try {
+      if (window.ClipboardItem && navigator.clipboard && typeof navigator.clipboard.write === 'function') {
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': sysClipImgBlob })]);
+        copied = true;
+      }
+    } catch (e) { copied = false; }
+    if (copied) { haptic(); toast('Image copied to phone clipboard ✓', 1800); }
+    else toast('Long-press the image to save it', 2400);
+    return;
+  }
+  if (!text) { toast('PC clipboard is empty', 1800); return; }
+  let ok = false;
+  try {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      await navigator.clipboard.writeText(text);
+      ok = true;
+    }
+  } catch (e) { ok = false; }
+  if (!ok) {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text; ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed'; ta.style.left = '-9999px'; ta.style.top = '0';
+      document.body.appendChild(ta);
+      try { ta.focus(); ta.select(); } catch (e) {}
+      ok = !!(document.execCommand && document.execCommand('copy'));
+      ta.remove();
+    } catch (e) { ok = false; }
+  }
+  if (ok) { haptic(); toast('Copied to phone clipboard ✓', 1800); }
+  else toast('Couldn’t copy — long-press the text to select', 2400);
+}
+async function sysClipSendImage(file) {
+  if (!file) return;
+  if (!sysXferEnsure()) return;
+  if (file.size > 16 * 1024 * 1024) { toast('Image too large — max 16 MB', 2400); return; }
+  sysXferStatus('Sending image to PC clipboard…');
+  let res;
+  try {
+    res = await fetch('/transfer/clipboard/image', {
+      method: 'POST',
+      headers: sysFeatHeaders({ 'Content-Type': file.type || 'image/png' }),
+      cache: 'no-store', credentials: 'same-origin', body: file,
+    });
+  } catch (e) {
+    const msg = 'Can’t reach the PC — check connection';
+    sysXferStatus(msg); toast(msg, 2400);
+    return;
+  }
+  let data = null;
+  try { data = await res.json(); } catch (e) {}
+  if (res.ok && data && data.ok) {
+    haptic();
+    toast('Image on PC clipboard ✓ — Ctrl + V to paste', 2200);
+    sysXferStatus('Image sent to PC clipboard');
+    return;
+  }
+  const msg = res.status === 413 ? 'Image too large — max 16 MB'
+    : res.status === 400 ? 'That image isn’t supported on the PC'
+    : sysFeatErr({ ok: false, http: res.status, e: data && data.e }, 'Couldn’t send image — try again');
+  sysXferStatus(msg); toast(msg, 2600);
+}
+// ---- Auto clipboard sync (opt-in; seamless while Zynk stays open) -------
+// Phone -> PC: while visible, read the phone clipboard (browser permits
+// this only with focus/permission and fails silently otherwise) and push
+// new text over the transfer endpoint. PC -> phone: the server publishes
+// `pc.clipboard` frames; we show the text and best-effort write it to the
+// phone clipboard. Hashes on both ends stop the two directions echoing.
+function sysClipAutoOn() { return S.clipAuto === true; }
+function sysClipAutoSyncSwitch() {
+  const sw = $('sysClipAutoSw');
+  if (sw) {
+    sw.classList.toggle('on', sysClipAutoOn());
+    sw.setAttribute('aria-checked', sysClipAutoOn() ? 'true' : 'false');
+  }
+}
+function sysClipAutoStart() {
+  if (sysClipAutoTimer) return;
+  sysClipAutoCheck();
+  sysClipAutoTimer = setInterval(sysClipAutoCheck, 4000);
+}
+function sysClipAutoStop() {
+  if (sysClipAutoTimer) { clearInterval(sysClipAutoTimer); sysClipAutoTimer = null; }
+}
+function sysClipAutoSet(on) {
+  S.clipAuto = !!on;
+  saveS();
+  sysClipAutoSyncSwitch();
+  haptic();
+  if (on) {
+    sysClipAutoStart();
+    toast('Auto clipboard sync on', 1800);
+  } else {
+    sysClipAutoStop();
+    toast('Auto clipboard sync off', 1800);
+  }
+}
+async function sysClipAutoCheck() {
+  if (!sysClipAutoOn() || sysClipAutoBusy) return;
+  if (document.hidden || wsState !== 'live' || S.coop || !deviceToken) return;
+  if (!navigator.clipboard || typeof navigator.clipboard.readText !== 'function') return;
+  sysClipAutoBusy = true;
+  let text = '';
+  try { text = await navigator.clipboard.readText(); }
+  catch (e) { sysClipAutoBusy = false; return; }
+  sysClipAutoBusy = false;
+  if (!text || text.length > CLIP_MAX_CHARS) return;
+  const hash = sysClipHash(text);
+  if (hash === sysClipLastSentHash || hash === sysClipLastPcHash) return;
+  sysClipLastSentHash = hash;
+  const r = await sysFeatJson('/transfer/clipboard', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text }),
+  });
+  if (!r.ok) {
+    sysClipLastSentHash = '';
+    if (sysOpen) sysXferStatus(sysFeatErr(r, 'Auto-sync will retry'));
+  } else if (sysOpen) {
+    sysXferStatus('Clipboard synced to PC');
+  }
+}
+async function sysClipAutoRemote(data) {
+  if (!data || typeof data !== 'object') return;
+  if (data.kind === 'image') {
+    if (!sysClipAutoOn()) return;
+    const gen = sysXferGen;
+    let res;
+    try {
+      res = await fetch('/transfer/clipboard/image', {
+        headers: sysFeatHeaders(), cache: 'no-store', credentials: 'same-origin',
+      });
+    } catch (e) { return; }
+    if (!res.ok || gen !== sysXferGen) return;
+    let blob;
+    try { blob = await res.blob(); } catch (e) { return; }
+    if (gen !== sysXferGen) return;
+    sysClipShowImage(blob);
+    if (sysOpen) sysXferStatus('PC clipboard image updated');
+    if (!document.hidden && window.ClipboardItem && navigator.clipboard
+        && typeof navigator.clipboard.write === 'function') {
+      try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]); } catch (e) {}
+    }
+    return;
+  }
+  const text = typeof data.text === 'string' ? data.text : '';
+  if (!text) return;
+  const frameHash = typeof data.hash === 'string' ? data.hash : '';
+  if (frameHash && frameHash === sysClipLastRemoteFrameHash && sysClipValue === text) return;
+  if (frameHash) sysClipLastRemoteFrameHash = frameHash;
+  const localHash = sysClipHash(text);
+  const isEcho = localHash === sysClipLastSentHash;
+  sysClipLastPcHash = localHash;
+  if (isEcho) return;
+  if (!sysClipAutoOn()) {
+    if (sysOpen) sysXferStatus('PC clipboard changed — tap PC clipboard or turn on auto-sync');
+    return;
+  }
+  sysClipValue = text;
+  sysClipShow(text);
+  if (sysOpen) sysXferStatus('PC clipboard updated');
+  if (!document.hidden && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+    try { await navigator.clipboard.writeText(text); } catch (e) {}
+  }
+}
+function sysTransferReady(data) {
+  const name = data && typeof data.name === 'string' ? data.name : '';
+  if (name) {
+    toast('File ready on PC: ' + name, 2600);
+    if (sysOpen) sysXferStatus('New file on PC: ' + name);
+  }
+  if (sysOpen && !sysXferBusy) sysXferLoad(true);
+}
+function sysXferOpen() {
+  sysXferGen++;
+  sysXferReload = false;
+  sysXferBusy = false;
+  sysXferUploading = false;
+  sysXferXhr = null;
+  sysXferQueue = [];
+  sysXferDownloading = null;
+  sysXferDownloadCtrl = null;
+  sysClipBusy = false;
+  sysClipValue = '';
+  sysXferFiles = [];
+  sysXferMaxBytes = SYS_XFER_DEF_MAX;
+  const list = $('sysXferList'); if (list) list.textContent = '';
+  sysXferShowProgress(false, 0, '');
+  sysClipHide();
+  sysXferSyncButtons();
+  sysXferLoad(true);
+}
+function sysXferClose() {
+  sysXferGen++;
+  sysXferReload = false;
+  sysXferBusy = false;
+  sysXferUploading = false;
+  sysXferQueue = [];
+  if (sysXferXhr) {
+    const x = sysXferXhr; sysXferXhr = null;
+    try { x.abort(); } catch (e) {}
+  }
+  if (sysXferDownloadCtrl) {
+    const c = sysXferDownloadCtrl; sysXferDownloadCtrl = null;
+    try { c.abort(); } catch (e) {}
+  }
+  sysXferDownloading = null;
+  sysClipBusy = false;
+  sysXferFiles = [];
+  sysXferShowProgress(false, 0, '');
+  sysClipHide();
+  sysXferSyncButtons();
+}
+
+// -- PC notifications card -------------------------------------------------
+function sysNotifyStatus(text) {
+  const sub = $('sysNotifySub'); if (!sub) return;
+  sub.textContent = text || '';
+  sub.title = text || '';
+}
+function sysNotifySyncButtons() {
+  const refresh = $('sysNotifyRefreshBtn'), clear = $('sysNotifyClearBtn');
+  const busy = !!sysNotifyBusy;
+  if (refresh) {
+    refresh.classList.toggle('spin', busy);
+    refresh.disabled = busy;
+    if (busy) refresh.setAttribute('aria-busy', 'true'); else refresh.removeAttribute('aria-busy');
+  }
+  if (clear) {
+    clear.disabled = busy;
+    if (busy) clear.setAttribute('aria-busy', 'true'); else clear.removeAttribute('aria-busy');
+  }
+}
+function sysNotifySyncUnread() {
+  const on = sysNotifyUnread > 0;
+  const btn = $('sysBtn'); if (btn) btn.classList.toggle('has-unread', on);
+  const openBtn = $('sysNotifyOpenBtn'); if (openBtn) openBtn.classList.toggle('has-unread', on);
+}
+function sysNotifyEnsure() {
+  const why = sysFeatBlockReason();
+  if (why) { sysNotifyStatus(why); toast(why, 2400); return false; }
+  return true;
+}
+function sysNotifySummary(data) {
+  const status = String(data && data.status || 'stopped');
+  const reason = String(data && data.reason || '');
+  const n = data && Array.isArray(data.items) ? data.items.length : 0;
+  if (status === 'listening') return n ? (n + (n === 1 ? ' notification' : ' notifications')) : 'Listening for new notifications';
+  if (status === 'starting') return 'Starting listener…';
+  if (status === 'denied') return 'Access denied in Windows notification settings';
+  if (status === 'unavailable') {
+    if (reason === 'winrt_missing') return 'Not available on this PC';
+    if (reason === 'packaged_only') return 'Needs the packaged Windows app';
+    return 'Not available on this PC';
+  }
+  return 'Listener stopped';
+}
+function sysNotifyKnownRemember(id) {
+  if (!id || sysNotifyKnown.has(id)) return false;
+  sysNotifyKnown.add(id);
+  if (sysNotifyKnown.size > 200) {
+    let drop = sysNotifyKnown.size - 150;
+    for (const old of sysNotifyKnown) {
+      if (drop-- <= 0) break;
+      sysNotifyKnown.delete(old);
+    }
+  }
+  return true;
+}
+function sysNotifyCleanItem(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const title = raw.title == null ? '' : String(raw.title).slice(0, 300);
+  const body = raw.body == null ? '' : String(raw.body).slice(0, 900);
+  if (!title && !body) return null;
+  const at = Number(raw.at);
+  return {
+    id: raw.id == null ? '' : String(raw.id).slice(0, 80),
+    app: raw.app == null ? '' : String(raw.app).slice(0, 100),
+    app_id: raw.app_id == null ? '' : String(raw.app_id).slice(0, 200),
+    title, body,
+    at: isFinite(at) && at > 0 ? at : 0,
+  };
+}
+function sysNotifyRender(data) {
+  const list = $('sysNotifyList'); if (!list) return;
+  list.textContent = '';
+  const items = data && Array.isArray(data.items) ? data.items : [];
+  if (!items.length) {
+    const status = String(data && data.status || 'stopped');
+    const reason = String(data && data.reason || '');
+    let title = 'No notifications yet', sub = 'PC notifications appear here while listening';
+    if (status === 'denied') {
+      title = 'Notification access denied';
+      sub = 'Allow notifications for Zynk in Windows settings';
+    } else if (status === 'unavailable') {
+      title = 'Notifications unavailable';
+      sub = reason === 'packaged_only' ? 'Run the packaged Windows app to mirror notifications'
+                                       : 'This PC can’t share notifications with Zynk';
+    } else if (status === 'stopped' || status === 'starting') {
+      title = 'No notifications yet';
+      sub = status === 'starting' ? 'Starting the PC notification listener' : 'Listener is stopped';
+    }
+    sysEmptyState(list, 'i-activity', title, sub);
+    return;
+  }
+  for (const it of items) {
+    const row = document.createElement('div');
+    row.className = 'sysNotifyRow';
+    const ico = document.createElement('div');
+    ico.className = 'win-ico';
+    ico.innerHTML = '<svg class="ic" aria-hidden="true"><use href="#i-activity"/></svg>';
+    const main = document.createElement('div'); main.className = 'l-wrap';
+    const l = document.createElement('div'); l.className = 'l';
+    l.textContent = it.title || it.app || 'Notification';
+    const s = document.createElement('div'); s.className = 's';
+    s.textContent = [it.app || 'PC', sysFmtWhen(it.at)].filter(Boolean).join(' · ');
+    main.append(l, s);
+    if (it.body) {
+      const b = document.createElement('div'); b.className = 'sysNotifyBody';
+      b.textContent = it.body;
+      main.appendChild(b);
+    }
+    const acts = document.createElement('div');
+    acts.className = 'nacts';
+    const openBtn = document.createElement('button');
+    openBtn.type = 'button';
+    openBtn.className = 'sys-mini-btn nact';
+    openBtn.textContent = 'Open';
+    openBtn.setAttribute('aria-label', 'Open on PC: ' + (it.title || it.app || 'notification'));
+    const dismissBtn = document.createElement('button');
+    dismissBtn.type = 'button';
+    dismissBtn.className = 'sys-mini-btn nact';
+    dismissBtn.textContent = 'Dismiss';
+    dismissBtn.setAttribute('aria-label', 'Dismiss on PC: ' + (it.title || it.app || 'notification'));
+    const btns = [openBtn, dismissBtn];
+    openBtn.addEventListener('click', () => { haptic(); sysNotifyAction(it.id, 'open', btns); });
+    dismissBtn.addEventListener('click', () => { haptic(); sysNotifyAction(it.id, 'dismiss', btns); });
+    acts.append(openBtn, dismissBtn);
+    row.append(ico, main, acts);
+    list.appendChild(row);
+  }
+}
+function sysNotifyApplySnapshot(data, live) {
+  const status = data && typeof data.status === 'string' ? data.status : 'stopped';
+  const reason = data && typeof data.reason === 'string' ? data.reason : '';
+  const rawItems = data && Array.isArray(data.items) ? data.items.slice(0, 80) : [];
+  const items = [];
+  for (const raw of rawItems) {
+    const it = sysNotifyCleanItem(raw);
+    if (it) items.push(it);
+  }
+  const snap = { status, reason, items };
+  sysNotifyItems = items;
+  sysNotifyLoaded = true;
+  if (sysOpen && sysNotifyViewOpen) {
+    if (!items.length) sysNotifyKnown.clear();
+    else for (const it of items) if (it.id) sysNotifyKnownRemember(it.id);
+    sysNotifyUnread = 0; sysNotifySyncUnread();
+    sysNotifyStatus(sysNotifySummary(snap));
+    sysNotifyRender(snap);
+    return;
+  }
+  if (live) {
+    if (!items.length) {
+      sysNotifyKnown.clear();
+      sysNotifyUnread = 0;
+    } else {
+      let fresh = 0;
+      for (const it of items) if (it.id && sysNotifyKnownRemember(it.id)) fresh++;
+      if (fresh) sysNotifyUnread = Math.min(999, sysNotifyUnread + fresh);
+    }
+    sysNotifySyncUnread();
+  } else {
+    for (const it of items) if (it.id) sysNotifyKnownRemember(it.id);
+  }
+}
+function sysApplyFeatFrame(m) {
+  if (!m || typeof m.k !== 'string') return false;
+  const data = m.v && typeof m.v === 'object' ? m.v : null;
+  if (m.k === 'pc.notifications') {
+    if (!data) return true;
+    sysNotifyApplySnapshot(data, true);
+    return true;
+  }
+  if (m.k === 'pc.clipboard') {
+    if (data) sysClipAutoRemote(data);
+    return true;
+  }
+  if (m.k === 'pc.transfer') {
+    if (data) sysTransferReady(data);
+    return true;
+  }
+  return false;
+}
+async function sysNotifyAction(id, action, btns) {
+  if (!sysNotifyEnsure()) return;
+  if (btns) btns.forEach(b => { if (b) b.disabled = true; });
+  const r = await sysFeatJson('/notifications/action', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id, action }),
+  });
+  if (btns) btns.forEach(b => { if (b) b.disabled = false; });
+  if (r.ok) {
+    haptic();
+    if (action === 'open') toast('Opening on PC…', 1600);
+    return;
+  }
+  const msg = r.e === 'unavailable'
+    ? 'This PC can’t do that for this notification'
+    : r.e === 'not_found' ? 'That notification is already gone'
+    : sysFeatErr(r, action === 'open' ? 'Couldn’t open on PC' : 'Couldn’t dismiss on PC');
+  toast(msg, 2600);
+}
+function sysNotifyPushSupported() {
+  return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+}
+function sysNotifyPushSync() {
+  const btn = $('sysNotifyPushBtn'), sub = $('sysNotifyPushSub');
+  if (btn) {
+    btn.disabled = !!sysPushBusy;
+    btn.textContent = sysPushBusy ? 'Working…'
+      : sysPushOn ? 'Push on · tap to turn off' : 'Enable push';
+  }
+  if (sub) {
+    sub.textContent = !sysNotifyPushSupported()
+      ? 'Push needs this browser to support notifications (install Zynk to the home screen)'
+      : sysPushOn
+        ? 'Real push on: PC notifications arrive even when Zynk is closed'
+        : 'Get a real phone notification even when Zynk is closed';
+  }
+}
+function sysNotifyPushRefresh() {
+  if (!sysNotifyPushSupported()) { sysNotifyPushSync(); return; }
+  navigator.serviceWorker.ready
+    .then(reg => reg.pushManager.getSubscription())
+    .then(s => { sysPushOn = !!s; sysNotifyPushSync(); })
+    .catch(() => sysNotifyPushSync());
+}
+function sysPushKeyBytes(b64) {
+  const pad = '='.repeat((4 - (b64.length % 4)) % 4);
+  const raw = atob((b64 + pad).replace(/-/g, '+').replace(/_/g, '/'));
+  const out = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+  return out;
+}
+async function sysNotifyPushToggle() {
+  if (sysPushBusy) return;
+  if (!sysNotifyEnsure()) return;
+  if (!sysNotifyPushSupported()) {
+    toast('Push is not supported in this browser', 2600);
+    return;
+  }
+  sysPushBusy = true;
+  sysNotifyPushSync();
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (sub) {
+      const endpoint = sub.endpoint;
+      await sub.unsubscribe();
+      try {
+        await sysFeatJson('/push/unsubscribe', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ endpoint }),
+        });
+      } catch (e) {}
+      sysPushOn = false;
+      toast('Push off', 1600);
+    } else {
+      const perm = await Notification.requestPermission();
+      if (perm !== 'granted') {
+        toast('Notification permission was not granted', 2400);
+        return;
+      }
+      const keyRes = await sysFeatJson('/push/vapid-public');
+      if (!keyRes.ok || !keyRes.key) {
+        toast(sysFeatErr(keyRes, 'Couldn’t enable push — try again'), 2600);
+        return;
+      }
+      sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: sysPushKeyBytes(keyRes.key),
+      });
+      const r = await sysFeatJson('/push/subscribe', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(sub.toJSON()),
+      });
+      if (!r.ok) {
+        try { await sub.unsubscribe(); } catch (e) {}
+        toast(sysFeatErr(r, 'Couldn’t enable push — try again'), 2600);
+        return;
+      }
+      sysPushOn = true;
+      haptic();
+      toast('Push on — PC notifications will wake this phone', 2400);
+    }
+  } catch (e) {
+    toast('Couldn’t enable push — try again', 2400);
+  } finally {
+    sysPushBusy = false;
+    sysNotifyPushSync();
+  }
+}
+async function sysNotifyLoad(auto) {
+  if (!sysOpen) return false;
+  if (sysNotifyBusy) return false;
+  const why = sysFeatBlockReason();
+  if (why) {
+    sysNotifyBusy = false;
+    sysNotifySyncButtons();
+    sysNotifyStatus(why);
+    sysEmptyState($('sysNotifyList'), 'i-activity', S.coop ? 'Unavailable in co-op' : 'Connect to your PC', why);
+    return false;
+  }
+  const gen = sysNotifyGen;
+  sysNotifyBusy = true;
+  sysNotifySyncButtons();
+  sysNotifyStatus('Loading notifications…');
+  const r = await sysFeatJson('/notifications');
+  if (gen !== sysNotifyGen || !sysOpen) return false;
+  sysNotifyBusy = false;
+  sysNotifySyncButtons();
+  if (!r.ok) {
+    const msg = sysFeatErr(r, 'Couldn’t load notifications — tap refresh to retry');
+    sysNotifyStatus(msg);
+    let title = 'Couldn’t load notifications', sub = 'Tap refresh to retry';
+    if (r.http === 401 || r.e === 'unauthorized') { title = 'Pairing expired'; sub = msg; }
+    else if (r.http === 403 || r.e === 'not_granted') { title = 'Notifications unavailable'; sub = msg; }
+    else if (r.http === 0 || r.e === 'network') { title = 'Not connected'; sub = msg; }
+    sysEmptyState($('sysNotifyList'), 'i-activity', title, sub);
+    return false;
+  }
+  sysNotifyApplySnapshot(r, false);
+  return true;
+}
+async function sysNotifyClear() {
+  if (sysNotifyBusy) return;
+  if (!sysNotifyEnsure()) return;
+  const gen = sysNotifyGen;
+  sysNotifyBusy = true;
+  sysNotifySyncButtons();
+  const r = await sysFeatJson('/notifications/clear', { method: 'POST' });
+  if (gen !== sysNotifyGen || !sysOpen) return;
+  sysNotifyBusy = false;
+  sysNotifySyncButtons();
+  if (!r.ok) {
+    const msg = sysFeatErr(r, 'Couldn’t clear notifications — try again');
+    sysNotifyStatus(msg); toast(msg, 2400);
+    return;
+  }
+  sysNotifyKnown.clear();
+  sysNotifyUnread = 0; sysNotifySyncUnread();
+  sysNotifyApplySnapshot(r, false);
+  haptic(); toast('Notifications cleared', 1600);
+}
+function sysNotifyShowMain() {
+  const panel = $('sysPanel'), head = $('sysMainHead'), main = $('sysMainScroll'), view = $('sysNotifyView');
+  if (panel) panel.classList.remove('notify-open');
+  if (head) head.hidden = false;
+  if (main) main.hidden = false;
+  if (view) view.hidden = true;
+}
+function sysNotifyOpen() {
+  sysNotifyViewOpen = true;
+  const panel = $('sysPanel'), head = $('sysMainHead'), main = $('sysMainScroll'), view = $('sysNotifyView');
+  if (panel) panel.classList.add('notify-open');
+  if (head) head.hidden = true;
+  if (main) main.hidden = true;
+  if (view) view.hidden = false;
+  sysNotifyGen++;
+  sysNotifyBusy = false;
+  sysNotifySyncButtons();
+  sysNotifyUnread = 0; sysNotifySyncUnread();
+  const list = $('sysNotifyList'); if (list) list.textContent = '';
+  sysNotifyStatus('Loading notifications…');
+  sysNotifyPushRefresh();
+  sysNotifyLoad(true);
+  const back = $('sysNotifyBackBtn');
+  if (back) { try { back.focus({ preventScroll: true }); } catch (e) {} }
+}
+function sysNotifyBack() {
+  sysNotifyViewOpen = false;
+  sysNotifyGen++;
+  sysNotifyBusy = false;
+  sysNotifySyncButtons();
+  sysNotifyShowMain();
+  const btn = $('sysNotifyOpenBtn');
+  if (btn) { try { btn.focus({ preventScroll: true }); } catch (e) {} }
+}
+function sysNotifyClose() {
+  sysNotifyViewOpen = false;
+  sysNotifyGen++;
+  sysNotifyBusy = false;
+  sysNotifySyncButtons();
+  sysNotifyItems = [];
+  sysNotifyLoaded = false;
+  sysNotifyShowMain();
+}
+function sysFeatureConnSync() {
+  if (!sysOpen) return;
+  if (wsState === 'live' && !S.coop) return;
+  const why = sysFeatBlockReason();
+  if (!why) return;
+  if (!sysXferUploading && !sysClipBusy) sysXferStatus(why);
+  if (!sysNotifyBusy) sysNotifyStatus(why);
+}
+
+$('sysXferRefreshBtn').addEventListener('click', () => { haptic(); if (!sysXferEnsure()) return; sysXferLoad(false); });
+$('sysXferPickBtn').addEventListener('click', () => { if (!sysXferEnsure()) return; haptic(); $('sysXferFile').click(); });
+$('sysXferFile').addEventListener('change', e => {
+  const input = e.target;
+  const files = input && input.files ? Array.prototype.slice.call(input.files) : [];
+  if (input) input.value = '';
+  if (!files.length) return;
+  if (!sysXferEnsure()) return;
+  haptic();
+  sysXferQueue = sysXferQueue.concat(files);
+  sysXferRunQueue();
+});
+$('sysClipGetBtn').addEventListener('click', sysClipGet);
+$('sysClipSendBtn').addEventListener('click', () => { if (!sysXferEnsure()) return; clipQuickSend(); });
+$('sysClipCopyBtn').addEventListener('click', sysClipCopy);
+$('sysClipHideBtn').addEventListener('click', () => { sysClipHide(); haptic(); });
+$('sysNotifyRefreshBtn').addEventListener('click', () => { haptic(); if (!sysNotifyEnsure()) return; sysNotifyLoad(false); });
+$('sysNotifyClearBtn').addEventListener('click', () => { haptic(); sysNotifyClear(); });
+$('sysNotifyOpenBtn').addEventListener('click', () => { haptic(); sysNotifyOpen(); });
+$('sysNotifyBackBtn').addEventListener('click', () => { haptic(); sysNotifyBack(); });
+$('sysNotifyViewCloseBtn').addEventListener('click', () => { haptic(); closeSysPanel(); });
+$('sysNotifyPushBtn').addEventListener('click', () => { haptic(); sysNotifyPushToggle(); });
+$('sysClipImgSendBtn').addEventListener('click', () => { if (!sysXferEnsure()) return; haptic(); $('sysClipImgFile').click(); });
+$('sysClipImgFile').addEventListener('change', e => {
+  const input = e.target;
+  const f = input && input.files && input.files[0] ? input.files[0] : null;
+  if (input) input.value = '';
+  if (f) sysClipSendImage(f);
+});
+$('sysClipAutoSw').addEventListener('click', () => { sysClipAutoSet(!sysClipAutoOn()); });
+sysClipAutoSyncSwitch();
+if (sysClipAutoOn()) sysClipAutoStart();
+document.addEventListener('visibilitychange', () => { if (!document.hidden) sysClipAutoCheck(); });
+window.addEventListener('focus', () => { sysClipAutoCheck(); });
+
+/* Portrait: the System sheet opens just tall enough to show everything down to
+   the Media card; Per-app volume / Windows / Files sit below and scroll. */
+function fitSysPanel() {
+  if (!sysSheet) return;
+  const portrait = window.matchMedia('(orientation: portrait)').matches;
+  const card = $('npCard');
+  if (!portrait || !sysOpen || !card || !card.offsetHeight) { sysSheet.style.height = ''; return; }
+  const sc = $('sysMainScroll');
+  if (!sc || sc.hidden || !sc.offsetHeight) return;          // notifications view: leave as is
+  const prev = sc.scrollTop; sc.scrollTop = 0;
+  const h = card.getBoundingClientRect().bottom - sysSheet.getBoundingClientRect().top + 14;
+  sc.scrollTop = prev;
+  if (h > 120) sysSheet.style.height = Math.round(h) + 'px';  // CSS max-height still caps it on tiny screens
+}
+if (window.ResizeObserver) {
+  const ro = new ResizeObserver(() => { if (sysOpen) fitSysPanel(); });
+  ['npCard', 'sysVolRow', 'sysBriRow', 'sysBriUn', 'sysMainHead'].forEach(id => { const el = $(id); if (el) ro.observe(el); });
+}
+window.addEventListener('resize', () => { if (sysOpen) fitSysPanel(); });
 function openSysPanel() {
   if (sysOpen || S.coop || !started) return;
   sysOpen = true; uiOpen++;
@@ -3893,15 +6651,35 @@ function openSysPanel() {
   sysSetSlider('sysBri', clamp(Math.round(+$('sysBri').value || 50), 0, 100), 'sysBriV');
   sysSyncConn();
   sysRefresh();
+  sysActRefresh();
+  sysLoadList('apps', true);      // auto-load both lists whenever the panel opens
+  sysLoadList('windows', true);
+  sysXferOpen();
+  sysNotifyClose();   // always start on the main System view; notifications open on demand
+  npPaintProgress(npCurrentPos());  // resume live Now Playing progress between polls
+  npStartTicker();
   sysPollT = setInterval(sysRefresh, SYS_POLL_MS);   // pick up brightness changed at the PC
+  fitSysPanel(); requestAnimationFrame(fitSysPanel);
+  sheetOpen(sysSheet, 40, 0.34);
+  // Focus management: move focus into the sheet
+  setTimeout(() => { try { sysSheet.focus({ preventScroll: true }); } catch (e) {} }, 0);
 }
 function closeSysPanel() {
   if (!sysOpen) return;
   sysOpen = false; uiOpen = Math.max(0, uiOpen - 1);
+  sysResetLists();
+  sysXferClose();
+  sysNotifyClose();
+  npStopTicker();
+  if (npDragging) {
+    npDragging = false; npDragPid = null;
+    const nb = $('npBar'); if (nb) nb.classList.remove('seeking');
+  }
   clearInterval(sysPollT); sysPollT = null;
   sysBriDrag = false;
   if (sysVolApplied != null && S.sysVol !== sysVolApplied) { S.sysVol = sysVolApplied; saveS(); }
   if (!sysBriBad && sysBriDirty && wsState === 'live' && !paused) sysBriTh.final(+$('sysBri').value, sysSendBri);
+  sheetStopMotion(sysSheet);
   sysOv.classList.remove('show'); sysOv.setAttribute('aria-hidden', 'true');
   sysSheet.classList.remove('open');
 }
@@ -3913,6 +6691,13 @@ $('sysCanvas').addEventListener('click', () => { toggleCanvas(); closeSysPanel()
 $('sysClose').addEventListener('click', () => { closeSysPanel(); haptic(); });
 sysOv.addEventListener('pointerdown', e => { if (e.target === sysOv) closeSysPanel(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && sysOpen) closeSysPanel(); });
+
+// New sys-panel controls: per-app volume, windows
+$('sysAppsRefreshBtn').addEventListener('click', () => { sysLoadList('apps', false); });
+$('sysWinRefreshBtn').addEventListener('click', () => { sysLoadList('windows', false); });
+
+// Drag-to-dismiss for System panel (portrait: down, landscape: right)
+makeSheetDragger('sysPanel', 'sysOverlay', () => closeSysPanel());
 
 // Volume slider -> existing Desk key steps. Windows steps master volume
 // 2% per VK_VOLUME_UP/DOWN press, so the slider uses the same grid. At
@@ -4055,7 +6840,7 @@ document.addEventListener('touchstart', () => {}, { passive: true });   // lets 
       row.classList.remove('drag');
       inp.dispatchEvent(new Event('change'));
       setPct(inp);
-    } else if (onMute && e.type === 'pointerup' && !paused) { haptic(); combo([SYS_VK.mute]); }
+    } else if (onMute && e.type === 'pointerup' && !paused) { haptic(); combo([SYS_VK.mute]); sysMuteOn = !sysMuteOn; $('sysMute').setAttribute('aria-pressed', String(sysMuteOn)); }
   };
   ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(ev => row.addEventListener(ev, end));
 });
@@ -4270,7 +7055,7 @@ function selectEl(id) {
     $('edAltLabelRow').hidden = true;
     $('edAltMacroRow').hidden = true;
   }
-  positionEditor(); ed.sheet.classList.add('open');
+  sheetStopMotion(ed.sheet); positionEditor(); ed.sheet.classList.add('open');
 }
 function updateMacroHint(fieldId = 'edMacro', hintId = 'edMacroHint', countId = 'edMacroCount') {
   const field = $(fieldId), hint = $(hintId), count = $(countId);
@@ -4333,7 +7118,7 @@ function renderMacroSteps(fieldId = 'edMacro', boxId = 'edMacroSteps', prop = 'm
     box.appendChild(row);
   });
 }
-function closeEditor() { drag = null; ed.sheet.classList.remove('open'); selectedId = null; document.querySelectorAll('#els .el.sel').forEach(x => x.classList.remove('sel')); }
+function closeEditor() { drag = null; sheetStopMotion(ed.sheet); ed.sheet.classList.remove('open'); selectedId = null; document.querySelectorAll('#els .el.sel').forEach(x => x.classList.remove('sel')); }
 function repaintSel() {
   const b = curB(), el = document.querySelector(`#els .el[data-id="${selectedId}"]`); if (!b || !el) return;
   if (b.type === 'btn') paintBtn(el, b);
@@ -4656,6 +7441,7 @@ const SCHEMA = {
       { t: 'toggle', k: 'bgPad', l: 'Background touchpad', s: 'Turn off so empty areas do not move the mouse', after: applyBgPad },
       { t: 'toggle', k: 'natScroll', l: 'Natural scrolling' },
       { t: 'slider', k: 'scrollSpeed', l: 'Scroll speed', min: .3, max: 3, step: .1, f: 1 },
+      { t: 'seg', k: 'searchPillPos', l: 'Search pill', o: [['off', 'Off'], ['top', 'Top'], ['bottom', 'Bottom']], s: 'Small search / type pill on the touchpad in Pad and Desk modes', after: applySearchPill },
     ] },
     { h: 'Appearance', items: [{ t: 'swatch', k: 'accent', l: 'Accent' }] },
   ],
@@ -4673,11 +7459,14 @@ const SCHEMA = {
         opts: () => [['tl', 'Top left'], ['tc', 'Top centre'], ['tr', 'Top right'], ['bl', 'Bottom left'], ['bc', 'Bottom centre'], ['br', 'Bottom right']],
         set: v => { S.winBtnsPos = v; saveS(); applyWinBtns(); } },
     ] },
+    { h: 'OpenCode', items: [
+      { t: 'toggle', k: 'showOc', l: 'Show OpenCode activity', s: 'Top-bar button and “needs permission” alerts. The PC keeps running OpenCode either way.', after: applyOc },
+    ] },
     { h: 'System panel', items: [
       { t: 'toggle', k: 'sys3Tap', l: 'Three-finger tap opens the panel', s: 'On the touchpad (Game, Pad, Desk, Drive) — replaces the three-finger middle-click tap. Canvas keeps three-finger redo.' },
     ] },
     { h: 'Universal clipboard', items: [
-      { t: 'btn', l: 'Send clipboard to PC', s: 'This phone’s clipboard becomes the PC’s clipboard — paste there with Ctrl + V', a: () => { closeSettings(); openClip(); } },
+      { t: 'btn', l: 'Send clipboard to PC', s: 'Reads this phone’s clipboard and sends it to the PC in one tap — paste there with Ctrl + V', a: () => { closeSettings(); clipQuickSend(); } },
     ] },
     { h: 'Backup', items: [
       { t: 'btn', l: 'Export layouts & settings', s: 'Save a .json you can keep or move to another phone', a: () => exportBackup() },
@@ -4685,7 +7474,7 @@ const SCHEMA = {
     ] },
     { h: 'Reset', items: [
       { t: 'btn', l: 'Reset all layouts', cls: 'danger', a: async () => { if (await uiConfirm('Reset every layout to default?', { ok: 'Reset', danger: true })) { LAY = {}; saveLay(); renderEls(); toast('Layouts reset'); } } },
-      { t: 'btn', l: 'Reset all settings', cls: 'danger', a: async () => { if (await uiConfirm('Reset all settings?', { ok: 'Reset', danger: true })) { S = merge(DEF, {}); ensureDeskConfig(); saveS(); applyAccent(); applyScale(); applyLookArea(); applyBgPad(); applyWinBtns(); applyCoop(); renderEls(); renderBar(); renderDesk(); renderSettings(); toast('Settings reset'); } } },
+      { t: 'btn', l: 'Reset all settings', cls: 'danger', a: async () => { if (await uiConfirm('Reset all settings?', { ok: 'Reset', danger: true })) { S = merge(DEF, {}); ensureDeskConfig(); saveS(); applyAccent(); applyScale(); applyLookArea(); applyBgPad(); applyWinBtns(); applySearchPill(); applyOc(); applyCoop(); renderEls(); renderBar(); renderDesk(); renderSettings(); toast('Settings reset'); } } },
     ] },
   ],
 };
@@ -5334,7 +8123,7 @@ function applyBackup(data) {
     ['game', 'pad', 'desk', 'drive', 'canvas'].forEach(m => { if (data.layouts[m] && typeof data.layouts[m] === 'object') clean[m] = data.layouts[m]; });
     LAY = clean; saveLay();
   }
-  applyAccent(); applyScale(); applyLookArea(); applyBgPad(); applyWinBtns(); applyCoop();
+  applyAccent(); applyScale(); applyLookArea(); applyBgPad(); applyWinBtns(); applySearchPill(); applyOc(); applyCoop();
   if (data.profiles && typeof data.profiles === 'object' && data.profiles.list && Object.keys(data.profiles.list).length) {
     PROFILES = data.profiles;
     if (!PROFILES.list[PROFILES.active]) PROFILES.active = Object.keys(PROFILES.list)[0];
@@ -5369,7 +8158,7 @@ function openSettings(tab = 'home') {
   if (settingsOpen) { renderSettings(); $('setBody').scrollTop = 0; return; }
   releaseAll(); settingsOpen = true; uiOpen++; renderSettings(); $('setBody').scrollTop = 0; sheet.classList.add('open'); $('scrim').classList.add('show');
 }
-function closeSettings() { if (!settingsOpen) return; settingsOpen = false; setTab = 'home'; uiOpen = Math.max(0, uiOpen - 1); sheet.classList.remove('open'); $('scrim').classList.remove('show'); if (mode === 'drive') { driveZeroSet = false; driveZeroAcc = 0; driveZeroN = 0; driveSteerVal = 0; } }
+function closeSettings() { if (!settingsOpen) return; settingsOpen = false; setTab = 'home'; uiOpen = Math.max(0, uiOpen - 1); sheetStopMotion(sheet); sheet.classList.remove('open'); $('scrim').classList.remove('show'); if (mode === 'drive') { driveZeroSet = false; driveZeroAcc = 0; driveZeroN = 0; driveSteerVal = 0; } }
 $('settingsBack').addEventListener('click', () => {
   setTab = 'home';
   renderSettings('back');
@@ -5403,6 +8192,7 @@ function setMode(m) {
   const no = getOrient(); if (no !== orient) orient = no;
   document.body.dataset.mode = m;
   applyWinBtns();
+  applySearchPill();
   if (m === 'pad' || m === 'desk') $('padHint').classList.remove('gone');
   if (m === 'canvas') $('canvasHint').classList.remove('gone');
   renderEls(); renderBar(); if (m === 'desk') renderDesk(); if (m === 'canvas') { renderCanvasTools(); requestAnimationFrame(updateCanvasBox); }
@@ -5439,7 +8229,7 @@ $('bar').addEventListener('pointerdown', wakeBar);
 /* ================================================================
    Global behaviour
 ================================================================ */
-document.addEventListener('touchmove', e => { if (!e.target.closest('.scroll, .keys, #bar, #editBar, #macroRecBar, #canvasTools, .macro-steps, #pair, .sheet-tabs .seg, .desk-modal')) e.preventDefault(); }, { passive: false });
+document.addEventListener('touchmove', e => { if (!e.target.closest('.scroll, .keys, #bar, #editBar, #macroRecBar, #canvasTools, .macro-steps, #pair, .sheet-tabs .seg, .desk-modal, #qpill')) e.preventDefault(); }, { passive: false });
 // Self-heal only a matching pointerId if an earlier pointerup/cancel was ever
 // missed and the OS reused that id, without disturbing other active touches.
 window.addEventListener('pointerdown', e => {
@@ -5967,7 +8757,7 @@ document.querySelectorAll('#winBtns button').forEach(btn => {
 // init
 orient = getOrient();
 document.body.dataset.mode = mode;
-applyAccent(); applyScale(); applyLookArea(); applyBgPad(); applyWinBtns();
+applyAccent(); applyScale(); applyLookArea(); applyBgPad(); applyWinBtns(); applySearchPill(); applyOc();
 attachPad($('padSurf'), $('padHint'), true); attachPad($('deskPad'), $('deskHint')); attachCanvas($('canvasSurf'), $('canvasHint'));
 applyCoop();
 let savedPin = null;

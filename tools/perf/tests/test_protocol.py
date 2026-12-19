@@ -21,8 +21,7 @@ def setUpModule():
     global STUB
     # require_env=False on purpose: this module *is* the harness. The stubs
     # are still installed, so nothing here can reach the operating system.
-    STUB = stub_mod.InputStub().install(server, require_env=False)
-    STUB.selftest()
+    STUB = stub_mod.install(server, require_env=False)
 
 
 class ProtocolTest(unittest.IsolatedAsyncioTestCase):
@@ -84,6 +83,36 @@ class ProtocolTest(unittest.IsolatedAsyncioTestCase):
         self.assertGreater(STUB.calls["pad.update"], before_pad)
         self.assertGreater(STUB.calls["pad.press_button"], 0)
         self.assertEqual(dict(STUB.os_calls), {}, "a stub bypassed into the OS")
+
+    async def test_media_seek_frames_are_validated_and_coop_is_refused(self):
+        ws, _ = await self._connect()
+        calls = []
+        original = server.MEDIA.seek
+        server.MEDIA.seek = lambda pos_s: calls.append(pos_s) or True
+        self.addCleanup(setattr, server.MEDIA, "seek", original)
+
+        await ws.send_str(json.dumps({"t": "media_seek", "v": 42.5}))
+        await ws.send_str(json.dumps({"t": "media_seek", "v": -1}))
+        await ws.send_str(json.dumps({"t": "media_seek", "v": 86401}))
+        await ws.send_str(json.dumps({"t": "media_seek", "v": "bad"}))
+        await ws.send_str(json.dumps({"t": "media_seek", "v": None}))
+        await ws.send_str(json.dumps({"t": "media_seek", "v": 10.0}))
+        await ws.send_str(json.dumps({"t": "ping", "ts": 41001.5}))
+        await self._await_pong(ws, 41001.5)
+        self.assertEqual(calls, [42.5, 10.0])
+
+        calls[:] = []
+        await ws.send_str(json.dumps({"t": "cfg", "coop": True}))
+        await ws.send_str(json.dumps({"t": "media_seek", "v": 20.0}))
+        await ws.send_str(json.dumps({"t": "ping", "ts": 41002.5}))
+        await self._await_pong(ws, 41002.5)
+        self.assertEqual(calls, [], "a co-op pad must not seek the PC media")
+
+        await ws.send_str(json.dumps({"t": "cfg", "coop": False}))
+        await ws.send_str(json.dumps({"t": "media_seek", "v": 21.0}))
+        await ws.send_str(json.dumps({"t": "ping", "ts": 41003.5}))
+        await self._await_pong(ws, 41003.5)
+        self.assertEqual(calls, [21.0])
 
     async def test_unknown_message_does_not_drop_the_connection(self):
         ws, _ = await self._connect()

@@ -20,7 +20,10 @@ async def start_app(server_module, pin="246810", host="127.0.0.1", port=0):
     server_module.set_pairing_pin(pin)
 
     app = server_module.make_app()
-    runner = web.AppRunner(app, shutdown_timeout=2.0)
+    # access_log=None for the same reason as server.py: the access log
+    # writes the request line including the query string, and a
+    # reconnecting phone puts its device token there.
+    runner = web.AppRunner(app, shutdown_timeout=2.0, access_log=None)
     await runner.setup()
     site = web.TCPSite(runner, host, port)
     await site.start()
