@@ -46,7 +46,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install the dependencies server.py needs to import
-        run: python -m pip install --disable-pip-version-check aiohttp qrcode
+        run: python -m pip install --disable-pip-version-check aiohttp qrcode cryptography
       - name: Guard the real-time input path
         run: python tools/perf/guard.py
       - name: Protocol and cleanup tests

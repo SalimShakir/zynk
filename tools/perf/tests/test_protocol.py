@@ -68,20 +68,23 @@ class ProtocolTest(unittest.IsolatedAsyncioTestCase):
     async def test_input_frames_reach_the_stub_and_never_the_os(self):
         before_mouse = STUB.calls["move_mouse_raw"]
         before_pad = STUB.calls["pad.update"]
+        before_press = STUB.calls["pad.press_button"]
         ws, _ = await self._connect()
 
         await ws.send_str('{"t":"m","dx":9,"dy":-4}')
         await ws.send_str('{"t":"s","x":0.5,"y":-0.5}')
         await ws.send_str('{"t":"b","b":"A","d":true}')
 
-        for _ in range(100):
-            if STUB.calls["move_mouse_raw"] > before_mouse and STUB.calls["pad.update"] > before_pad:
+        for _ in range(200):
+            if (STUB.calls["move_mouse_raw"] > before_mouse
+                    and STUB.calls["pad.update"] > before_pad
+                    and STUB.calls["pad.press_button"] > before_press):
                 break
             await asyncio.sleep(0.01)
 
         self.assertGreater(STUB.calls["move_mouse_raw"], before_mouse)
         self.assertGreater(STUB.calls["pad.update"], before_pad)
-        self.assertGreater(STUB.calls["pad.press_button"], 0)
+        self.assertGreater(STUB.calls["pad.press_button"], before_press)
         self.assertEqual(dict(STUB.os_calls), {}, "a stub bypassed into the OS")
 
     async def test_media_seek_frames_are_validated_and_coop_is_refused(self):
