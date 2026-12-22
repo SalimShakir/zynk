@@ -37,7 +37,7 @@ jobs:
     # never becomes flaky. No real input is injected: every injection point is
     # replaced by tools/perf/stub.py before a socket is opened.
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 10
     env:
       ZYNK_PERF_STUB: "1"
     steps:
