@@ -130,6 +130,19 @@ class InputStub:
             slot.loop = None
         self.installed.append("_SLOTS[].pad")
 
+        # vgamepad is optional (and absent on the hardware-free CI runner), so
+        # BUTTON_MAP would be empty there and button frames would be dropped
+        # before reaching StubPad. Give the stub its own map so press/release
+        # frames are exercised identically on every platform.
+        if not getattr(server_module, "BUTTON_MAP", None):
+            server_module.BUTTON_MAP = {
+                "A": 0, "B": 1, "X": 2, "Y": 3, "LB": 4, "RB": 5,
+                "LS": 6, "RS": 7, "START": 8, "BACK": 9,
+                "DPAD_UP": 10, "DPAD_DOWN": 11,
+                "DPAD_LEFT": 12, "DPAD_RIGHT": 13,
+            }
+            self.installed.append("BUTTON_MAP")
+
         if getattr(server_module, "vg", None) is not None:
             self.originals["vg.VX360Gamepad"] = server_module.vg.VX360Gamepad
             server_module.vg.VX360Gamepad = self._forbidden_pad()
